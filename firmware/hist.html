@@ -329,11 +329,18 @@ function rangeRow(id,ranges,def,on){let r=RGS[id];const host=$(id);if(!host)retu
 function fit(svg,Hh){const W=Math.max(300,Math.round(svg.getBoundingClientRect().width)||640);svg.setAttribute('viewBox','0 0 '+W+' '+Hh);return W}
 let rsT=null,rsW=innerWidth;addEventListener('resize',()=>{if(innerWidth===rsW)return;rsW=innerWidth;clearTimeout(rsT);rsT=setTimeout(()=>{if(typeof A!=='undefined'&&A){if(HPAGE){drawBoil();drawTado()}else{drawLevel();drawMonths();drawHours();drawWeather();drawPrices()}}},200)});
 // ---------- the boiler (from Home Assistant, boiler.py) ----------
+/* day blocks (dayblk.py): a 4-letter mark, then blocks <H day (UTC, since 2000)><3 bytes: hours present> and each present hour's
+   `size` bytes; false if the file isn't one (a backup from before v1.3.59: the old format, read as before) */
+function dayBlocks(buf,mag,size,fn){const u=new Uint8Array(buf);if(u.length<4||String.fromCharCode(u[0],u[1],u[2],u[3])!==mag)return false;const H0=946684800/3600;let i=4;
+ while(i+5<=u.length){const day=u[i]|u[i+1]<<8,m=u[i+2]|u[i+3]<<8|u[i+4]<<16;i+=5;let n=0;for(let k=0;k<24;k++)if(m>>k&1)n++;if(i+n*size>u.length)break;
+  for(let k=0;k<24;k++)if(m>>k&1){fn(H0+day*24+k,u,i);i+=size}}return true}
 let TD=null;  /* tado (tado.py): {h: {hour: [asked the boiler s, any call s]}, r: [[day, room, asked s, low s, temp, target]], n: {room: name}} */
 async function loadTado(g){const get=u=>fetch(u).then(r=>r.ok?r.arrayBuffer():new ArrayBuffer(0)).catch(()=>new ArrayBuffer(0));
  const[b,br,nm]=await Promise.all([get('/api/tado?f=h'),get('/api/tado?f=r'),fetch('/api/tado?f=n').then(r=>r.ok?r.json():{}).catch(()=>({}))]);if(g!==LG)return;
- const h={},r=[],rk={};{const v=new DataView(b);for(let i=0;i+8<=b.byteLength;i+=8)h[v.getUint32(i,true)]=[v.getUint16(i+4,true),v.getUint16(i+6,true)]}
- {const v=new DataView(br);for(let i=0;i+12<=br.byteLength;i+=12){const t=v.getInt16(i+8,true),q=v.getInt16(i+10,true);r.push([v.getUint16(i,true),v.getUint16(i+2,true),v.getUint16(i+4,true),v.getUint16(i+6,true),t===-32768?null:t/100,q===-32768?null:q/100]);rk[v.getUint16(i,true)+'/'+v.getUint16(i+2,true)]=r.length-1}}
+ const h={},r=[],rk={};if(!dayBlocks(b,'HKT1',2,(hh,u,o)=>{h[hh]=[u[o]*60,u[o+1]*60]})){const v=new DataView(b);for(let i=0;i+8<=b.byteLength;i+=8)h[v.getUint32(i,true)]=[v.getUint16(i+4,true),v.getUint16(i+6,true)]}
+ {const u=new Uint8Array(br),v=new DataView(br);if(u.length>=4&&String.fromCharCode(u[0],u[1],u[2],u[3])==='HKR1'){let i=4;  /* (room days: <H day><B rooms> then each <HHHBB>; temperatures C+10 x4, 255 none) */
+   while(i+3<=u.length){const day=v.getUint16(i,true),n=u[i+2];i+=3;if(i+n*8>u.length)break;for(let k=0;k<n;k++,i+=8){const rm=v.getUint16(i,true),tq=u[i+6],gq=u[i+7];r.push([day,rm,v.getUint16(i+2,true),v.getUint16(i+4,true),tq===255?null:tq/4-10,gq===255?null:gq/4-10]);rk[day+'/'+rm]=r.length-1}}}
+  else for(let i=0;i+12<=br.byteLength;i+=12){const t=v.getInt16(i+8,true),q=v.getInt16(i+10,true);r.push([v.getUint16(i,true),v.getUint16(i+2,true),v.getUint16(i+4,true),v.getUint16(i+6,true),t===-32768?null:t/100,q===-32768?null:q/100]);rk[v.getUint16(i,true)+'/'+v.getUint16(i+2,true)]=r.length-1}}
  TD={h,r:Object.values(rk).map(k=>r[k]),n:nm&&typeof nm==='object'?nm:{}};drawTado()}  /* (one record per room and day: the last, if a day was read twice) */
 /* tabs that only make sense with a boiler sensor or tado: shown once there's something for them (a saved choice of a hidden tab falls back to Oil) */
 function tabShow(k,on){const b=document.querySelector('#pgs button[data-pg="'+k+'"]');if(!b)return;const was=!b.hidden;b.hidden=!on;
@@ -389,8 +396,8 @@ function drawRooms(){if(!TD||PG!=='rooms')return;const nd=+rangeRow('tdRooms',['
 let BL=null;  /* {d: {hour: [firing s, pump s, starts, covered %]} worked out from every reading, e: {hour: firing s} estimated from hourly averages (older hours)} */
 async function loadBoil(g){const get=u=>fetch(u).then(r=>r.ok?r.arrayBuffer():new ArrayBuffer(0)).catch(()=>new ArrayBuffer(0));
  const[b,bh]=await Promise.all([get('/api/boiler'),get('/api/boiler?f=h')]);if(g!==LG)return;const d={},e={};
- {const v=new DataView(b);for(let i=0;i+10<=b.byteLength;i+=10)d[v.getUint32(i,true)]=[v.getUint16(i+4,true),v.getUint16(i+6,true),v.getUint8(i+8),v.getUint8(i+9)]}
- {const v=new DataView(bh);for(let i=0;i+6<=bh.byteLength;i+=6)e[v.getUint32(i,true)]=v.getUint16(i+4,true)}
+ if(!dayBlocks(b,'HKB1',4,(h,u,o)=>{d[h]=[u[o]*15,u[o+1]*15,u[o+2],u[o+3]]})){const v=new DataView(b);for(let i=0;i+10<=b.byteLength;i+=10)d[v.getUint32(i,true)]=[v.getUint16(i+4,true),v.getUint16(i+6,true),v.getUint8(i+8),v.getUint8(i+9)]}
+ if(!dayBlocks(bh,'HKE1',1,(h,u,o)=>{e[h]=u[o]*15})){const v=new DataView(bh);for(let i=0;i+6<=bh.byteLength;i+=6)e[v.getUint32(i,true)]=v.getUint16(i+4,true)}
  BL={d,e};drawBoil();drawTado()}  /* (tado's charts compare with the boiler: drawn again once it's in) */
 /* a day's firing: {h hours, st starts (detail only), est: some hours only estimated, cov: hours with readings} */
 /* (cov: hours' worth read, a part-read hour counting its part; n: the day's hours, 23 or 25 when the clocks change) */

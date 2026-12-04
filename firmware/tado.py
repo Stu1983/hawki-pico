@@ -11,10 +11,10 @@ tado allows 100 requests a day without a subscription: one report per room per d
 each night (18 rooms: 18 requests) and fills in earlier days a few at a time, and never goes past BUDGET in a day.
 
 Files (the home's own days: tado's date, days since 2000-01-01):
-  tadoh.bin    <IHH> hour (unix time // 3600), seconds some room asked the boiler for heat (MEDIUM/HIGH), seconds some
-               room called at all (LOW too): the whole house, kept for good (70 KB a year)
-  tador.bin    <HHHHhh> day, room, minutes asking the boiler for heat, minutes LOW, average temperature and average
-               target (x100; -32768 none): each room's day, kept for good (79 KB a year with 18 rooms)
+  tadoh2.bin   day blocks (dayblk.py): each hour, minutes some room asked the boiler for heat (MEDIUM/HIGH) and
+               minutes some room called at all (LOW too): the whole house, kept for good (about 19 KB a year)
+  tador2.bin   a block a day: each room's minutes asking, minutes LOW, average temperature and target (about 54 KB a
+               year with 18 rooms)
   td_<day>.bin <HBBBBB> room, hour of the day (0-24), minutes asking the boiler, minutes LOW, temperature and target
                (x5, 0.2 C steps; 255 none): each room's hours, the last DAYS days
   tado.json    the home, room names, days done, requests used today (not in backups: room names are personal)
@@ -23,7 +23,12 @@ import json, os, struct, time
 
 CLIENT = '1bb50063-6b0c-4d11-bd99-387f4a91cc46'  # (tado's public id for apps using the device code login)
 LOGIN, API, HOPS = 'login.tado.com', 'my.tado.com', 'hops.tado.com'
-HFILE, RFILE, SFILE = 'tadoh.bin', 'tador.bin', 'tado.json'
+HFILE, RFILE, SFILE = 'tadoh2.bin', 'tador2.bin', 'tado.json'
+HMAG, RMAG = b'HKT1', b'HKR1'
+HSIZE, RITEM = 2, '<HHHBB'  # house hours (dayblk.py): each hour <BB> minutes asking the boiler, minutes any call;
+                            # room days: blocks <H day><B rooms> then each room <HHHBB> room, minutes asking, minutes LOW,
+                            # temperature and target (C + 10, x4: quarter degrees; 255 none)
+OLDH, OLDR = 'tadoh.bin', 'tador.bin'  # (before v1.3.59: <IHH> hour, seconds, seconds and <HHHHhh>: converted once)
 HREC, RREC, DREC = '<IHH', '<HHHHhh', '<HBBBBB'
 DAYS = 31        # days of each room's hours kept
 BUDGET = 60      # requests a day at most (tado's limit is 100: some left for the app's other users of the account)
@@ -201,15 +206,186 @@ def save_day(day, rooms, house_calls, house_any, a, b, d='.'):
                 v = hrs[h]
                 f.write(struct.pack(DREC, rid, h - h0, min(60, (v[0] + 30) // 60), min(60, (v[1] + 30) // 60), _b5(v[2]), _b5(v[3])))
     hc, ha = per_hour(house_calls, a, b), per_hour(house_any, a, b)
-    mend(j(HFILE), struct.calcsize(HREC))
-    mend(j(RFILE), struct.calcsize(RREC))
-    with open(j(HFILE), 'ab') as f:
-        for h in range(a // 3600, (b + 3599) // 3600):
-            f.write(struct.pack(HREC, h, min(3600, hc.get(h, 0)), min(3600, ha.get(h, 0))))
-    with open(j(RFILE), 'ab') as f:
-        for rid in sorted(rooms):
-            s = summary(rooms[rid])
-            f.write(struct.pack(RREC, day, rid, (s[0] + 30) // 60, (s[1] + 30) // 60, _h100(s[2]), _h100(s[3])))  # (minutes: a 25-hour day fits)
+    import dayblk
+    dayblk.append(j(HFILE), HMAG, HSIZE, dict((h, bytes([_m(hc.get(h, 0)), _m(ha.get(h, 0))])) for h in range(a // 3600, (b + 3599) // 3600)))
+    room_day(day, [(rid,) + summary(rooms[rid]) for rid in sorted(rooms)], j(RFILE))
+
+
+def _m(sec):
+    return max(0, min(60, (sec + 30) // 60))
+
+
+def _q4(v):
+    return 255 if v is None else max(0, min(254, int(round((v + 10) * 4))))
+
+
+def room_block(day, rows):
+    """rows: [(room, seconds asking, seconds LOW, temperature or None, target or None)] -> one block's bytes."""
+    rows = [r for r in rows if 0 <= int(r[0]) < 65536]
+    b = bytearray(struct.pack('<HB', day, len(rows)))
+    for r in rows:
+        b.extend(struct.pack(RITEM, int(r[0]), min(65535, (r[1] + 30) // 60), min(65535, (r[2] + 30) // 60), _q4(r[3]), _q4(r[4])))
+    return b
+
+
+def room_day(day, rows, name=RFILE):
+    """One room-day block appended (a block cut short at the end trimmed first)."""
+    b = room_block(day, rows)
+    import dayblk
+    dayblk.whole(name, len(RMAG), (3, lambda h: h[2] * struct.calcsize(RITEM)))  # (a block cut short at the end: trimmed first)
+    try:
+        n = os.stat(name)[6]
+    except OSError:
+        n = 0
+    with open(name, 'ab') as f:
+        if n == 0:
+            f.write(RMAG)
+        f.write(b)
+
+
+def room_days(name=RFILE):
+    """{(day, room): (minutes asking, minutes LOW, temperature or None, target or None)}, the last block winning."""
+    out = {}
+    try:
+        f = open(name, 'rb')
+    except OSError:
+        return out
+    k = struct.calcsize(RITEM)
+    with f:
+        if f.read(4) != RMAG:
+            return out
+        while True:
+            h = f.read(3)
+            if len(h) < 3:
+                break
+            day, n = struct.unpack('<HB', h)
+            body = f.read(n * k)
+            if len(body) < n * k:
+                break
+            for i in range(n):
+                rm, a, lw, t, g = struct.unpack_from(RITEM, body, i * k)
+                out[(day, rm)] = (a, lw, None if t == 255 else t / 4 - 10, None if g == 255 else g / 4 - 10)
+    return out
+
+
+def house(name=HFILE):
+    """{hour: (seconds asking, seconds any call)} (to the minute)."""
+    import dayblk
+    return dict((h, (b[0] * 60, b[1] * 60)) for h, b in dayblk.read(name, HMAG, HSIZE).items())
+
+
+def migrate(d='.'):
+    """The old files (before v1.3.59) to the new ones, once: streamed a day at a time, and checked the same way (the
+    old file read again beside the new, block for block: never the history in memory); the old file goes only once
+    every block checks out. Returns {old name: (records, old KB, new KB)}."""
+    import dayblk
+    j = lambda n: d + '/' + n
+    out = {}
+    try:
+        n_old = os.stat(j(OLDH))[6]
+    except OSError:
+        n_old = None
+    if n_old is not None:
+        def want():
+            for dd, rs in dayblk.runs(j(OLDH), HREC, lambda r: dayblk.day_of_hour(r[0])[0], lambda r: dayblk.day_of_hour(r[0])[1]):
+                yield dd, dict((k, bytes([_m(r[1]), _m(r[2])])) for k, r in rs.items())
+        tmp = j(HFILE) + '.mig'
+        with open(tmp, 'wb') as g:
+            g.write(HMAG)
+            for dd, hrs in want():
+                g.write(dayblk.pack(dd, hrs, HSIZE))
+        n, it = _check(want(), dayblk.blocks(tmp, HMAG, HSIZE), lambda w: len(w[1]))
+        if n is None:
+            os.remove(tmp)
+            raise OSError('converting %s did not check out' % OLDH)
+        _swap_in(tmp, j(HFILE), HMAG)
+        os.remove(j(OLDH))
+        out[OLDH] = (n, n_old // 1024, os.stat(j(HFILE))[6] // 1024)
+    try:
+        n_old = os.stat(j(OLDR))[6]
+    except OSError:
+        n_old = None
+    if n_old is not None:
+        tmp = j(RFILE) + '.mig'
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+
+        def rows():
+            for dd, rs in dayblk.runs(j(OLDR), RREC, lambda r: r[0], lambda r: r[1]):
+                yield dd, [(r[1], r[2] * 60, r[3] * 60, None if r[4] == NONE16 else r[4] / 100, None if r[5] == NONE16 else r[5] / 100) for r in rs.values()]
+        with open(tmp, 'wb') as g:  # (written straight through: no tail check per block on the way)
+            g.write(RMAG)
+            for dd, rw in rows():
+                g.write(room_block(dd, rw))
+
+        def want():
+            for dd, rw in rows():
+                yield [(dd, r[0], (r[1] + 30) // 60, (r[2] + 30) // 60, _q4(r[3]), _q4(r[4])) for r in rw if 0 <= int(r[0]) < 65536]
+        n, it = _check(want(), _room_blocks(tmp), len)
+        if n is None:
+            os.remove(tmp)
+            raise OSError('converting %s did not check out' % OLDR)
+        _swap_in(tmp, j(RFILE), RMAG)
+        os.remove(j(OLDR))
+        out[OLDR] = (n, n_old // 1024, os.stat(j(RFILE))[6] // 1024)
+    return out
+
+
+def _check(want, got, count):
+    """Two block streams side by side: the number of records if they match exactly, else None."""
+    n = 0
+    for w in want:
+        if next(got, None) != w:
+            return None, got
+        n += count(w)
+    return (n, got) if next(got, None) is None else (None, got)
+
+
+def _room_blocks(name):
+    """Each room-day block raw: [(day, room, minutes asking, minutes LOW, temp code, target code)]."""
+    k = struct.calcsize(RITEM)
+    try:
+        f = open(name, 'rb')
+    except OSError:
+        return
+    with f:
+        if f.read(4) != RMAG:
+            return
+        while True:
+            h = f.read(3)
+            if len(h) < 3:
+                return
+            day, n = struct.unpack('<HB', h)
+            body = f.read(n * k)
+            if len(body) < n * k:
+                return
+            yield [(day,) + struct.unpack_from(RITEM, body, i * k) for i in range(n)]
+
+
+def _swap_in(tmp, new, mag):
+    # (a new file already started: the converted part first, the new after it, so the new figures win. Only "no new
+    # file yet" is let by: a copy failing part-way (the flash full) stops it all, the old file kept)
+    try:
+        os.stat(new)
+    except OSError:
+        os.rename(tmp, new)
+        return
+    with open(tmp, 'ab') as g, open(new, 'rb') as f:
+        f.read(len(mag))
+        while True:
+            b = f.read(1024)
+            if not b:
+                break
+            g.write(b)
+    os.rename(tmp, new)
+
+
+def tidy_files(d='.'):
+    """Once a day: the house's hours merged into one block a day (dayblk.compact)."""
+    import dayblk
+    return dayblk.compact(d + '/' + HFILE, HMAG, HSIZE)
 
 
 def mend(name, size):
@@ -260,7 +436,7 @@ def save_state(s, d='.'):
 
 def forget(d='.'):
     for n in os.listdir(d):
-        if n in (HFILE, RFILE, SFILE) or n.startswith('td_') and n.endswith('.bin'):
+        if n in (HFILE, RFILE, SFILE, OLDH, OLDR) or n.startswith('td_') and n.endswith('.bin'):
             try:
                 os.remove(d + '/' + n)
             except OSError:

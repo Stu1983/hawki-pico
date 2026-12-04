@@ -76,14 +76,12 @@ ok(r9[0] == ADDED - 1 and len([d for d in r9 if d < ADDED]) == 1, 'the room adde
 ok(s['none'].get('9') == ADDED - 1, 'remembered: no reports for it on or before %d' % (ADDED - 1))
 r11 = sorted(TD.iso_t(p.split('date=')[1] + 'T00:00:00Z') // 86400 - 10957 for p in reps if '/zones/11/' in p)
 ok(len([d for d in r11 if d < ADDED]) == 3 and s['none'].get('11') == ADDED - 1, "a room tado fills with flat 20.00 days before it existed: three of them asked for, then no further back")
-ok(not [r for r in [struct.unpack_from(TD.RREC, open(TD.RFILE, 'rb').read(), i) for i in range(0, len(open(TD.RFILE, 'rb').read()), 12)] if r[1] == 11 and r[0] < ADDED],
-   '...and none of those stand-in days saved')
-rb = open(TD.RFILE, 'rb').read()
-rr = [struct.unpack_from(TD.RREC, rb, i) for i in range(0, len(rb), 12)]
+rd = TD.room_days()
+ok(not [k for k in rd if k[1] == 11 and k[0] < ADDED], '...and none of those stand-in days saved')
+rr = [(k[0], k[1], v[0]) for k, v in rd.items()]
 old = [r for r in rr if r[0] < ADDED]
 ok(old and all(r[1] == 2 for r in old) and all(r[2] == 60 for r in rr), 'the days before them: the other room saved as normal (an hour each)')
-hb = open(TD.HFILE, 'rb').read()
-ok(len(hb) // 8 == 24 * len(s['done']), 'the house: every hour of every day saved')
+ok(len(TD.house()) == 24 * len(s['done']), 'the house: every hour of every day saved')
 used = s['used']
 ok(used[1] <= TD.BUDGET, 'never past the day\'s allowance (%d)' % used[1])
 

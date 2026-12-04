@@ -88,26 +88,44 @@ d = tempfile.mkdtemp()
 rooms = {2: hrs, 7: T.parse(report([(6 * 3600, 7 * 3600, 'HIGH'), (20 * 3600, 21 * 3600, 'MEDIUM')]))[4]}
 hc = calls + T.parse(report([(6 * 3600, 7 * 3600, 'HIGH'), (20 * 3600, 21 * 3600, 'MEDIUM')]))[2]
 T.save_day(9467, rooms, hc, hc + lows, a, b, d)
-hb = open(os.path.join(d, T.HFILE), 'rb').read()
-n = struct.calcsize(T.HREC)
-hh = [struct.unpack_from(T.HREC, hb, i) for i in range(0, len(hb), n)]
-ok(len(hh) == 24 and sum(x[1] for x in hh) == 3600 + 1800 + 3600 and sum(x[2] for x in hh) == sum(x[1] for x in hh) + 3600,
+hh = sorted(T.house(os.path.join(d, T.HFILE)).items())
+ok(len(hh) == 24 and sum(x[1][0] for x in hh) == 3600 + 1800 + 3600 and sum(x[1][1] for x in hh) == sum(x[1][0] for x in hh) + 3600,
    'the house: asked the boiler 2.5 h (06:00-07:30 once, though both rooms called), 1 h more counting LOW')
-rb = open(os.path.join(d, T.RFILE), 'rb').read()
-rr = [struct.unpack_from(T.RREC, rb, i) for i in range(0, len(rb), struct.calcsize(T.RREC))]
-ok([(x[0], x[1], x[2], x[3]) for x in rr] == [(9467, 2, 60, 60), (9467, 7, 120, 0)] and rr[0][4] == 1800 and rr[0][5] == 1800,
-   'each room\'s day: boiler and LOW minutes, temperature and target x100')
-r24 = T.summary(T.parse(report([(-900, 86400 + 900, 'HIGH')]))[4])
+rr = T.room_days(os.path.join(d, T.RFILE))
+ok(sorted((k[0], k[1], v[0], v[1]) for k, v in rr.items()) == [(9467, 2, 60, 60), (9467, 7, 120, 0)] and abs(rr[(9467, 2)][2] - 18.0) < 0.13 and rr[(9467, 2)][3] == 18.0,
+   'each room\'s day: boiler and LOW minutes, temperature and target (to a quarter degree)')
 T.save_day(9468, {3: T.parse(report([(-900, 86400 + 900, 'HIGH')]))[4]}, [], [], DAY0, DAY0 + 86400, d)
-rb2 = open(os.path.join(d, T.RFILE), 'rb').read()
-ok(struct.unpack_from(T.RREC, rb2, len(rb2) - 12)[2] == 1440, 'a room calling all day: 24 hours, not cut short')
+ok(T.room_days(os.path.join(d, T.RFILE))[(9468, 3)][0] == 1440, 'a room calling all day: 24 hours, not cut short')
 db = open(os.path.join(d, 'td_9467.bin'), 'rb').read()
 ok(len(db) == 48 * struct.calcsize(T.DREC) and struct.unpack_from(T.DREC, db, 6 * 7) == (2, 6, 30, 0, 90, 90), 'each room\'s hours (7 bytes each)')
 with open(os.path.join(d, T.RFILE), 'ab') as f:
-    f.write(b'xyz')  # (a record cut short by a power cut)
+    f.write(b'xyz')  # (a block cut short by a power cut)
+with open(os.path.join(d, T.HFILE), 'ab') as f:
+    f.write(b'\x01\x02\x03\xff')
 T.save_day(9469, {3: T.parse(report([]))[4]}, [], [], DAY0, DAY0 + 86400, d)
-rb3 = open(os.path.join(d, T.RFILE), 'rb').read()
-ok(len(rb3) % 12 == 0 and struct.unpack_from(T.RREC, rb3, len(rb3) - 12)[:2] == (9469, 3), 'a record cut short is mended before the next day is added')
+r3 = T.room_days(os.path.join(d, T.RFILE))
+ok((9469, 3) in r3 and (9467, 2) in r3 and len(T.house(os.path.join(d, T.HFILE))) == 24,  # (the same day's hours each time here)
+   'a block cut short is trimmed before the next day is added (both files read rightly after)')
+d4 = tempfile.mkdtemp()
+open(os.path.join(d4, T.HFILE), 'wb').write(b'HK')  # (the power went while the mark at the start was written)
+open(os.path.join(d4, T.RFILE), 'wb').write(b'H')
+T.save_day(9470, {3: T.parse(report([(3600, 7200, 'HIGH')]))[4]}, T.parse(report([(3600, 7200, 'HIGH')]))[2], [], DAY0, DAY0 + 86400, d4)
+ok(len(T.house(os.path.join(d4, T.HFILE))) == 24 and (9470, 3) in T.room_days(os.path.join(d4, T.RFILE)), 'a mark cut short at the start: the file started again, what follows read rightly')
+# the old files (before v1.3.59) converted once, the same figures
+d2 = tempfile.mkdtemp()
+with open(os.path.join(d2, T.OLDH), 'wb') as f:
+    for h in range(DAY0 // 3600 - 48, DAY0 // 3600):
+        f.write(struct.pack('<IHH', h, (h % 7) * 400, (h % 5) * 700))
+with open(os.path.join(d2, T.OLDR), 'wb') as f:
+    for dd in (9460, 9461):
+        for rm in (1, 2, 40):
+            f.write(struct.pack('<HHHHhh', dd, rm, dd - 9400 + rm, 30, 1712 + rm, -32768 if rm == 40 else 1800))
+got = T.migrate(d2)
+hn, rn = T.house(os.path.join(d2, T.HFILE)), T.room_days(os.path.join(d2, T.RFILE))
+ok(not os.path.exists(os.path.join(d2, T.OLDH)) and not os.path.exists(os.path.join(d2, T.OLDR)) and len(hn) == 48 and len(rn) == 6, 'the old tado files converted, the old ones gone (%s)' % got)
+ok(all(abs(hn[h][0] - (h % 7) * 400) <= 30 and abs(hn[h][1] - (h % 5) * 700) <= 30 for h in hn) and rn[(9461, 40)][3] is None and rn[(9460, 2)][0] == 62 and abs(rn[(9460, 1)][2] - 17.13) < 0.13,
+   '...the same figures (to the minute, to a quarter degree; no target stays none)')
+ok(T.migrate(d2) == {}, 'converted once only')
 open(os.path.join(d, 'td_9000.bin'), 'w').close()
 T.tidy(9470, d)
 ok(not os.path.exists(os.path.join(d, 'td_9000.bin')) and os.path.exists(os.path.join(d, 'td_9467.bin')), 'rooms\' hours older than 31 days go')

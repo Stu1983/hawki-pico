@@ -3702,6 +3702,12 @@ async def boiler_sensors(b):
 
 async def boiler_task():
     await asyncio.sleep(45)
+    try:  # (at start, whatever the settings: the page reads only the new files)
+        got = boiler.migrate()
+        if got:
+            print('boiler files converted', got)
+    except Exception as ex:
+        print('boiler convert', repr(ex))  # (the old files stay; tried again at the next start)
     while True:
         c, gen = cfg.get('boiler'), boiler_st['gen']
         if c and wlan.isconnected() and time.time() > 1.7e9 and time.time() >= boiler_st['next']:
@@ -3791,6 +3797,16 @@ def tado_get(host, path, s, today):
 
 
 async def tado_fetch():
+    try:
+        got = tado.migrate()  # (once: the files from before v1.3.59 to the new formats)
+        if got:
+            print('tado files converted', got)
+    except Exception as ex:
+        print('tado convert', repr(ex))  # (the old files stay; tried again next time)
+    try:
+        tado.tidy_files()  # (the house's hours: a block a day; first, so a fetch that fails never holds it up)
+    except Exception as ex:
+        print('tado tidy', repr(ex))
     now = time.time()
     today = weather.day_of(now)
     s = tado.load_state()
@@ -3861,6 +3877,12 @@ async def tado_fetch():
 
 async def tado_task():
     await asyncio.sleep(60)
+    try:
+        got = tado.migrate()  # (at start too: the page reads the new files, so they're made straight away, not at 2 am)
+        if got:
+            print('tado files converted', got)
+    except Exception as ex:
+        print('tado convert', repr(ex))
     while True:
         try:
             p = tado_st['pending']

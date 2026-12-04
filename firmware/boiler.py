@@ -22,11 +22,13 @@ try:
 except ImportError:  # (old MicroPython)
     import uasyncio as asyncio
 
-FILE = 'boil.bin'
-HFILE = 'boilh.bin'
+FILE = 'boil2.bin'   # day blocks (dayblk.py): each hour <BBBB> firing s/15, pump-only s/15, burner starts, % covered
+HFILE = 'boilh2.bin' # day blocks: each hour <B> firing s/15, estimated from the hour's average power
+MAG, EMAG = b'HKB1', b'HKE1'
+SIZE, HSIZE = 4, 1
+OLD, OLDH = 'boil.bin', 'boilh.bin'  # (before v1.3.59: a full record an hour, <IHHBB> and <IH>: converted once, then gone)
+REC, HREC = '<IHHBB', '<IH'
 SFILE = 'boil.json'
-REC, SIZE = '<IHHBB', 10
-HREC, HSIZE = '<IH', 6
 BIN = 5            # W per step of the readings' spread
 TOP = 1200         # spread steps (6 kW); anything above goes in the last
 KEEP_DAYS = 10     # how far back Home Assistant keeps every reading (its recorder's default)
@@ -224,61 +226,100 @@ def calibrate(pairs, lv):
 
 
 # ---------- files ----------
+import dayblk
+
+
+def _q(sec):
+    return max(0, min(240, int(round(sec / 15))))  # (seconds to the nearest 15: a byte holds an hour)
+
+
 def append(recs, name=FILE):
     """recs: {hour: [firing s, pump s, starts, covered s]}; hours with nothing covered are left out."""
-    with open(name, 'ab') as f:
-        for h in sorted(recs):
-            r = recs[h]
-            if r[3] <= 0:
-                continue
-            f.write(struct.pack(REC, h, min(3600, int(round(r[0]))), min(3600, int(round(r[1]))), min(255, r[2]),
-                                min(100, int(round(r[3] / 36)))))
+    dayblk.append(name, MAG, SIZE, dict((h, bytes([_q(r[0]), _q(r[1]), min(255, r[2]), min(100, int(round(r[3] / 36)))]))
+                                        for h, r in recs.items() if r[3] > 0))
 
 
 def append_est(recs, name=HFILE):
     """recs: [(hour, firing s)]"""
-    with open(name, 'ab') as f:
-        for h, s in recs:
-            f.write(struct.pack(HREC, h, max(0, min(3600, s))))
+    dayblk.append(name, EMAG, HSIZE, dict((h, bytes([_q(s)])) for h, s in recs))
 
 
 def read(name=FILE, last=None):
-    """{hour: (firing s, pump s, starts, covered %)}, the last record for an hour winning (last: only the last so many
-    records, so a year's file never has to fit in memory)."""
+    """{hour: (firing s, pump s, starts, covered %)}, the last figures for an hour winning (last: only about that many
+    hours back, so a year's file never has to be held in memory)."""
+    since = None
+    if last:
+        top = -1
+        for d, _ in dayblk.blocks(name, MAG, SIZE):  # (the newest day: a running maximum, nothing kept per block)
+            if d > top:
+                top = d
+        since = top - last // 24 - 1 if top >= 0 else None
+    return dict((h, (b[0] * 15, b[1] * 15, b[2], b[3])) for h, b in dayblk.read(name, MAG, SIZE, since).items())
+
+
+def read_est(name=HFILE):
+    """{hour: firing s} estimated from hourly averages."""
+    return dict((h, b[0] * 15) for h, b in dayblk.read(name, EMAG, HSIZE).items())
+
+
+def tidy_files():
+    """Once a day: each day's hourly blocks merged into one (dayblk.compact)."""
+    return dayblk.compact(FILE, MAG, SIZE) + dayblk.compact(HFILE, EMAG, HSIZE)
+
+
+def migrate():
+    """The old files (a full record an hour) to day blocks, once. Streamed a day's run of hours at a time, and checked
+    the same way: the old file read again beside the new one, block for block, so the Pico never holds the history in
+    memory; the old file goes only once every block checks out. Returns {name: (hours, old KB, new KB)}."""
     out = {}
-    try:
-        with open(name, 'rb') as f:
-            if last:
-                f.seek(0, 2)
-                n = f.tell() // SIZE * SIZE
-                f.seek(max(0, n - last * SIZE))
-                b = f.read(min(n, last * SIZE))
-            else:
-                b = f.read()
-    except OSError:
-        return out
-    for i in range(0, len(b) - SIZE + 1, SIZE):
-        r = struct.unpack_from(REC, b, i)
-        out[r[0]] = r[1:]
+    for old, new, rec, mag, size, enc in ((OLD, FILE, REC, MAG, SIZE, lambda r: bytes([_q(r[1]), _q(r[2]), min(255, r[3]), min(100, r[4])])),
+                                          (OLDH, HFILE, HREC, EMAG, HSIZE, lambda r: bytes([_q(r[1])]))):
+        try:
+            n_old = os.stat(old)[6]
+        except OSError:
+            continue
+        key = lambda r: dayblk.day_of_hour(r[0])[0]
+
+        def want():  # (the blocks the old file makes, in order: once to write, once to check)
+            for d, rs in dayblk.runs(old, rec, key, lambda r: dayblk.day_of_hour(r[0])[1]):
+                yield d, dict((k, enc(r)) for k, r in rs.items())
+        tmp = new + '.mig'
+        with open(tmp, 'wb') as g:
+            g.write(mag)
+            for d, hrs in want():
+                g.write(dayblk.pack(d, hrs, size))
+        n, ok, it = 0, True, dayblk.blocks(tmp, mag, size)
+        for w in want():
+            got = next(it, None)
+            if got != w:
+                ok = False
+                break
+            n += len(w[1])
+        if not ok or next(it, None) is not None:
+            os.remove(tmp)
+            raise OSError('converting %s did not check out' % old)
+        _swap_in(tmp, new, mag)
+        os.remove(old)
+        out[old] = (n, n_old // 1024, os.stat(new)[6] // 1024)
     return out
 
 
-def mend(name, size):
-    # a record cut short (the power went mid-write): drop the stray bytes, or every later record is misaligned
+def _swap_in(tmp, new, mag):
+    # (a new file already started: the converted part first, the new one's blocks after it, winning. Only "no new
+    # file yet" is let by: a copy that fails part-way (the flash full) stops it all, the old file kept)
     try:
-        n = os.stat(name)[6]
+        os.stat(new)
     except OSError:
+        os.rename(tmp, new)
         return
-    if n % size:
-        left = n - n % size
-        with open(name, 'rb') as f, open(name + '.tmp', 'wb') as g:
-            while left > 0:
-                b = f.read(min(4096, left))
-                if not b:
-                    break
-                g.write(b)
-                left -= len(b)
-        os.rename(name + '.tmp', name)
+    with open(tmp, 'ab') as g, open(new, 'rb') as f:
+        f.read(len(mag))
+        while True:
+            b = f.read(1024)
+            if not b:
+                break
+            g.write(b)
+    os.rename(tmp, new)
 
 
 def load_state(ent):
@@ -304,7 +345,7 @@ def save_state(s):
 
 
 def forget():
-    for n in (FILE, HFILE, SFILE):
+    for n in (FILE, HFILE, SFILE, OLD, OLDH):
         try:
             os.remove(n)
         except OSError:
@@ -615,6 +656,11 @@ async def catch_up(c, s, now, pause=_nap):
     Returns the number of hours written. s is saved after each piece, so an error loses nothing."""
     now = int(now)
     h1 = (now - 120) // 3600  # (the last hour Home Assistant has all of: 2 minutes' grace)
+    td = dayblk.day_of_hour(h1)[0]
+    if s.get('cday') != td:  # (once a day: yesterday's hour-at-a-time blocks merged into one)
+        tidy_files()
+        s['cday'] = td
+        save_state(s)
     lo = h1 - KEEP_DAYS * 24 + 1
     orig = s.get('upto')
     up = lo if orig is None or orig < lo else orig
@@ -638,7 +684,6 @@ async def catch_up(c, s, now, pause=_nap):
         if s['lv'] is None:
             save_state(s)
             return 0
-    mend(FILE, SIZE)
     n = 0
     t = up * 3600
     while t < h1 * 3600:
@@ -678,11 +723,11 @@ async def backfill(c, s, pause=_nap):
     if c.get('kind', 'w') != 'w' or not s.get('lv') or not filling(bf):
         return 0
     n = 0
-    mend(HFILE, HSIZE)
     async with Stats(c) as S:
         if not s.get('k'):
             det = read(FILE, KEEP_DAYS * 24 * 2)
-            hs = sorted(det)[-KEEP_DAYS * 24:]  # (the last 10 days: one small request)
+            hs = sorted(det)
+            hs = [h for h in hs if h > hs[-1] - KEEP_DAYS * 24] if hs else hs  # (the last 10 days by the clock: one small request)
             pairs = []
             if hs:
                 for h, m in await S.hourly(hs[0] * 3600, (hs[-1] + 1) * 3600):

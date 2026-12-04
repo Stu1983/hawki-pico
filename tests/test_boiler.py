@@ -267,13 +267,8 @@ async def scenario():
     full = [h for h in det if det[h][3] == 100]
     ok(len(full) >= len(det) - 2, 'whole hours covered (%d of %d)' % (len(full), len(det)))
     bn = await B.backfill(c, s)
-    est = {}
-    with open(B.HFILE, 'rb') as f:
-        b = f.read()
+    est = B.read_est()
     import struct
-    for i in range(0, len(b), 6):
-        h, v = struct.unpack_from('<IH', b, i)
-        est[h] = v
     first = min(est)
     ok(first == T0 // 3600 and max(est) == min(det) - 1 and bn == len(est), 'hourly averages fill everything before the detail (%d hours)' % bn)
     ok(s['k'] and 200 < s['k'][1] < 400, 'how average power maps to firing, learned from the hours known both ways: %s' % s['k'])
@@ -320,9 +315,7 @@ async def scenario():
     d3 = B.read()
     ok(s3['bf'][1] == min(d3) and min(d3) > h1 - 4 * 24, 'HA keeps 3 days: the averages go up to the first hour of detail (%d hours before now)' % (h1 - s3['bf'][1]))
     await B.backfill(c3, s3)
-    with open(B.HFILE, 'rb') as f:
-        b3 = f.read()
-    hs3 = [struct.unpack_from('<IH', b3, i)[0] for i in range(0, len(b3), 6)]
+    hs3 = list(B.read_est())
     ok(max(hs3) == min(d3) - 1, 'no gap between the estimated hours and the detail')
     srv3.close()
     # a boiler not seen firing: looked at again after 6 hours, not every hour
@@ -401,6 +394,63 @@ async def scenario():
         ok(False, 'an address that cannot be looked up: refused')
     except OSError as ex:
         ok(B.why(ex) == B.NOT_FOUND, 'an address that cannot be looked up: said in words, not "-2" (%s)' % B.why(ex)[:40])
+    # the old files (a full record an hour, before v1.3.59) converted to day blocks, once, the same figures
+    for n_ in (B.FILE, B.HFILE, B.SFILE, B.OLD, B.OLDH):
+        os.path.exists(n_) and os.remove(n_)
+    import random as _r
+    rr = _r.Random(5)
+    old_d = {}
+    with open(B.OLD, 'wb') as f:
+        for h in range(T0 // 3600, T0 // 3600 + 24 * 40):
+            if rr.random() < 0.6:
+                v = (rr.randint(0, 3600), rr.randint(0, 3600), rr.randint(0, 30), rr.randint(50, 100))
+                old_d[h] = v
+                f.write(struct.pack('<IHHBB', h, *v))
+        f.write(struct.pack('<IHHBB', T0 // 3600 + 5, 600, 0, 1, 100))  # (an hour written twice: the last one wins)
+        old_d[T0 // 3600 + 5] = (600, 0, 1, 100)
+    old_e = {}
+    with open(B.OLDH, 'wb') as f:
+        for h in list(range(T0 // 3600 - 24 * 30, T0 // 3600))[::-1]:  # (written newest first, as the backfill does)
+            old_e[h] = rr.randint(0, 3600)
+            f.write(struct.pack('<IH', h, old_e[h]))
+    sz_old = os.path.getsize(B.OLD) + os.path.getsize(B.OLDH)
+    got = B.migrate()
+    nd, ne = B.read(), B.read_est()
+    ok(not os.path.exists(B.OLD) and not os.path.exists(B.OLDH) and set(nd) == set(old_d) and set(ne) == set(old_e), 'the old files converted: every hour there, the old files gone (%s)' % got)
+    ok(all(abs(nd[h][0] - old_d[h][0]) <= 7.5 and abs(nd[h][1] - old_d[h][1]) <= 7.5 and nd[h][2:] == old_d[h][2:] for h in old_d) and all(abs(ne[h] - old_e[h]) <= 7.5 for h in old_e),
+       '...the same figures, to the 15 seconds kept')
+    ok(os.path.getsize(B.FILE) + os.path.getsize(B.HFILE) < sz_old / 1.8, 'and smaller: %d bytes against %d' % (os.path.getsize(B.FILE) + os.path.getsize(B.HFILE), sz_old))
+    ok(B.migrate() == {}, 'converted once only')
+    # a copy failing part-way (the flash full) while joining a new file already started: stops, the old file kept
+    with open(B.OLDH, 'wb') as f:
+        f.write(struct.pack('<IH', T0 // 3600 - 5, 900))
+    real_open = open
+    def full_open(n, m='r', *a, **k):
+        f = real_open(n, m, *a, **k)
+        if n == B.HFILE + '.mig' and 'a' in m:
+            class F:
+                def __enter__(s): return s
+                def __exit__(s, *e): f.close()
+                def write(s, b): raise OSError(28, 'No space left on device')
+            return F()
+        return f
+    B.open = full_open
+    try:
+        B.migrate()
+        ok(False, 'the flash full while converting: stops')
+    except OSError:
+        ok(os.path.exists(B.OLDH) and len(B.read_est()) == len(old_e), 'the flash full while converting: stops, the old file kept and the new one untouched')
+    finally:
+        del B.open
+    os.remove(B.OLDH)
+    # an hour at a time, then the daily merge
+    for k in range(6):
+        B.append({T0 // 3600 + 24 * 50 + k: [600 + k, 0, 1, 3600]})
+    n1 = os.path.getsize(B.FILE)
+    saved = B.tidy_files()
+    d6 = B.read()
+    ok(saved > 0 and os.path.getsize(B.FILE) == n1 - saved and all(d6[T0 // 3600 + 24 * 50 + k][0] == 600 + (k + 7) // 15 * 15 for k in range(6)) and B.tidy_files() == 0,
+       'a day written an hour at a time is merged into one block once a day (%d bytes saved), nothing lost, then left alone' % saved)
     # a different sensor starts again
     ok(B.load_state('sensor.other')['upto'] is None, 'a different sensor starts afresh')
     # an on/off sensor: no averages, so no backfill
