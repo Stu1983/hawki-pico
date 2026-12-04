@@ -3703,7 +3703,7 @@ async def boiler_sensors(b):
 async def boiler_task():
     await asyncio.sleep(45)
     try:  # (at start, whatever the settings: the page reads only the new files)
-        got = boiler.migrate()
+        got = await boiler.migrate(lambda: asyncio.sleep(0))
         if got:
             print('boiler files converted', got)
     except Exception as ex:
@@ -3798,7 +3798,7 @@ def tado_get(host, path, s, today):
 
 async def tado_fetch():
     try:
-        got = tado.migrate()  # (once: the files from before v1.3.59 to the new formats)
+        got = await tado.migrate()  # (once: the files from before v1.3.59 to the new formats)
         if got:
             print('tado files converted', got)
     except Exception as ex:
@@ -3878,7 +3878,7 @@ async def tado_fetch():
 async def tado_task():
     await asyncio.sleep(60)
     try:
-        got = tado.migrate()  # (at start too: the page reads the new files, so they're made straight away, not at 2 am)
+        got = await tado.migrate()  # (at start too: the page reads the new files, so they're made straight away, not at 2 am)
         if got:
             print('tado files converted', got)
     except Exception as ex:

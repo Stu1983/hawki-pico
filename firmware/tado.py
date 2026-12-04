@@ -20,6 +20,10 @@ Files (the home's own days: tado's date, days since 2000-01-01):
   tado.json    the home, room names, days done, requests used today (not in backups: room names are personal)
 """
 import json, os, struct, time
+try:
+    import asyncio
+except ImportError:
+    import uasyncio as asyncio
 
 CLIENT = '1bb50063-6b0c-4d11-bd99-387f4a91cc46'  # (tado's public id for apps using the device code login)
 LOGIN, API, HOPS = 'login.tado.com', 'my.tado.com', 'hops.tado.com'
@@ -274,11 +278,15 @@ def house(name=HFILE):
     return dict((h, (b[0] * 60, b[1] * 60)) for h, b in dayblk.read(name, HMAG, HSIZE).items())
 
 
-def migrate(d='.'):
+async def migrate(d='.', pause=None):
     """The old files (before v1.3.59) to the new ones, once: streamed a day at a time, and checked the same way (the
     old file read again beside the new, block for block: never the history in memory); the old file goes only once
-    every block checks out. Returns {old name: (records, old KB, new KB)}."""
+    every block checks out. Every 20 days it lets the rest of the Pico run (pause: v1.3.59 held it up long enough
+    for the watchdog to restart it). Returns {old name: (records, old KB, new KB)}."""
     import dayblk
+    if pause is None:
+        async def pause():
+            await asyncio.sleep(0)
     j = lambda n: d + '/' + n
     out = {}
     try:
@@ -290,11 +298,15 @@ def migrate(d='.'):
             for dd, rs in dayblk.runs(j(OLDH), HREC, lambda r: dayblk.day_of_hour(r[0])[0], lambda r: dayblk.day_of_hour(r[0])[1]):
                 yield dd, dict((k, bytes([_m(r[1]), _m(r[2])])) for k, r in rs.items())
         tmp = j(HFILE) + '.mig'
+        k = 0
         with open(tmp, 'wb') as g:
             g.write(HMAG)
             for dd, hrs in want():
                 g.write(dayblk.pack(dd, hrs, HSIZE))
-        n, it = _check(want(), dayblk.blocks(tmp, HMAG, HSIZE), lambda w: len(w[1]))
+                k += 1
+                if k % 20 == 0:
+                    await pause()
+        n, it = await _check(want(), dayblk.blocks(tmp, HMAG, HSIZE), lambda w: len(w[1]), pause)
         if n is None:
             os.remove(tmp)
             raise OSError('converting %s did not check out' % OLDH)
@@ -315,15 +327,19 @@ def migrate(d='.'):
         def rows():
             for dd, rs in dayblk.runs(j(OLDR), RREC, lambda r: r[0], lambda r: r[1]):
                 yield dd, [(r[1], r[2] * 60, r[3] * 60, None if r[4] == NONE16 else r[4] / 100, None if r[5] == NONE16 else r[5] / 100) for r in rs.values()]
+        k = 0
         with open(tmp, 'wb') as g:  # (written straight through: no tail check per block on the way)
             g.write(RMAG)
             for dd, rw in rows():
                 g.write(room_block(dd, rw))
+                k += 1
+                if k % 20 == 0:
+                    await pause()
 
         def want():
             for dd, rw in rows():
                 yield [(dd, r[0], (r[1] + 30) // 60, (r[2] + 30) // 60, _q4(r[3]), _q4(r[4])) for r in rw if 0 <= int(r[0]) < 65536]
-        n, it = _check(want(), _room_blocks(tmp), len)
+        n, it = await _check(want(), _room_blocks(tmp), len, pause)
         if n is None:
             os.remove(tmp)
             raise OSError('converting %s did not check out' % OLDR)
@@ -333,13 +349,16 @@ def migrate(d='.'):
     return out
 
 
-def _check(want, got, count):
+async def _check(want, got, count, pause):
     """Two block streams side by side: the number of records if they match exactly, else None."""
-    n = 0
+    n = k = 0
     for w in want:
         if next(got, None) != w:
             return None, got
         n += count(w)
+        k += 1
+        if k % 20 == 0:
+            await pause()
     return (n, got) if next(got, None) is None else (None, got)
 
 

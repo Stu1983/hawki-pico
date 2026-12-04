@@ -189,6 +189,24 @@ dialog::backdrop{background:#0008}
 <div class="mut" id="cHint" style="min-height:40px;margin-top:6px"></div>
 <div class="mut" id="cPrev" style="min-height:40px;margin-top:6px"></div>
 <div class="acts" style="justify-content:flex-start"><button id="cBtn" onclick="corrApply()" disabled>Correct readings</button></div></div>
+<h2>Boiler run time</h2>
+<div class="card"><div class="row"><div><div id="bl1">…</div><div class="mut" id="bl2" style="min-height:2.6em">&nbsp;</div></div><button id="blOffB" onclick="blOff()" style="visibility:hidden">Turn off</button></div>
+<div class="mut" style="margin:10px 0 6px">If Home Assistant has a power sensor on the boiler's supply (an energy monitor's clamp, or a smart plug or Shelly on its fused spur), or an on/off sensor for its flame, the monitor reads it every hour and shows how long the burner fired beside the oil used, on the Heating page. It learns the boiler's levels (off, pump only, firing) by itself. In Home Assistant, make a token: click your name (bottom left), <b>Security</b>, <b>Long-lived access tokens</b>, <b>Create token</b>.</div>
+<div class="grid">
+<label>Home Assistant's address<input id="bl_url" placeholder="e.g. http://192.168.1.50:8123" autocapitalize="off" spellcheck="false"></label>
+<label>Access token<input id="bl_tok" type="password" autocomplete="new-password"></label>
+<label>Sensor on the boiler<input id="bl_ent" placeholder="e.g. sensor.boiler_power" autocapitalize="off" spellcheck="false"></label>
+<label>Sensors found<select id="bl_sel" onchange="if(this.value){$('bl_ent').value=this.value;$('bl_ent').dataset.typed=1}"><option value="">Tap Find sensors</option></select></label>
+</div>
+<div class="hint">Use the address with numbers: names like homeassistant.local can't be looked up by the monitor. Plain http on your own network only.</div>
+<div class="acts"><button onclick="blFind()">Find sensors</button><button class="pri" onclick="blSave()">Save</button></div>
+<div class="mut" id="bl3" style="min-height:1.4em"></div></div>
+<h2>tado° heating</h2>
+<div class="card"><div class="row"><div><div id="td1">…</div><div class="mut" id="td2" style="min-height:2.6em">&nbsp;</div></div><button id="tdOffB" onclick="tdOff()" style="visibility:hidden">Disconnect</button></div>
+<div class="mut" style="margin:10px 0 6px">With tado° smart heating (tado X or V3+), the monitor reads each room's day from tado every night: when it asked the boiler for heat, its temperature and the target it was set to. The Heating page shows it beside the boiler and the oil. It uses your tado login (approved once, on tado's own page) and stays within tado's free allowance of requests.</div>
+<div id="tdP" class="card" style="margin:8px 0;background:var(--bg)" hidden><b>Approve the login on tado's page</b><div class="mut" style="margin:4px 0">Open the link, log in to tado and approve the code <b id="tdCode"></b>. This page notices when you have.</div><a class="lnk" id="tdLink" target="_blank" rel="noopener">Open tado's page</a><div class="mut" id="tdLeft"></div></div>
+<div class="acts"><button class="pri" id="tdOnB" onclick="tdOn()">Connect tado°</button></div>
+<div class="mut" id="td3" style="min-height:1.4em"></div></div>
 </div>
 <div id="p_ntf" hidden>
 <h2>Notifications</h2>
@@ -235,24 +253,6 @@ dialog::backdrop{background:#0008}
 <label>Password<input id="mq_pw" type="password" autocomplete="new-password"></label>
 </div>
 <div class="acts"><button class="pri" onclick="mqSave()">Save</button></div></div>
-<h2>Boiler run time</h2>
-<div class="card"><div class="row"><div><div id="bl1">…</div><div class="mut" id="bl2" style="min-height:2.6em">&nbsp;</div></div><button id="blOffB" onclick="blOff()" style="visibility:hidden">Turn off</button></div>
-<div class="mut" style="margin:10px 0 6px">If Home Assistant has a power sensor on the boiler's supply (an energy monitor's clamp, or a smart plug or Shelly on its fused spur), or an on/off sensor for its flame, the monitor reads it every hour and shows how long the burner fired beside the oil used, on the Heating page. It learns the boiler's levels (off, pump only, firing) by itself. In Home Assistant, make a token: click your name (bottom left), <b>Security</b>, <b>Long-lived access tokens</b>, <b>Create token</b>.</div>
-<div class="grid">
-<label>Home Assistant's address<input id="bl_url" placeholder="e.g. http://192.168.1.50:8123" autocapitalize="off" spellcheck="false"></label>
-<label>Access token<input id="bl_tok" type="password" autocomplete="new-password"></label>
-<label>Sensor on the boiler<input id="bl_ent" placeholder="e.g. sensor.boiler_power" autocapitalize="off" spellcheck="false"></label>
-<label>Sensors found<select id="bl_sel" onchange="if(this.value){$('bl_ent').value=this.value;$('bl_ent').dataset.typed=1}"><option value="">Tap Find sensors</option></select></label>
-</div>
-<div class="hint">Use the address with numbers: names like homeassistant.local can't be looked up by the monitor. Plain http on your own network only.</div>
-<div class="acts"><button onclick="blFind()">Find sensors</button><button class="pri" onclick="blSave()">Save</button></div>
-<div class="mut" id="bl3" style="min-height:1.4em"></div></div>
-<h2>tado° heating</h2>
-<div class="card"><div class="row"><div><div id="td1">…</div><div class="mut" id="td2" style="min-height:2.6em">&nbsp;</div></div><button id="tdOffB" onclick="tdOff()" style="visibility:hidden">Disconnect</button></div>
-<div class="mut" style="margin:10px 0 6px">With tado° smart heating (tado X or V3+), the monitor reads each room's day from tado every night: when it asked the boiler for heat, its temperature and the target it was set to. The Heating page shows it beside the boiler and the oil. It uses your tado login (approved once, on tado's own page) and stays within tado's free allowance of requests.</div>
-<div id="tdP" class="card" style="margin:8px 0;background:var(--bg)" hidden><b>Approve the login on tado's page</b><div class="mut" style="margin:4px 0">Open the link, log in to tado and approve the code <b id="tdCode"></b>. This page notices when you have.</div><a class="lnk" id="tdLink" target="_blank" rel="noopener">Open tado's page</a><div class="mut" id="tdLeft"></div></div>
-<div class="acts"><button class="pri" id="tdOnB" onclick="tdOn()">Connect tado°</button></div>
-<div class="mut" id="td3" style="min-height:1.4em"></div></div>
 </div>
 </section>
 <dialog id="lfull" onclick="if(event.target===this)this.close()"><div class="row"><b>Usable oil in the tank</b><span id="lfullR"></span><button type="button" onclick="$('lfull').close()">Close</button></div><svg class="ch" id="c_lvlf" role="img" aria-label="Litres in the tank, full screen"></svg><div class="lg" id="lfullL"></div></dialog>

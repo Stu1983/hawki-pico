@@ -120,12 +120,13 @@ with open(os.path.join(d2, T.OLDR), 'wb') as f:
     for dd in (9460, 9461):
         for rm in (1, 2, 40):
             f.write(struct.pack('<HHHHhh', dd, rm, dd - 9400 + rm, 30, 1712 + rm, -32768 if rm == 40 else 1800))
-got = T.migrate(d2)
+import asyncio
+got = asyncio.run(T.migrate(d2))
 hn, rn = T.house(os.path.join(d2, T.HFILE)), T.room_days(os.path.join(d2, T.RFILE))
 ok(not os.path.exists(os.path.join(d2, T.OLDH)) and not os.path.exists(os.path.join(d2, T.OLDR)) and len(hn) == 48 and len(rn) == 6, 'the old tado files converted, the old ones gone (%s)' % got)
 ok(all(abs(hn[h][0] - (h % 7) * 400) <= 30 and abs(hn[h][1] - (h % 5) * 700) <= 30 for h in hn) and rn[(9461, 40)][3] is None and rn[(9460, 2)][0] == 62 and abs(rn[(9460, 1)][2] - 17.13) < 0.13,
    '...the same figures (to the minute, to a quarter degree; no target stays none)')
-ok(T.migrate(d2) == {}, 'converted once only')
+ok(asyncio.run(T.migrate(d2)) == {}, 'converted once only')
 open(os.path.join(d, 'td_9000.bin'), 'w').close()
 T.tidy(9470, d)
 ok(not os.path.exists(os.path.join(d, 'td_9000.bin')) and os.path.exists(os.path.join(d, 'td_9467.bin')), 'rooms\' hours older than 31 days go')

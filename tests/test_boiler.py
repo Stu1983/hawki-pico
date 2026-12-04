@@ -414,13 +414,18 @@ async def scenario():
             old_e[h] = rr.randint(0, 3600)
             f.write(struct.pack('<IH', h, old_e[h]))
     sz_old = os.path.getsize(B.OLD) + os.path.getsize(B.OLDH)
-    got = B.migrate()
+    naps = []
+
+    async def nap():
+        naps.append(1)
+    got = await B.migrate(nap)
+    ok(len(naps) >= 3, 'converting lets the rest of the Pico run as it goes (%d pauses for 70 days)' % len(naps))
     nd, ne = B.read(), B.read_est()
     ok(not os.path.exists(B.OLD) and not os.path.exists(B.OLDH) and set(nd) == set(old_d) and set(ne) == set(old_e), 'the old files converted: every hour there, the old files gone (%s)' % got)
     ok(all(abs(nd[h][0] - old_d[h][0]) <= 7.5 and abs(nd[h][1] - old_d[h][1]) <= 7.5 and nd[h][2:] == old_d[h][2:] for h in old_d) and all(abs(ne[h] - old_e[h]) <= 7.5 for h in old_e),
        '...the same figures, to the 15 seconds kept')
     ok(os.path.getsize(B.FILE) + os.path.getsize(B.HFILE) < sz_old / 1.8, 'and smaller: %d bytes against %d' % (os.path.getsize(B.FILE) + os.path.getsize(B.HFILE), sz_old))
-    ok(B.migrate() == {}, 'converted once only')
+    ok(await B.migrate() == {}, 'converted once only')
     # a copy failing part-way (the flash full) while joining a new file already started: stops, the old file kept
     with open(B.OLDH, 'wb') as f:
         f.write(struct.pack('<IH', T0 // 3600 - 5, 900))
@@ -436,7 +441,7 @@ async def scenario():
         return f
     B.open = full_open
     try:
-        B.migrate()
+        await B.migrate()
         ok(False, 'the flash full while converting: stops')
     except OSError:
         ok(os.path.exists(B.OLDH) and len(B.read_est()) == len(old_e), 'the flash full while converting: stops, the old file kept and the new one untouched')

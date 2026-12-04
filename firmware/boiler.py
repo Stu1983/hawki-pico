@@ -267,10 +267,13 @@ def tidy_files():
     return dayblk.compact(FILE, MAG, SIZE) + dayblk.compact(HFILE, EMAG, HSIZE)
 
 
-def migrate():
+async def migrate(pause=None):
     """The old files (a full record an hour) to day blocks, once. Streamed a day's run of hours at a time, and checked
     the same way: the old file read again beside the new one, block for block, so the Pico never holds the history in
-    memory; the old file goes only once every block checks out. Returns {name: (hours, old KB, new KB)}."""
+    memory; the old file goes only once every block checks out. Every 20 days it lets the rest of the Pico run
+    (pause): on v1.3.59 a year of history held it up long enough for the watchdog to restart it. Returns
+    {name: (hours, old KB, new KB)}."""
+    pause = pause or _nap
     out = {}
     for old, new, rec, mag, size, enc in ((OLD, FILE, REC, MAG, SIZE, lambda r: bytes([_q(r[1]), _q(r[2]), min(255, r[3]), min(100, r[4])])),
                                           (OLDH, HFILE, HREC, EMAG, HSIZE, lambda r: bytes([_q(r[1])]))):
@@ -284,10 +287,14 @@ def migrate():
             for d, rs in dayblk.runs(old, rec, key, lambda r: dayblk.day_of_hour(r[0])[1]):
                 yield d, dict((k, enc(r)) for k, r in rs.items())
         tmp = new + '.mig'
+        k = 0
         with open(tmp, 'wb') as g:
             g.write(mag)
             for d, hrs in want():
                 g.write(dayblk.pack(d, hrs, size))
+                k += 1
+                if k % 20 == 0:
+                    await pause()
         n, ok, it = 0, True, dayblk.blocks(tmp, mag, size)
         for w in want():
             got = next(it, None)
@@ -295,6 +302,9 @@ def migrate():
                 ok = False
                 break
             n += len(w[1])
+            k += 1
+            if k % 20 == 0:
+                await pause()
         if not ok or next(it, None) is not None:
             os.remove(tmp)
             raise OSError('converting %s did not check out' % old)
