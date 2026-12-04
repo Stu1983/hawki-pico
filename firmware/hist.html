@@ -52,12 +52,12 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);co
 .empty{color:var(--mut);font-size:14px}
 .nav{display:flex;gap:4px;margin:0 0 14px;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}.nav::-webkit-scrollbar{display:none}
 .nav a{text-decoration:none;white-space:nowrap;border-bottom:2px solid transparent;color:var(--mut);padding:8px 14px;font-weight:600}.nav a:hover{color:var(--fg)}
-.nav a[aria-current=page]{color:var(--fg);border-bottom-color:var(--acc)}@media(max-width:400px){.nav a{padding:8px 9px}}
+.nav a[hidden]{display:none}.nav a[aria-current=page]{color:var(--fg);border-bottom-color:var(--acc)}@media(max-width:520px){.nav a{padding:8px 7px}}@media(max-width:430px){.nav a{padding:8px 5px;font-size:14px}.nav{gap:2px}}
 </style></head><body><main>
-<nav class="nav" aria-label="Pages"><a href="/#dash">Dashboard</a><a href="/#tanks">Tanks</a><a href="/history" aria-current="page">Forecast</a><a href="/#cfg">Config</a></nav>
+<nav class="nav" aria-label="Pages"><a href="/#dash">Dashboard</a><a href="/#tanks">Tanks</a><a href="/history" id="nOil">Oil</a><a href="/heating" id="nHeat" hidden>Heating</a><a href="/#cfg">Config</a></nav>
 <h1 id="ttl">History</h1><div class="sub" id="sub">Loading…</div>
 <div class="tabs" id="tabs"></div>
-<div class="seg" id="pgs"><button type="button" data-pg="use" onclick="page('use')">Oil</button><button type="button" data-pg="boil" onclick="page('boil')" hidden>Boiler</button><button type="button" data-pg="heat" onclick="page('heat')" hidden>Heating</button><button type="button" data-pg="rooms" onclick="page('rooms')" hidden>Rooms</button><button type="button" data-pg="cost" onclick="page('cost')">Costs</button><button type="button" data-pg="del" onclick="page('del')">Deliveries</button></div>
+<div class="seg" id="pgs"><button type="button" data-pg="use" onclick="page('use')">Usage</button><button type="button" data-pg="boil" onclick="page('boil')" hidden>Boiler</button><button type="button" data-pg="heat" onclick="page('heat')" hidden>House</button><button type="button" data-pg="rooms" onclick="page('rooms')" hidden>Rooms</button><button type="button" data-pg="cost" onclick="page('cost')">Costs</button><button type="button" data-pg="del" onclick="page('del')">Deliveries</button></div>
 
 <div class="pg pg_use">
 <div class="tiles">
@@ -107,6 +107,7 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);co
 </div>
 
 </div>
+<div class="card" id="heatNone" hidden><div class="empty">Nothing here yet: set up a boiler sensor (Home Assistant) or tado° under Config → Notifications.</div></div>
 <div class="pg pg_boil">
 <div id="boilSec">
 <h2>The boiler</h2>
@@ -127,7 +128,7 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);co
 </div>
 <div class="pg pg_heat">
 <div id="tadoSec">
-<h2>The heating (tado°)</h2>
+<h2>The house (tado°)</h2>
 <div class="card">
  <div class="mut" id="tdS" style="min-height:3em;margin-bottom:6px">&nbsp;</div>
  <div class="mut" style="margin-bottom:4px">tado asking the boiler for heat, the heating on, the burner firing</div>
@@ -204,6 +205,9 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);co
 'use strict';
 document.addEventListener('contextmenu',e=>{if(e.target.closest&&e.target.closest('svg'))e.preventDefault()});/* a long press on a chart reads the value: no Android menu or text selection */
 const $=id=>document.getElementById(id),NS='http://www.w3.org/2000/svg';
+/* one page, two places: /history the oil (by tank: Usage, Costs, Deliveries), /heating the house's heating (Boiler, House,
+   Rooms: no tank to pick, the boiler fed by all of them) */
+const HPAGE=/\/heating$/.test(location.pathname);
 // ---------- admin PIN: changes need a signed-in browser ----------
 const SK='hawkiSession';let SESS=null,PMODE='login',pinRes=null;try{SESS=localStorage.getItem(SK)}catch(e){}
 function saveSess(s){SESS=s;try{s?localStorage.setItem(SK,s):localStorage.removeItem(SK)}catch(e){}}
@@ -323,7 +327,7 @@ function rangeRow(id,ranges,def,on){let r=RGS[id];const host=$(id);if(!host)retu
 // ---------- chart 1: litres over time ----------
 // charts are drawn at the size they're shown, so the text stays readable on a phone
 function fit(svg,Hh){const W=Math.max(300,Math.round(svg.getBoundingClientRect().width)||640);svg.setAttribute('viewBox','0 0 '+W+' '+Hh);return W}
-let rsT=null,rsW=innerWidth;addEventListener('resize',()=>{if(innerWidth===rsW)return;rsW=innerWidth;clearTimeout(rsT);rsT=setTimeout(()=>{if(typeof A!=='undefined'&&A){drawLevel();drawMonths();drawHours();drawWeather();drawPrices();drawBoil();drawTado()}},200)});
+let rsT=null,rsW=innerWidth;addEventListener('resize',()=>{if(innerWidth===rsW)return;rsW=innerWidth;clearTimeout(rsT);rsT=setTimeout(()=>{if(typeof A!=='undefined'&&A){if(HPAGE){drawBoil();drawTado()}else{drawLevel();drawMonths();drawHours();drawWeather();drawPrices()}}},200)});
 // ---------- the boiler (from Home Assistant, boiler.py) ----------
 let TD=null;  /* tado (tado.py): {h: {hour: [asked the boiler s, any call s]}, r: [[day, room, asked s, low s, temp, target]], n: {room: name}} */
 async function loadTado(g){const get=u=>fetch(u).then(r=>r.ok?r.arrayBuffer():new ArrayBuffer(0)).catch(()=>new ArrayBuffer(0));
@@ -332,10 +336,13 @@ async function loadTado(g){const get=u=>fetch(u).then(r=>r.ok?r.arrayBuffer():ne
  {const v=new DataView(br);for(let i=0;i+12<=br.byteLength;i+=12){const t=v.getInt16(i+8,true),q=v.getInt16(i+10,true);r.push([v.getUint16(i,true),v.getUint16(i+2,true),v.getUint16(i+4,true),v.getUint16(i+6,true),t===-32768?null:t/100,q===-32768?null:q/100]);rk[v.getUint16(i,true)+'/'+v.getUint16(i+2,true)]=r.length-1}}
  TD={h,r:Object.values(rk).map(k=>r[k]),n:nm&&typeof nm==='object'?nm:{}};drawTado()}  /* (one record per room and day: the last, if a day was read twice) */
 /* tabs that only make sense with a boiler sensor or tado: shown once there's something for them (a saved choice of a hidden tab falls back to Oil) */
-function tabShow(k,on){const b=document.querySelector('#pgs button[data-pg="'+k+'"]');if(!b)return;if(!on&&PG===k)page('use');if(b.hidden===!on)return;b.hidden=!on;if(on&&PGW===k&&PG!==k)page(k,true)}
+function tabShow(k,on){const b=document.querySelector('#pgs button[data-pg="'+k+'"]');if(!b)return;const was=!b.hidden;b.hidden=!on;
+ const shown=[...document.querySelectorAll('#pgs button')].filter(x=>!x.hidden).map(x=>x.dataset.pg);
+ if(on&&!was&&(PGW===k||!shown.includes(PG))&&PG!==k)page(k);else if(!on&&PG===k&&shown.length)page(shown[0]);  /* (the remembered tab only when it first appears: never over a tab picked since) */  /* (the page asked for once it has data; else the first that has) */
+ $('heatNone').hidden=!HPAGE||shown.length>0;if(HPAGE&&!shown.length)document.querySelectorAll('.pg').forEach(d=>d.hidden=true)}
 const hmTxt=v=>Math.floor(v)+' h '+String(Math.round(v%1*60)).padStart(2,'0')+' min',tdHour=h=>TD&&TD.h[h],tdDay=t=>{let s=0,n=0;for(let h=Math.floor(t/3600);h<Math.floor(addDays(t,1)/3600);h++){const x=TD.h[h];if(x){s+=x[0];n++}}return n?{h:s/3600,n}:null};
 function tdFirst(){let m=Infinity;for(const k in TD.h)if(+k<m)m=+k;return isFinite(m)?m*3600:now-DAY}
-function drawTado(){if(!TD)return;const st=S&&S.tado||{},has=Object.keys(TD.h).length>0;tabShow('heat',has||st.on);tabShow('rooms',has||st.on);if(PG==='rooms')drawRooms();if(PG!=='heat')return;
+function drawTado(){if(!TD)return;const st=S&&S.tado||{},has=Object.keys(TD.h).length>0;tabShow('heat',has||st.on);tabShow('rooms',TD.r.length>0||st.on&&!has);  /* (rooms: only with each room's days, which backups leave out) */if(PG==='rooms')drawRooms();if(PG!=='heat')return;
  const bo=!!BL&&Object.keys(BL.d).length>0;
  const lg=bo?'<span><i style="background:var(--s1)"></i>tado asking for heat</span><span><i style="background:var(--s3);opacity:.45"></i>Heating on</span><span><i style="background:var(--s3)"></i>Burner firing</span>':'<span><i style="background:var(--s1)"></i>tado asking for heat</span>';
  $('tdL1').innerHTML=lg;$('tdL2').innerHTML=lg;
@@ -827,10 +834,11 @@ async function delDel(){if(!EDIT||!EDIT.r||!confirm('Delete the saved details fo
 let LG=0;  /* load generation. Everything is fetched first and the page's data then changes all at once, so no handler (resize, range, sub-page) can draw one tank's readings with another's forecast; a load overtaken by a newer one (another tank's tab tapped) is dropped */
 async function load(){const g=++LG;FITGEN++;
  const s0=await (await fetch('/api/state')).json();if(g!==LG)return;
- const q=new URLSearchParams(location.search),multi=s0.tanks.length>1,act=s0.tanks.filter(t=>modeOf(t.cfg)!=='off'),allOk=act.length>1;let mac=q.get('mac');  /* off tanks: their own tab only, never in 'all tanks' */
+ $('nHeat').hidden=!(HPAGE||s0.boiler&&s0.boiler.on||s0.tado&&s0.tado.on);
+ const q=new URLSearchParams(location.search),multi=s0.tanks.length>1&&!HPAGE,act=s0.tanks.filter(t=>modeOf(t.cfg)!=='off'),allOk=act.length>1;let mac=HPAGE?null:q.get('mac');  /* (heating: every tank in use together) */  /* off tanks: their own tab only, never in 'all tanks' */
  if(!(mac==='all'&&allOk)&&!s0.tanks.find(t=>t.mac===mac)){const f=act[0]||s0.tanks[0];mac=allOk?'all':f&&f.mac}  /* with 2+ tanks: all of them together first */
  const tb=$('tabs');tb.textContent='';if(multi)(allOk?[{mac:'all',name:'All tanks'}]:[]).concat(s0.tanks).forEach(t=>{const b=document.createElement('button');b.textContent=t.name;b.setAttribute('aria-pressed',t.mac===mac);b.onclick=()=>{history.replaceState(null,'','?mac='+t.mac);run()};tb.appendChild(b)});
- if(!mac){S=s0;$('ttl').textContent='';$('sub').textContent='No tanks set up yet.';return}
+ if(!mac){S=s0;if(HPAGE){loadBoil(g);loadTado(g);return}$('ttl').textContent='';$('sub').textContent='No tanks set up yet.';return}  /* (heating without a tank: the boiler and tado still) */
  const nw=Date.now()/1000,live=(t,cv)=>t.level!=null&&t.age!=null&&t.age<1800&&t.level!==16383?[nw-t.age,toL(t.level,cv),t.level]:null;
  const dlP=fetch('/api/deliveries').then(r=>r.json()).catch(()=>({}));let late=[],t1,cv1=null,p1,cvs=null,tf=null;
  if(mac==='all'){const ts=act,got=await Promise.all(ts.map(t=>Promise.all([fetch('/api/hist?mac='+t.mac).then(r=>r.arrayBuffer()),fetch('/api/curve?mac='+t.mac).then(r=>r.json())])));if(g!==LG)return;
@@ -845,15 +853,17 @@ async function load(){const g=++LG;FITGEN++;
  const WV=await wxLoad(s0);if(g!==LG)return;const a=analyse(p1,{now:nw,reserve:t1.cfg.reserve_l??200,heat:WV&&WV.heat,wxName:WV&&WV.name,yearL:yearFor(s0,t1.all?t1.tanks.map(t=>t.mac):[mac])});
  if(!hasFc(a))a.fc=null;  /* no forecast line until there's a forecast */
  S=s0;now=nw;T=t1;CV=cv1;P=p1;D=d0;A=a;if(cvs){CVS=cvs;TF=tf}FITGEN++;  /* the page's data, all at once (and any capacity fit still running for the last one is dropped) */
- $('ttl').textContent=T.name;
- $('sub').textContent=(P.length?'Readings since '+fmtDY(P[0][0])+' · '+(A.span<1?Math.round(A.span*24)+' hours':Math.round(A.span)+' days'):'No readings saved yet')+(late.length?' · readings for '+late.join(', ')+' (held level before then)':'');
+ if(HPAGE){$('ttl').textContent='Heating';$('sub').textContent='The house: the boiler, tado and each room'+(T.all?' (oil from all tanks together)':'')}
+ else{$('ttl').textContent=T.name;
+ $('sub').textContent=(P.length?'Readings since '+fmtDY(P[0][0])+' · '+(A.span<1?Math.round(A.span*24)+' hours':Math.round(A.span)+' days'):'No readings saved yet')+(late.length?' · readings for '+late.join(', ')+' (held level before then)':'')}
  for(const id in TCS)TCS[id].v=null;  /* (another tank: any zoom goes back to the range chosen) */
- tiles();drawLevel();drawMonths();drawHours();loadWx(g);loadPrices(g);loadBoil(g);loadTado(g)}
+ if(HPAGE){loadBoil(g);loadTado(g)}else{tiles();drawLevel();drawMonths();drawHours();loadWx(g);loadPrices(g)}}
 function run(){const p=load(),g=LG;p.catch(e=>{if(g===LG)$('sub').textContent='Could not load: '+e})}  /* (an older load's error never overwrites a newer one's page) */
 try{R=localStorage.hawkiRange||'30'}catch(e){}
 /* Oil | Boiler | Heating | Rooms | Costs | Deliveries: sub-pages, the choice remembered; charts are drawn when their page shows */
-const PGS={use:'',boil:'#boiler',heat:'#heating',rooms:'#rooms',cost:'#costs',del:'#deliveries'};let PG='use';try{const v=localStorage.hawkiPage;if(Object.prototype.hasOwnProperty.call(PGS,v))PG=v}catch(e){}for(const k in PGS)if(PGS[k]&&location.hash===PGS[k])PG=k;const PGW=PG;  /* (the tab asked for: Boiler, Heating and Rooms appear once their data is in) */
-function page(k,quiet){PG=k;try{localStorage.hawkiPage=k}catch(e){}history.replaceState(null,'',location.pathname+location.search+PGS[k]);document.querySelectorAll('.pg').forEach(d=>d.hidden=!d.classList.contains('pg_'+k));
+const PGS=HPAGE?{boil:'',heat:'#house',rooms:'#rooms'}:{use:'',cost:'#costs',del:'#deliveries'},PKEY=HPAGE?'hawkiPageH':'hawkiPage';let PG=HPAGE?'boil':'use';try{const v=localStorage[PKEY];if(Object.prototype.hasOwnProperty.call(PGS,v))PG=v}catch(e){}
+document.querySelectorAll('#pgs button').forEach(b=>{if(!(b.dataset.pg in PGS))b.remove()});$(HPAGE?'nHeat':'nOil').setAttribute('aria-current','page');if(HPAGE){$('nHeat').hidden=false;document.title='Heating';$('ttl').textContent='Heating'}for(const k in PGS)if(PGS[k]&&location.hash===PGS[k])PG=k;const PGW=PG;  /* (the tab asked for: Boiler, Heating and Rooms appear once their data is in) */
+function page(k,quiet){if(!(k in PGS))return;PG=k;try{localStorage[PKEY]=k}catch(e){}history.replaceState(null,'',location.pathname+location.search+PGS[k]);document.querySelectorAll('.pg').forEach(d=>d.hidden=!d.classList.contains('pg_'+k));
  document.querySelectorAll('#pgs button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.pg===k));
  if(k==='del'&&FITPEND&&!quiet)fitCap();
  if(quiet||typeof A==='undefined'||!A)return;if(k==='use'){drawLevel();drawMonths();drawHours();drawWeather()}else if(k==='boil')drawBoil();else if(k==='heat')drawTado();else if(k==='rooms')drawRooms();else if(k==='cost')drawPrices()}

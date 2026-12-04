@@ -337,7 +337,7 @@ ICON_PATHS = ('/apple-touch-icon.png', '/apple-touch-icon-precomposed.png', '/ic
 WEB_MANIFEST = json.dumps({'name': 'Oil Tanks', 'short_name': 'Oil Tanks', 'start_url': '/', 'display': 'standalone',
                            'background_color': '#f4f5f7', 'theme_color': '#2f6fdb',
                            'icons': [{'src': '/icon.png', 'sizes': '180x180', 'type': 'image/png'}]})
-LOADS = ('/', '/index.html', '/history', '/common.js', '/api/hist', '/api/curve', '/api/deliveries', '/api/weather', '/api/prices', '/api/boiler', '/api/tado')
+LOADS = ('/', '/index.html', '/history', '/heating', '/common.js', '/api/hist', '/api/curve', '/api/deliveries', '/api/weather', '/api/prices', '/api/boiler', '/api/tado')
 page_s = [None]  # mono_s() of the last page / chart data served
 
 
@@ -3093,7 +3093,7 @@ async def handle(r, w):
             return await send(w, 200, '"ok"')
         if path == '/hawki':
             return await send(w, 200, hawki_json())
-        if path == '/history':
+        if path in ('/history', '/heating'):  # (one page: oil by tank, or the house's heating)
             return await send_page(w, 'hist.html', 'text/html; charset=utf-8', inm)
         if path == '/common.js':
             return await send_page(w, 'common.js.html', 'text/javascript; charset=utf-8', inm)

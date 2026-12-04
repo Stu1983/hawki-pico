@@ -26,10 +26,10 @@ dialog::backdrop{background:#0008}
 #viz .dim,.tkv .dim{stroke:var(--mut);stroke-width:.8;fill:none}#viz text,.tkv text{font:9px system-ui,sans-serif;fill:var(--mut)}#viz .g,.tkv .g{stroke-dasharray:4 3;opacity:.6}
 #viz .hl{stroke-width:2.6!important;opacity:1}#viz .lbl,.tkv .lbl{fill:var(--fg);font-weight:600}.acts{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}
 .lnk{color:var(--acc);font-size:14px;margin-right:8px;text-decoration:none}.empty{color:var(--mut);font-size:14px;padding:6px 2px}.hint{font-size:12px;color:var(--mut);margin-top:3px}
-.tabs{display:flex;gap:4px;margin:12px 0 14px;border-bottom:1px solid var(--line)}.tabs a{text-decoration:none;display:inline-block}.tabs button,.tabs a{border:0;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--mut);padding:8px 14px;font-weight:600}
+.tabs{display:flex;gap:4px;margin:12px 0 14px;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none;white-space:nowrap}.tabs::-webkit-scrollbar{display:none}.tabs>*{flex:none}.tabs a{text-decoration:none;display:inline-block}.tabs a[hidden]{display:none}.tabs button,.tabs a{border:0;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--mut);padding:8px 14px;font-weight:600}
 .tabs a:hover{color:var(--fg)}.tabs button[aria-selected=true]{color:var(--fg);border-bottom-color:var(--acc)}
 .tabs{overflow-x:auto;scrollbar-width:none}.tabs::-webkit-scrollbar{display:none}.tabs button,.tabs a{white-space:nowrap;flex:0 0 auto}
-@media(max-width:400px){.tabs button,.tabs a{padding:8px 9px}}
+@media(max-width:520px){.tabs button,.tabs a{padding:8px 7px}}@media(max-width:430px){.tabs button,.tabs a{padding:8px 5px;font-size:14px}.tabs{gap:2px}}
 .sub{display:flex;gap:6px;flex-wrap:wrap;margin:2px 0 6px}.sub button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:var(--card)}
 .ftabs{display:flex;margin:10px 0 12px;border-bottom:1px solid var(--line)}.ftabs button{flex:1;border:0;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--mut);padding:8px 4px;font-weight:600;font-size:14px}
 .ftabs button[aria-selected=true]{color:var(--fg);border-bottom-color:var(--acc)}.ftabs button:disabled{opacity:.4;cursor:default}#dlg{height:min(860px,calc(100dvh - 24px));max-height:none;padding:14px 16px}#dlg form{display:flex;flex-direction:column;height:100%;overflow-y:auto}#dlg #viz{flex:0 1 auto;min-height:0;margin-bottom:6px}#dlg .acts{flex:none;margin-top:10px}
@@ -64,7 +64,7 @@ dialog::backdrop{background:#0008}
 .bt{font-weight:600;white-space:nowrap}.bt.good{color:var(--good)}.bt.warn{color:var(--warn)}.bt.bad{color:var(--bad)}
 </style></head><body><main>
 <h1>Oil Tanks</h1><div class="sub" id="status">Loading…</div>
-<nav class="tabs" role="tablist"><button role="tab" data-p="dash">Dashboard</button><button role="tab" data-p="tanks">Tanks</button><a role="tab" id="navHist" href="/history">Forecast</a><button role="tab" data-p="cfg">Config</button></nav>
+<nav class="tabs" role="tablist"><button role="tab" data-p="dash">Dashboard</button><button role="tab" data-p="tanks">Tanks</button><a role="tab" id="navHist" href="/history">Oil</a><a role="tab" id="navHeat" href="/heating" hidden>Heating</a><button role="tab" data-p="cfg">Config</button></nav>
 
 <section id="p_setup" class="su" hidden>
 <div class="sstep" aria-hidden="true"><i id="ss1"></i><i id="ss2"></i><i id="ss3"></i></div>
@@ -237,7 +237,7 @@ dialog::backdrop{background:#0008}
 <div class="acts"><button class="pri" onclick="mqSave()">Save</button></div></div>
 <h2>Boiler run time</h2>
 <div class="card"><div class="row"><div><div id="bl1">…</div><div class="mut" id="bl2" style="min-height:2.6em">&nbsp;</div></div><button id="blOffB" onclick="blOff()" style="visibility:hidden">Turn off</button></div>
-<div class="mut" style="margin:10px 0 6px">If Home Assistant has a power sensor on the boiler's supply (an energy monitor's clamp, or a smart plug or Shelly on its fused spur), or an on/off sensor for its flame, the monitor reads it every hour and shows how long the burner fired beside the oil used, on the Forecast page. It learns the boiler's levels (off, pump only, firing) by itself. In Home Assistant, make a token: click your name (bottom left), <b>Security</b>, <b>Long-lived access tokens</b>, <b>Create token</b>.</div>
+<div class="mut" style="margin:10px 0 6px">If Home Assistant has a power sensor on the boiler's supply (an energy monitor's clamp, or a smart plug or Shelly on its fused spur), or an on/off sensor for its flame, the monitor reads it every hour and shows how long the burner fired beside the oil used, on the Heating page. It learns the boiler's levels (off, pump only, firing) by itself. In Home Assistant, make a token: click your name (bottom left), <b>Security</b>, <b>Long-lived access tokens</b>, <b>Create token</b>.</div>
 <div class="grid">
 <label>Home Assistant's address<input id="bl_url" placeholder="e.g. http://192.168.1.50:8123" autocapitalize="off" spellcheck="false"></label>
 <label>Access token<input id="bl_tok" type="password" autocomplete="new-password"></label>
@@ -249,7 +249,7 @@ dialog::backdrop{background:#0008}
 <div class="mut" id="bl3" style="min-height:1.4em"></div></div>
 <h2>tado° heating</h2>
 <div class="card"><div class="row"><div><div id="td1">…</div><div class="mut" id="td2" style="min-height:2.6em">&nbsp;</div></div><button id="tdOffB" onclick="tdOff()" style="visibility:hidden">Disconnect</button></div>
-<div class="mut" style="margin:10px 0 6px">With tado° smart heating (tado X or V3+), the monitor reads each room's day from tado every night: when it asked the boiler for heat, its temperature and the target it was set to. The Forecast page shows it beside the boiler and the oil. It uses your tado login (approved once, on tado's own page) and stays within tado's free allowance of requests.</div>
+<div class="mut" style="margin:10px 0 6px">With tado° smart heating (tado X or V3+), the monitor reads each room's day from tado every night: when it asked the boiler for heat, its temperature and the target it was set to. The Heating page shows it beside the boiler and the oil. It uses your tado login (approved once, on tado's own page) and stays within tado's free allowance of requests.</div>
 <div id="tdP" class="card" style="margin:8px 0;background:var(--bg)" hidden><b>Approve the login on tado's page</b><div class="mut" style="margin:4px 0">Open the link, log in to tado and approve the code <b id="tdCode"></b>. This page notices when you have.</div><a class="lnk" id="tdLink" target="_blank" rel="noopener">Open tado's page</a><div class="mut" id="tdLeft"></div></div>
 <div class="acts"><button class="pri" id="tdOnB" onclick="tdOn()">Connect tado°</button></div>
 <div class="mut" id="td3" style="min-height:1.4em"></div></div>
@@ -395,7 +395,7 @@ async function api(p,body){const r=await authFetch(p,body?{method:'POST',headers
 let LDN=0,FIRST=true;async function load(){const g=++LDN;try{const s=await api('/api/state');if(g!==LDN)return;S=s;render();if(!$('p_cfg').hidden&&SUB==='ntf')wjsLoad();if(!$('p_cfg').hidden&&SUB==='fc'){pasteTanks();corrTanks()}
  if(FIRST&&!SU){FIRST=false;if(!location.hash&&!S.tanks.length){history.replaceState(null,'','#tanks');tab('tanks')}}}catch(e){if(g===LDN){if(SU==='try'){$('s_tryM').textContent='Waiting for the monitor to answer (your phone may be rejoining the setup Wi-Fi)…';suFar()}else if(!FAR)$('status').textContent='Cannot reach the Pico: '+e.message}}}  /* (an older answer arriving after a newer one is dropped) */
 /* the Forecast tab opens the history page (forecast and history) for what the dashboard shows: its tank, or all tanks together (every refresh, whichever page is open) */
-function navHist(){const ts=S.tanks.filter(t=>modeOf(t.cfg)!=='off'),p=S.primary,t=p==='all'?(ts.length>1?'all':ts[0]&&ts[0].mac):S.tanks.some(x=>x.mac===p)?p:null;$('navHist').href=t?'/history?mac='+(t==='all'?'all':okMac(t)):'/history'}
+function navHist(){$('navHeat').hidden=!((S.boiler&&S.boiler.on)||(S.tado&&S.tado.on));const ts=S.tanks.filter(t=>modeOf(t.cfg)!=='off'),p=S.primary,t=p==='all'?(ts.length>1?'all':ts[0]&&ts[0].mac):S.tanks.some(x=>x.mac===p)?p:null;$('navHist').href=t?'/history?mac='+(t==='all'?'all':okMac(t)):'/history'}
 function render(){
  if(suCheck())return;
  $('status').textContent=S.ap&&!S.ssid?'Setup mode: connect this Pico to your Wi-Fi below':'Updated '+new Date().toLocaleTimeString();

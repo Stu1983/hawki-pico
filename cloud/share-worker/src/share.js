@@ -23,7 +23,7 @@ export const MAX = 4000000;   // bytes: two years of hourly readings for four ta
 export const GAP = 240;       // seconds between uploads for one ID (the Pico sends three a day, or on "Back up now")
 export const DAY_MAX = 8;     // uploads per ID per UTC day
 const REPO = 'https://raw.githubusercontent.com/Stu1983/hawki-pico/';
-const PAGES = {'/': 'ui.html', '/index.html': 'ui.html', '/history': 'hist.html', '/common.js': 'common.js.html'};
+const PAGES = {'/': 'ui.html', '/index.html': 'ui.html', '/history': 'hist.html', '/heating': 'hist.html', '/common.js': 'common.js.html'};
 
 const cors = {'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, PUT, DELETE, OPTIONS',
               'Access-Control-Allow-Headers': 'X-Key, X-Invite, Content-Type'};
@@ -237,7 +237,7 @@ export function inject(html, id, u, B) {
 const B=${B ? safe(B) : '{}'};const V0='/v/'+${safe(id)},rebase=x=>{try{const u=new URL(typeof x==='string'?x:x.url,location.href);if(u.origin!==location.origin||u.pathname.indexOf('/api/')!==0)return x;const n=V0+u.pathname+u.search;return typeof x==='string'?n:new Request(n,x)}catch(e){return x}};${SHIM}const f=window.fetch.bind(window);window.fetch=(x,o)=>{if(String(o&&o.method||x&&x.method||'GET').toUpperCase()!=='GET')return Promise.resolve(new Response('{}',{status:200,headers:{'Content-Type':'application/json'}}));const r=ans(x);return r?Promise.resolve(r):f(rebase(x),o)};
 addEventListener('DOMContentLoaded',()=>{const b=document.createElement('div');b.textContent=${safe('Backup ' + id + area + ' · as at ' + when + ' UTC · v' + (fwOk(u.fw) || '?') + ' · read only')};
 b.style.cssText='position:sticky;top:0;z-index:99;background:#7a4a00;color:#fff;font:600 13px system-ui;padding:6px 10px;text-align:center';document.body.prepend(b)});
-const V=V0,keep=e=>{const a=e.target&&e.target.closest&&e.target.closest('a[href]'),h=a&&a.getAttribute('href');if(h&&h[0]==='/'&&(h==='/'||'#?'.indexOf(h[1])>=0||h.indexOf('/history')===0))a.setAttribute('href',V+h)};
+const V=V0,keep=e=>{const a=e.target&&e.target.closest&&e.target.closest('a[href]'),h=a&&a.getAttribute('href');if(h&&h[0]==='/'&&(h==='/'||'#?'.indexOf(h[1])>=0||(h.indexOf('/history')===0||h.indexOf('/heating')===0)))a.setAttribute('href',V+h)};
 ['click','auxclick','contextmenu','touchstart','mousedown','focusin'].forEach(k=>addEventListener(k,keep,true))})();${RO}</script>`;
   return html.replace(/<head[^>]*>/i, m => m + s);
 }
