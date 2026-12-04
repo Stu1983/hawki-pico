@@ -40,6 +40,9 @@ try:
     ok(False, 'no token: refused')
 except ValueError:
     ok(True, 'no token: refused')
+ok('could not find' not in B.why(OSError(-1)), 'a network fault that is not a look-up is not called one')
+ok('refused the connection' in B.why(OSError(111)) and 'no answer' in B.why(asyncio.TimeoutError()), 'refused, or no answer: in words')
+ok(B.why(OSError('Home Assistant refused the token')) == 'Home Assistant refused the token', 'our own messages kept')
 ok(B.value('12.5', 'w', 1000) == 12500 and B.value('unavailable', 'w') is None and B.value('nan', 'w') is None, 'readings as numbers')
 ok(B.value('on', 'on') == 1 and B.value('off', 'on') == 0 and B.value('unknown', 'on') is None, 'on/off readings')
 
@@ -392,6 +395,12 @@ async def scenario():
         ok(len(got7['x']) == B.CAP - 12, 'a ping inside a message as big as allowed: answered, message read')
     except B.TooBig:
         ok(False, 'a ping inside a message as big as allowed: answered, message read')
+    # a name that can't be looked up: said in words
+    try:
+        await B.sensor(dict(c, host='no-such-home-assistant.invalid'))
+        ok(False, 'an address that cannot be looked up: refused')
+    except OSError as ex:
+        ok(B.why(ex) == B.NOT_FOUND, 'an address that cannot be looked up: said in words, not "-2" (%s)' % B.why(ex)[:40])
     # a different sensor starts again
     ok(B.load_state('sensor.other')['upto'] is None, 'a different sensor starts afresh')
     # an on/off sensor: no averages, so no backfill

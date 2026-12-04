@@ -350,6 +350,37 @@ def clean(b, old=None):
     return {'host': host, 'port': port, 'token': tok[:400], 'ent': ent}
 
 
+NOT_FOUND = ("could not find Home Assistant at that address: use the address with numbers, e.g. "
+             "http://192.168.1.50:8123 (in Home Assistant: Settings, System, Network)")
+
+
+async def _connect(c, timeout):
+    """Open a connection to Home Assistant. The address is looked up first, on its own, so a name that can't be found
+    says so in words (MicroPython says only -2)."""
+    import socket
+    try:
+        socket.getaddrinfo(c['host'], c['port'])
+    except OSError:
+        raise OSError(NOT_FOUND)
+    return await asyncio.wait_for(asyncio.open_connection(c['host'], c['port']), timeout)
+
+
+def why(ex):
+    """An error talking to Home Assistant, in words (OSError numbers from the Pico's network stack mostly)."""
+    n = ex.args[0] if getattr(ex, 'args', None) else None
+    if isinstance(ex, asyncio.TimeoutError):
+        return 'no answer from Home Assistant: check its address'
+    if n == 111:
+        return 'Home Assistant refused the connection: check the port (usually 8123)'
+    if n in (113, 118, 119, 103, 104, 110):
+        return 'could not reach Home Assistant (%s): is it on, and the address right?' % n
+    if isinstance(ex, MemoryError):
+        return 'not enough memory just now (tried again later)'
+    if isinstance(ex, ValueError) and ('JSON' in str(ex).upper() or 'syntax' in str(ex)):
+        return 'Home Assistant sent something unexpected'
+    return str(ex) or repr(ex)
+
+
 def _pct(s):
     out = ''
     for ch in s:
@@ -359,7 +390,7 @@ def _pct(s):
 
 async def http(c, method, path, body=None, cap=CAP, timeout=15):
     """One request to Home Assistant: the reply's body (bytes). OSError with a plain reason; TooBig past `cap`."""
-    r, w = await asyncio.wait_for(asyncio.open_connection(c['host'], c['port']), timeout)
+    r, w = await _connect(c, timeout)
     try:
         b = json.dumps(body).encode() if body is not None else b''
         w.write(('%s %s HTTP/1.0\r\nHost: %s:%d\r\nAuthorization: Bearer %s\r\nContent-Type: application/json\r\n'
@@ -514,7 +545,7 @@ class Stats:
 
     async def __aenter__(self):
         c = self.c
-        self.r, self.w = await asyncio.wait_for(asyncio.open_connection(c['host'], c['port']), 15)
+        self.r, self.w = await _connect(c, 15)
         try:
             return await self._open(c)
         except BaseException:

@@ -2870,16 +2870,18 @@ async def handle(r, w):
             except Exception as ex:
                 return await send(w, 400, json.dumps(str(ex)))
         if path == '/api/boiler' and method == 'POST':
+            bb = jb(body)
             try:
-                await set_boiler(json.loads(body or '{}'))
+                await set_boiler(bb)
                 return await send(w, 200, json.dumps(boiler_view()))
             except Exception as ex:
-                return await send(w, 400, json.dumps(boiler_err(ex)))
+                return await send(w, 400, json.dumps(boiler_err(ex, bb.get('token'))))
         if path == '/api/boiler/sensors' and method == 'POST':  # the sensors that could be the boiler's: [[entity, name, now]]
+            bb = jb(body)
             try:
-                return await send(w, 200, json.dumps(await boiler_sensors(json.loads(body or '{}'))))
+                return await send(w, 200, json.dumps(await boiler_sensors(bb)))
             except Exception as ex:
-                return await send(w, 400, json.dumps(boiler_err(ex)))
+                return await send(w, 400, json.dumps(boiler_err(ex, bb.get('token'))))
         if path == '/api/boiler':  # the boiler's hours (boiler.py): f=h the older ones, estimated from hourly averages
             try:
                 return await send_file(w, boiler.HFILE if q.get('f') == 'h' else boiler.FILE, 'application/octet-stream')
@@ -3645,25 +3647,12 @@ def boiler_view():
             'mq': (cfg.get('mqtt') or {}).get('host')}  # (never the token; mq: Home Assistant's address, as a suggestion)
 
 
-def boiler_err(ex):
-    tok = (cfg.get('boiler') or {}).get('token')
-    m = _boiler_err(ex)
-    return m.replace(tok, '(token)') if tok and len(tok) > 3 else m  # (never the token, even if a reply quoted it)
-
-
-def _boiler_err(ex):
-    n = ex.args[0] if getattr(ex, 'args', None) else None
-    if isinstance(ex, asyncio.TimeoutError):
-        return 'no answer from Home Assistant: check its address'
-    if n == 111:
-        return 'Home Assistant refused the connection: check the port (usually 8123)'
-    if n in (113, 118, 119, 103, 104, 110):
-        return 'could not reach Home Assistant (%s)' % n
-    if isinstance(ex, MemoryError):
-        return 'not enough memory just now (tried again later)'
-    if isinstance(ex, ValueError) and ('JSON' in str(ex).upper() or 'syntax' in str(ex)):
-        return 'Home Assistant sent something unexpected'
-    return str(ex) or repr(ex)
+def boiler_err(ex, typed=None):
+    m = boiler.why(ex)
+    for tok in ((cfg.get('boiler') or {}).get('token'), str(typed or '').strip()):  # (the saved one, and one just typed)
+        if tok and len(tok) > 3:
+            m = m.replace(tok, '(token)')  # (never the token, even if a reply quoted it)
+    return m
 
 
 async def set_boiler(b):

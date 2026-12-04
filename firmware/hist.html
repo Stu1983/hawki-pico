@@ -112,9 +112,12 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);co
  <div class="mut" style="margin-bottom:4px" id="blT1">Burner firing each day, last 60 days</div>
  <svg id="cb1" viewBox="0 0 640 170" role="img" aria-label="Hours the burner fired each day over the last 60 days, beside the litres the tank says were used"></svg>
  <div class="legend" id="blL1"></div>
+ <div class="mut" style="margin:12px 0 4px">Heating on against burner firing each day, last 30 days</div>
+ <svg id="cb3" viewBox="0 0 640 170" role="img" aria-label="Hours the heating was on (water pumped round) each day, and how much of that the burner fired, last 30 days"></svg>
+ <div class="legend"><span><i style="background:var(--s3)"></i>Burner firing</span><span><i style="background:var(--s3);opacity:.35"></i>Heating on, burner off</span></div>
  <div class="mut" style="margin:12px 0 4px">When it runs: average minutes in each hour of the day, last 14 days</div>
- <svg id="cb2" viewBox="0 0 640 170" role="img" aria-label="Average minutes the burner fired and the pump ran alone in each hour of the day, last 14 days"></svg>
- <div class="legend"><span><i style="background:var(--s3)"></i>Burner firing</span><span><i style="background:var(--s3);opacity:.35"></i>Pump only</span></div>
+ <svg id="cb2" viewBox="0 0 640 170" role="img" aria-label="Average minutes the burner fired, and the heating was on with the burner off, in each hour of the day, last 14 days"></svg>
+ <div class="legend"><span><i style="background:var(--s3)"></i>Burner firing</span><span><i style="background:var(--s3);opacity:.35"></i>Heating on, burner off</span></div>
  <div class="mut" id="blN" style="min-height:3em;margin-top:6px">&nbsp;</div>
 </div>
 </div>
@@ -250,22 +253,35 @@ function drawBoil(){const sec=$('boilSec');if(!BL)return;const has=Object.keys(B
    r.addEventListener('pointermove',e=>showTip(e,lines));r.addEventListener('pointerdown',e=>showTip(e,lines));r.addEventListener('pointerleave',hideTip);
    if(R&&u!=null)el('circle',{cx:x(t)+1+bw/2,cy:y(u),r:2.6,fill:'var(--s1)',stroke:'var(--card)','stroke-width':1},c1)}
   el('line',{x1:ml,x2:W-mr,y1:mt+ph,y2:mt+ph,class:'ax'},c1);let lastX=-1e9;for(let t=t0;t<=t1;t=addDays(t,7)){const xx=x(t);if(xx-lastX<54)continue;lastX=xx;el('text',{x:xx,y:H1-6,'text-anchor':'middle'},c1,fmtD(t))}}
+ /* heating on (the pump running: firing or not) against firing, each day of the last 30 with detail */
+ {const c3=$('cb3');c3.textContent='';fit(c3,H1);const a0=addDays(t1,-29),ds=[];for(let t=a0;t<=t1;t=addDays(t,1))ds.push(t);
+  const x3=t=>ml+(t-a0)/(addDays(t1,1)-a0)*pw,bw3=Math.max(1,pw/30-3),on=t=>bd[t]||boilDay(t);
+  const um=Math.max(1,...ds.map(t=>{const b=on(t);return b.est?0:b.h+b.p})),sp=niceStep(um,3),top=Math.ceil(um/sp)*sp,y=v=>mt+ph-v/top*ph;
+  for(let v=0;v<=top+1e-9;v+=sp){el('line',{x1:ml,x2:W-mr,y1:y(v),y2:y(v),class:'gl'},c3);el('text',{x:ml-6,y:y(v)+4,'text-anchor':'end'},c3,+v.toFixed(2)+(v+sp>top+1e-9?' h':''))}
+  const hm=v=>Math.floor(v)+' h '+String(Math.round(v%1*60)).padStart(2,'0')+' min';let any=false;
+  for(const t of ds){const b=on(t);if(!b.cov||b.est)continue;any=true;const hf=mt+ph-y(b.h),hp=mt+ph-y(b.p);
+   const lines=['Heating on '+hm(b.h+b.p)+' · burner firing '+hm(b.h)+(b.h+b.p>0?' ('+Math.round(100*b.h/(b.h+b.p))+'%)':''),fmtD(t)+(b.cov<b.n-0.5?' · '+Math.round(b.cov)+' of '+b.n+' hours read':'')];
+   const g=[];if(hf>0.3)g.push(el('path',{d:bar(x3(t)+1,mt+ph-hf,bw3,hf),fill:'var(--s3)',class:'bar',tabindex:0},c3));if(hp>0.3)g.push(el('path',{d:bar(x3(t)+1,mt+ph-hf-hp,bw3,hp),fill:'var(--s3)',opacity:.35,class:'bar',tabindex:0},c3));
+   for(const r of g){r.addEventListener('pointermove',e=>showTip(e,lines));r.addEventListener('pointerdown',e=>showTip(e,lines));r.addEventListener('pointerleave',hideTip)}}
+  el('line',{x1:ml,x2:W-mr,y1:mt+ph,y2:mt+ph,class:'ax'},c3);let lx=-1e9;for(let t=a0;t<=t1;t=addDays(t,7)){const xx=x3(t);if(xx-lx<54)continue;lx=xx;el('text',{x:xx,y:H1-6,'text-anchor':'middle'},c3,fmtD(t))}
+  if(!any)el('text',{x:W/2,y:70,'text-anchor':'middle'},c3,'No days read in full yet')}
  /* hour of day: the last 14 days, detail only (local hours) */
  {const f=new Array(24).fill(0),p=new Array(24).fill(0),n=new Array(24).fill(0),a0=addDays(t1,-14);
   for(let h=Math.floor(a0/3600);h<Math.floor(t1/3600);h++){const r=BL.d[h];if(!r||r[3]<50)continue;const k=new Date(h*3600000).getHours();f[k]+=r[0]/60;p[k]+=r[1]/60;n[k]++}
   const mf=k=>n[k]?f[k]/n[k]:0,mp=k=>n[k]?p[k]/n[k]:0,um=Math.max(5,...f.map((_,k)=>mf(k)+mp(k))),sp=niceStep(um,3),top=Math.ceil(um/sp)*sp,y=v=>mt+ph-v/top*ph,bx=k=>ml+k*pw/24,bw2=Math.max(2,pw/24-4);
   for(let v=0;v<=top+1e-9;v+=sp){el('line',{x1:ml,x2:W-mr,y1:y(v),y2:y(v),class:'gl'},c2);el('text',{x:ml-6,y:y(v)+4,'text-anchor':'end'},c2,v+(v+sp>top+1e-9?' min':''))}
   for(let k=0;k<24;k++){if(!n[k])continue;const hf=mt+ph-y(mf(k)),hp=mt+ph-y(mp(k));
-   const lines=[Math.round(mf(k))+' min firing'+(mp(k)>=0.5?' · '+Math.round(mp(k))+' min pump only':''),'on average, '+String(k).padStart(2,'0')+':00 to '+String((k+1)%24).padStart(2,'0')+':00 · '+n[k]+' days'];
+   const lines=[Math.round(mf(k))+' min firing'+(mp(k)>=0.5?' · heating on '+Math.round(mf(k)+mp(k))+' min':''),'on average, '+String(k).padStart(2,'0')+':00 to '+String((k+1)%24).padStart(2,'0')+':00 · '+n[k]+' days'];
    const g=[];if(hf>0.3)g.push(el('path',{d:bar(bx(k)+2,mt+ph-hf,bw2,hf),fill:'var(--s3)',class:'bar',tabindex:0},c2));if(hp>0.3)g.push(el('path',{d:bar(bx(k)+2,mt+ph-hf-hp,bw2,hp),fill:'var(--s3)',opacity:.35,class:'bar',tabindex:0},c2));
    for(const r of g){r.addEventListener('pointermove',e=>showTip(e,lines));r.addEventListener('pointerdown',e=>showTip(e,lines));r.addEventListener('pointerleave',hideTip)}}
   el('line',{x1:ml,x2:W-mr,y1:mt+ph,y2:mt+ph,class:'ax'},c2);for(let k=0;k<24;k+=3)el('text',{x:bx(k)+pw/48,y:H1-6,'text-anchor':'middle'},c2,String(k).padStart(2,'0'))}
  /* the words */
- {let h=0,stt=0,d7=0;for(let t=addDays(t1,-7);t<t1;t=addDays(t,1)){const b=bd[t]||boilDay(t);if(!b.cov)continue;h+=b.h;stt+=b.st;d7++}
+ {let h=0,stt=0,d7=0,hon=0,hf=0;for(let t=addDays(t1,-7);t<t1;t=addDays(t,1)){const b=bd[t]||boilDay(t);if(!b.cov)continue;h+=b.h;stt+=b.st;d7++;if(!b.est){hon+=b.h+b.p;hf+=b.h}}
   const hm=Math.floor(h)+' h '+String(Math.round(h%1*60)).padStart(2,'0')+' min';
-  $('blS').textContent=(d7?'Last 7 days: '+hm+' firing'+(stt?', '+stt+' starts (about '+Math.round(h*60/stt)+' minutes a burn)':''):'No hours in the last 7 days')+
+  const hm2=v=>Math.floor(v)+' h '+String(Math.round(v%1*60)).padStart(2,'0')+' min';
+  $('blS').textContent=(d7?'Last 7 days: '+hm+' firing'+(stt?', '+stt+' starts (about '+Math.round(h*60/stt)+' minutes a burn)':'')+(hon>0?' · heating on '+hm2(hon)+', so the burner fired '+Math.round(100*hf/hon)+'% of the time the heating was on':''):'No hours in the last 7 days')+
    (R?' · about '+R.r.toFixed(1)+' litres an hour while it fires (from '+R.n+' days)':' · litres an hour: after 10 hours of firing beside the tank\'s readings')+(st.err?' · Home Assistant: '+st.err:'');
-  $('blN').textContent='The tank\'s daily figure moves in steps of about 5 litres, so on a single day it can be a few litres out either way; the burner\'s firing time doesn\'t, so its bars show the day-to-day pattern more truly. '+(R?'Over weeks the two agree.':'')}}
+  $('blN').textContent='"Heating on" is the time the boiler\'s pump ran: it runs whenever the heating or hot water calls for heat (and for a few minutes after each burn), while the burner switches on and off by itself to hold the water\'s temperature. The tank\'s daily figure moves in steps of about 5 litres, so on a single day it can be a few litres out either way; the burner\'s firing time doesn\'t, so its bars show the day-to-day pattern more truly. '+(R?'Over weeks the two agree.':'')}}
 // ---------- use and the weather ----------
 let WX=null;  /* 'YYYY-MM-DD' -> [min, max] in C, from /api/weather (Open-Meteo, for the location set in Config) */
 const ymdL=t=>{const d=new Date(t*1000);return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())};
