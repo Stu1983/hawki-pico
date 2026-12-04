@@ -271,7 +271,7 @@ def spend(s, today, n=1):
     if s['used'][0] != today:
         s['used'] = [today, 0]
     if s['used'][1] + n > BUDGET:
-        raise Limit('the day\'s allowance of tado requests is used up (tried again tomorrow)')
+        raise Limit('today\'s allowance of tado requests is used up: it carries on tonight, from 2 am')
     s['used'][1] += n
 
 
@@ -562,7 +562,7 @@ def api(host, path, token):
         st, b = req(host, 'GET', path, token=token)
         b = json.loads(b) if st == 200 else None
     if st == 429:
-        raise Limit('tado says too many requests today (tried again tomorrow)')
+        raise Limit('tado says too many requests today: it carries on tonight, from 2 am')
     if st == 401:
         raise Expired('tado refused the login')
     if '/dayReport' in path and st in (400, 403, 404, 410, 422):

@@ -3888,7 +3888,8 @@ async def tado_task():
                     tado_st['err'] = str(ex)
                 except Exception as ex:
                     tado_st['err'] = ('the monitor ran short of memory reading tado: it tries again tonight, from 2 am'
-                                      if is_oom(ex) else (str(ex) or repr(ex)) + ' (it tries again tonight, from 2 am)')
+                                      if is_oom(ex) else str(ex) if isinstance(ex, tado.Limit)
+                                      else (str(ex) or repr(ex)) + ' (it tries again tonight, from 2 am)')
                     print('tado', repr(ex))
                 finally:
                     tado_st['busy'] = False
