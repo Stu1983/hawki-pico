@@ -3820,20 +3820,28 @@ async def tado_fetch():
     tado.save_state(s)
     for day in tado.plan(s, today, len(s['names'])):
         got, hc, ha, ab = {}, [], [], None
+        nb = s.setdefault('none', {})  # room -> the newest day it had no report (added since): never asked for before it
         for rid in sorted(s['names'], key=int):
+            if nb.get(rid, -1) >= day:
+                continue
             await web_quiet()
-            rep = tado_get(tado.API, '/api/v2/homes/%d/zones/%s/dayReport?date=%s' % (s['home'], rid, tado.ymd(day)), s, today)
-            pr = tado.parse(rep)
+            try:
+                rep = tado_get(tado.API, '/api/v2/homes/%d/zones/%s/dayReport?date=%s' % (s['home'], rid, tado.ymd(day)), s, today)
+            except tado.NoReport:
+                rep = None
+            pr = tado.parse(rep) if rep else None
             rep = None
             if pr is None:
-                continue  # (a report without its calls: that room left out, not counted as no heat)
+                nb[rid] = max(nb.get(rid, -1), day)  # (no report, or one without its calls: that room left out of this
+                tado.save_state(s)                   # day and the days before it - a room added since; the rest saved)
+                continue
             a, b, calls, lows, hrs = pr
             got[int(rid)] = hrs
             hc += calls
             ha += calls + lows
             ab = (a, b)
             gc.collect()
-            await asyncio.sleep(0)
+            await asyncio.sleep(2)  # (a gap between reports: connections closed have a minute's wait on them)
         if ab:
             tado.save_day(day, got, hc, ha, ab[0], ab[1])
         s['done'] = sorted(set(s.get('done') or ()) | {day})  # (all of them: tado.plan looks back to the first day)
@@ -3879,7 +3887,8 @@ async def tado_task():
                     save_cfg(cfg)
                     tado_st['err'] = str(ex)
                 except Exception as ex:
-                    tado_st['err'] = str(ex) or repr(ex)
+                    tado_st['err'] = ('the monitor ran short of memory reading tado: it tries again tonight, from 2 am'
+                                      if is_oom(ex) else (str(ex) or repr(ex)) + ' (it tries again tonight, from 2 am)')
                     print('tado', repr(ex))
                 finally:
                     tado_st['busy'] = False

@@ -61,6 +61,23 @@ ok(T.parse(nocall) is None, 'a report without its calls: unknown (left out), not
 w = report([], settings=[(-900, 60, 'ON', 10.0), (60, 3600, 'OFF', 0), (3600, 7200, 'ON', 30.0), (7200, 86400 + 900, 'OFF', 0)])
 sw = T.summary(T.parse(w)[4])
 ok(abs(sw[3] - (10 * 60 + 30 * 3600) / 3660) < 1e-6, 'the day\'s target: weighted by the time the room was on (%.2f)' % sw[3])
+import io
+full = report([(6 * 3600, 7 * 3600, 'HIGH'), (13 * 3600, 14 * 3600, 'LOW')], settings=[(-900, 3600, 'ON', 18.5), (3600, 86400 + 900, 'OFF', 0)])
+full['weather'] = {'condition': {'dataIntervals': [{'from': Z(DAY0), 'to': Z(DAY0 + 60), 'value': {'state': 'SUN', 'temperature': {'celsius': 3}}}] * 50}}
+full['stripes'] = {'dataIntervals': full['settings']['dataIntervals'] * 3}
+for p_ in full['measuredData']['insideTemperature']['dataPoints']:
+    p_['value']['fahrenheit'] = p_['value']['celsius'] * 1.8 + 32
+txt = json.dumps(full, indent=1).encode()
+for chunk in (1, 7, 512):
+    bio = io.BytesIO(txt)
+    pr = T.load_report(lambda n, bio=bio, chunk=chunk: bio.read(min(n, chunk)))
+    ok(T.parse(pr) == T.parse(full), 'a report read as it arrives (in pieces of %d bytes): the same hours as decoded whole' % chunk)
+ok('weather' not in pr and 'stripes' not in pr and 'fahrenheit' not in json.dumps(pr), '...keeping only what is used (%d of %d bytes)' % (len(json.dumps(pr)), len(txt)))
+try:
+    T.load_report(io.BytesIO(txt[:len(txt) // 2]).read)
+    ok(False, 'a reply cut short: an error, not half a day')
+except ValueError:
+    ok(True, 'a reply cut short: an error, not half a day')
 d = tempfile.mkdtemp()
 rooms = {2: hrs, 7: T.parse(report([(6 * 3600, 7 * 3600, 'HIGH'), (20 * 3600, 21 * 3600, 'MEDIUM')]))[4]}
 hc = calls + T.parse(report([(6 * 3600, 7 * 3600, 'HIGH'), (20 * 3600, 21 * 3600, 'MEDIUM')]))[2]
@@ -109,6 +126,7 @@ ok(s3['used'] == [9500, 1], 'a new day: the count starts again')
 # the login and the API, tado's servers stood in for
 answers = []
 T.req = lambda host, method, path, body=None, token=None, **k: answers.pop(0)
+T.get_json = lambda host, path, token, **k: (lambda r: (r[0], json.loads(r[1]) if r[0] == 200 else None))(answers.pop(0))
 answers.append((200, json.dumps({'device_code': 'DEV', 'user_code': 'ABC123', 'verification_uri_complete': 'https://login.tado.com/oauth2/device?user_code=ABC123', 'interval': 5, 'expires_in': 300}).encode()))
 st = T.start()
 ok(st['code'] == 'ABC123' and st['device'] == 'DEV' and st['every'] == 5 and st['link'].endswith('ABC123'), 'a login started: link and code')
@@ -134,6 +152,20 @@ try:
     ok(False, 'tado says too many: stops for the day')
 except T.Limit:
     ok(True, 'tado says too many: stops for the day')
+answers.append((404, b'{}'))
+try:
+    T.api(T.API, '/api/v2/homes/1/zones/9/dayReport?date=2026-11-01', 'A')
+    ok(False, 'no report for a room that day (added since): said as such')
+except T.NoReport:
+    ok(True, 'no report for a room that day (added since): said as such')
+answers.append((404, b'{}'))
+try:
+    T.api(T.HOPS, '/homes/1/rooms', 'A')
+    ok(False, 'any other 404: an error')
+except T.NoReport:
+    ok(False, 'any other 404: an error')
+except OSError:
+    ok(True, 'any other 404: an error')
 answers.append((200, b'[{"id": 2, "name": "Room"}]'))
 ok(T.api(T.HOPS, '/homes/1/rooms', 'A') == [{'id': 2, 'name': 'Room'}], 'an answer read')
 ok(T._form({'a': 'x y&z', 'b': 1}) == 'a=x%20y%26z&b=1', 'form fields escaped')

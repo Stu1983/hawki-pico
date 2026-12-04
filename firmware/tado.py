@@ -40,6 +40,10 @@ class Expired(Exception):
     pass
 
 
+class NoReport(OSError):
+    pass  # (no report for that room that day: a room added since, say)
+
+
 # ---------- times ----------
 def iso_t(s):
     """'2026-12-03T06:29:56.000Z' -> unix seconds (a whole number: the Pico's floats are 32-bit)"""
@@ -254,7 +258,7 @@ def plan(s, today, room_n):
     first = s.get('first') or today - 1
     done = set(s.get('done') or ())
     out = []
-    for day in range(today - 1, first - BACK - 1, -1):
+    for day in range(today - 1, first - BACK - 1, -1):  # (rooms with no report that far back cost nothing: see core)
         if day not in done:
             if left < per:
                 break
@@ -272,25 +276,41 @@ def spend(s, today, n=1):
 
 
 # ---------- talking to tado ----------
+CA = 'ca_tado.pem'  # (tado's servers: Amazon Root CA 1 and 3 only: less to parse, smaller blocks of memory needed)
+
+
+def _tls(s, host):
+    """The secure connection, checked against tado's roots. Out of memory (the Pico's heap broken up): collected and
+    tried again, up to 3 times - safe, as nothing has been sent yet, so no request is made (or counted) twice."""
+    import ssl, gc
+    with open(CA, 'rb') as f:
+        ca = f.read()
+    for k in range(3):
+        try:
+            ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+            ctx.verify_mode = ssl.CERT_REQUIRED
+            try:
+                ctx.load_verify_locations(cadata=ca)
+            except Exception:  # (CPython wants text)
+                ctx.load_verify_locations(cadata=ca.decode())
+            return ctx.wrap_socket(s, server_hostname=host)
+        except (OSError, MemoryError) as ex:
+            if k == 2 or not (isinstance(ex, MemoryError) or (ex.args and ex.args[0] == 12)):
+                raise
+            ctx = None
+            gc.collect()
+
+
 def req(host, method, path, body=None, token=None, deadline=25, cap=90000):
-    """One HTTPS request, checked against ca.pem (tado: Amazon's roots). -> (status, body bytes)"""
-    import socket, ssl, weather
+    """One HTTPS request, checked against tado's roots (ca_tado.pem). -> (status, body bytes)"""
+    import socket, weather
     t0 = time.time()
     ai = socket.getaddrinfo(host, 443, 0, socket.SOCK_STREAM)[0]
     s = socket.socket(ai[0], socket.SOCK_STREAM, ai[2])
     s.settimeout(15)
     try:
         s.connect(ai[-1])
-        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-        ctx.verify_mode = ssl.CERT_REQUIRED
-        with open('ca.pem', 'rb') as f:
-            ca = f.read()
-        try:
-            ctx.load_verify_locations(cadata=ca)
-        except Exception:
-            ctx.load_verify_locations(cadata=ca.decode())
-        ca = None
-        raw, s = s, ctx.wrap_socket(s, server_hostname=host)
+        raw, s = s, _tls(s, host)
         b = body.encode() if isinstance(body, str) else (body or b'')
         h = '%s %s HTTP/1.0\r\nHost: %s\r\nUser-Agent: hawki-pico\r\nConnection: close\r\n' % (method, path, host)
         if token:
@@ -373,13 +393,180 @@ def refresh(rt):
     raise OSError('tado login said %s' % st)
 
 
+# ---------- reading a day report as it arrives, keeping only what's used ----------
+# A day report is 24 KB of JSON: decoded whole, it's thousands of small objects (weather, a second copy of the
+# settings, every temperature in Fahrenheit too) that leave the Pico's memory full of holes, and after ten rooms
+# there's no block left big enough for the next secure connection. This reads it straight from the connection and
+# builds only the parts parse() uses; the rest is skipped as it goes by, nothing made of it.
+KEEP = (('interval',), ('hoursInDay',), ('callForHeat', 'dataIntervals'), ('settings', 'dataIntervals'),
+        ('measuredData', 'insideTemperature', 'dataPoints'))
+
+
+def _wanted(path):
+    """2: keep this whole value; 1: look inside it; 0: skip it."""
+    for k in KEEP:
+        n = min(len(k), len(path))
+        if path[:n] == k[:n]:
+            if len(path) >= len(k):
+                return 0 if path and path[-1] == 'fahrenheit' else 2
+            return 1
+    return 0
+
+
+class _Reader:
+    def __init__(self, rd, first=b''):
+        self.rd, self.b, self.i = rd, first, 0
+
+    def ch(self):
+        if self.i >= len(self.b):
+            self.b, self.i = self.rd(512), 0
+            if not self.b:
+                raise ValueError('the reply ended early')
+        c = self.b[self.i]
+        self.i += 1
+        return c  # (an int: bytes indexing)
+
+    def nb(self):  # the next character that isn't white space
+        c = self.ch()
+        while c in (32, 9, 10, 13):
+            c = self.ch()
+        return c
+
+
+def _string(r, keep):
+    out = bytearray() if keep else None
+    while True:
+        c = r.ch()
+        if c == 34:  # "
+            return out.decode() if keep else None
+        if c == 92:  # backslash
+            c = r.ch()
+            if c == 117:  # \uXXXX
+                h = int(bytes([r.ch(), r.ch(), r.ch(), r.ch()]), 16)
+                if keep:
+                    out.extend(b'?' if 0xD800 <= h < 0xE000 else chr(h).encode())  # (half of a pair: nothing used is one)
+                continue
+            c = {98: 8, 102: 12, 110: 10, 114: 13, 116: 9}.get(c, c)
+        if keep:
+            out.append(c)
+
+
+def _value(r, c, path, mode):
+    """The value starting with character c: built (mode 2), looked inside (1) or skipped (0); returns (value, the
+    character after it if one had to be read to find its end, else None)."""
+    if c == 34:
+        return _string(r, mode), None
+    if c == 123:  # {
+        out = {} if mode else None
+        c = r.nb()
+        while c != 125:
+            if c == 44:
+                c = r.nb()
+            k = _string(r, True)
+            if r.nb() != 58:
+                raise ValueError('bad JSON')
+            m = 2 if mode == 2 and k != 'fahrenheit' else _wanted(path + (k,)) if mode else 0
+            v, c = _value(r, r.nb(), path + (k,), m)
+            if m and out is not None:
+                out[k] = v
+            if c is None:
+                c = r.nb()
+        return out, None
+    if c == 91:  # [
+        out = [] if mode else None
+        c = r.nb()
+        while c != 93:
+            if c == 44:
+                c = r.nb()
+            v, c = _value(r, c, path, mode)
+            if mode:
+                out.append(v)
+            if c is None:
+                c = r.nb()
+        return out, None
+    s = bytearray([c])  # a number, true, false or null: up to the next , } ] or space
+    while True:
+        c = r.ch()
+        if c in (44, 125, 93, 32, 9, 10, 13):
+            break
+        s.append(c)
+    if c in (32, 9, 10, 13):
+        c = r.nb()
+    if not mode:
+        return None, c
+    t = s.decode()
+    if t in ('true', 'false', 'null'):
+        return {'true': True, 'false': False, 'null': None}[t], c
+    return (float(t) if '.' in t or 'e' in t or 'E' in t else int(t)), c
+
+
+def load_report(rd, first=b''):
+    """A day report from a read function (rd(n) -> bytes, b'' at the end), only the parts parse() uses."""
+    r = _Reader(rd, first)
+    v, _ = _value(r, r.nb(), (), 1)
+    return v
+
+
+def _drain(rd, t0, deadline):
+    # read to the end, so tado closes the connection first: whoever closes first holds the connection's slot for a
+    # minute or so afterwards (TCP's time-wait), and the Pico has only a few: ten reports in a row closed by the Pico
+    # used them all up and the next connection failed "out of memory" (OSError 12)
+    while time.time() - t0 < deadline:
+        if not rd(512):
+            return
+
+
+def get_json(host, path, token, deadline=60):
+    """GET a day report, read straight from the connection keeping only what parse() uses: never held whole (24 KB),
+    nor decoded into the thousands of small objects that left a Pico's memory full of holes. -> (status, report or None)"""
+    import socket
+    ai = socket.getaddrinfo(host, 443, 0, socket.SOCK_STREAM)[0]
+    s = socket.socket(ai[0], socket.SOCK_STREAM, ai[2])
+    s.settimeout(15)
+    try:
+        s.connect(ai[-1])
+        s = _tls(s, host)
+        (s.write if hasattr(s, 'write') else s.sendall)(('GET %s HTTP/1.0\r\nHost: %s\r\nUser-Agent: hawki-pico\r\n'
+                                                         'Authorization: Bearer %s\r\nConnection: close\r\n\r\n' % (path, host, token)).encode())
+        rd = s.read if hasattr(s, 'read') else s.recv
+        head = b''
+        t0 = time.time()
+        while not head.endswith(b'\r\n\r\n'):  # (the headers a byte at a time: not a byte of the body read here)
+            c = rd(1)
+            if not c or len(head) > 4000 or time.time() - t0 > deadline:
+                raise OSError('no reply from ' + host)
+            head += c
+        try:
+            st = int(head.split(b' ', 2)[1])
+        except (IndexError, ValueError):
+            raise OSError('no reply from ' + host)
+        if st != 200:
+            _drain(rd, t0, deadline)
+            return st, None
+        def rd2(n):  # (the whole transfer within the deadline: a server trickling bytes can't hold the Pico)
+            if time.time() - t0 > deadline:
+                raise OSError(host + ' took too long')
+            return rd(n)
+        out = load_report(rd2)  # (only what parse() uses: see load_report)
+        _drain(rd2, t0, deadline)
+        return st, out
+    finally:
+        s.close()
+
+
 def api(host, path, token):
     """GET one of tado's API answers (JSON). Limit when tado says too many; Expired on 401 (the caller renews)."""
-    st, b = req(host, 'GET', path, token=token)
+    if '/dayReport' in path:
+        st, b = get_json(host, path, token)
+    else:  # (the small answers: the home, the room list)
+        st, b = req(host, 'GET', path, token=token)
+        b = json.loads(b) if st == 200 else None
     if st == 429:
         raise Limit('tado says too many requests today (tried again tomorrow)')
     if st == 401:
         raise Expired('tado refused the login')
+    if '/dayReport' in path and st in (400, 403, 404, 410, 422):
+        raise NoReport('no report (%d)' % st)
     if st != 200:
         raise OSError('tado said %d' % st)
-    return json.loads(b)
+    return b
