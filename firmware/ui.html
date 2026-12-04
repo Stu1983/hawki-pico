@@ -235,6 +235,18 @@ dialog::backdrop{background:#0008}
 <label>Password<input id="mq_pw" type="password" autocomplete="new-password"></label>
 </div>
 <div class="acts"><button class="pri" onclick="mqSave()">Save</button></div></div>
+<h2>Boiler run time</h2>
+<div class="card"><div class="row"><div><div id="bl1">…</div><div class="mut" id="bl2" style="min-height:2.6em">&nbsp;</div></div><button id="blOffB" onclick="blOff()" style="visibility:hidden">Turn off</button></div>
+<div class="mut" style="margin:10px 0 6px">If Home Assistant has a power sensor on the boiler's supply (an energy monitor's clamp, or a smart plug or Shelly on its fused spur), or an on/off sensor for its flame, the monitor reads it every hour and shows how long the burner fired beside the oil used, on the Forecast page. It learns the boiler's levels (off, pump only, firing) by itself. In Home Assistant, make a token: click your name (bottom left), <b>Security</b>, <b>Long-lived access tokens</b>, <b>Create token</b>.</div>
+<div class="grid">
+<label>Home Assistant's address<input id="bl_url" placeholder="e.g. http://192.168.1.50:8123" autocapitalize="off" spellcheck="false"></label>
+<label>Access token<input id="bl_tok" type="password" autocomplete="new-password"></label>
+<label>Sensor on the boiler<input id="bl_ent" placeholder="e.g. sensor.boiler_power" autocapitalize="off" spellcheck="false"></label>
+<label>Sensors found<select id="bl_sel" onchange="if(this.value){$('bl_ent').value=this.value;$('bl_ent').dataset.typed=1}"><option value="">Tap Find sensors</option></select></label>
+</div>
+<div class="hint">Use the address with numbers: names like homeassistant.local can't be looked up by the monitor. Plain http on your own network only.</div>
+<div class="acts"><button onclick="blFind()">Find sensors</button><button class="pri" onclick="blSave()">Save</button></div>
+<div class="mut" id="bl3" style="min-height:1.4em"></div></div>
 </div>
 </section>
 <dialog id="lfull" onclick="if(event.target===this)this.close()"><div class="row"><b>Usable oil in the tank</b><span id="lfullR"></span><button type="button" onclick="$('lfull').close()">Close</button></div><svg class="ch" id="c_lvlf" role="img" aria-label="Litres in the tank, full screen"></svg><div class="lg" id="lfullL"></div></dialog>
@@ -383,7 +395,7 @@ function render(){
  $('status').textContent=S.ap&&!S.ssid?'Setup mode: connect this Pico to your Wi-Fi below':'Updated '+new Date().toLocaleTimeString();
  if(S.update){const u=S.update,l=u.last;$('ver').textContent='Version '+u.version;
   $('frzM').textContent=frzTxt(S);$('ver2').textContent=u.pending?'Just updated: checking it runs properly…':u.why==='memory'?'Restarted by itself to free up memory.':l?(l.ok?'Updated from '+l.from+' to '+l.to+'.':l.stage==='install'?'The update to '+l.to+' could not be installed: '+l.reason:'The update to '+l.to+' would not start, so the Pico went back to '+l.from+'.'):' '}
- secRender();netRender();notifyRender();wxRender();yrRender();prRender();shRender();mqRender();navHist();if(!$('p_dash').hidden)dash();
+ secRender();netRender();notifyRender();wxRender();yrRender();prRender();shRender();mqRender();blRender();navHist();if(!$('p_dash').hidden)dash();
  $('wifi').textContent=S.ssid?('Connected to '+S.ssid):'Not connected';$('wifi2').textContent=S.ip?('Address '+S.ip+(S.wifi_rssi!=null?' · signal '+S.wifi_rssi+' dBm ('+(S.wifi_rssi>=-67?'good':S.wifi_rssi>=-75?'OK':S.wifi_rssi>=-82?'weak':'very weak')+')':'')):(S.ap?'Setup network: '+S.ap:' ');
  $('tanks').innerHTML=(S.tanks.length>1?`<div class="card"><div class="row" style="min-height:34px"><div><b>Both tanks together</b><div class="mut">Oil, use and forecast for the tanks combined</div></div>${S.primary==='all'?'<span class="pill">On the dashboard</span>':`<button onclick="setPrimary('all')">Show on dashboard</button>`}</div></div>`:'')+(S.tanks.length?S.tanks.map(t=>{/* the Tanks page shows ALL the oil in the tank (the dashboard shows the usable oil): usable + what's below the outlet */
   const tot=t.total,whole=+t.cfg.tank_l,pc=tot!=null&&whole?Math.round(tot/whole*1000)/10:t.percent,big=tot??t.litres,p=pc??0;  /* total: worked out on the Pico from the reading, floor to surface */const md=modeOf(t.cfg);return `<div class="card"><div class="row"><b>${esc(t.name)}${md==='use'||S.tanks.length<2?'':' <span class="mut">('+(md==='off'?'off':'standby')+')</span>'}</b><button onclick="edit('${okMac(t.mac)}')">Edit</button></div>
@@ -752,6 +764,22 @@ for(const id of ['mq_host','mq_port','mq_user'])$(id).addEventListener('input',e
 async function mqSave(){try{await api('/api/mqtt',{host:$('mq_host').value,port:$('mq_port').value,user:$('mq_user').value,pw:$('mq_pw').value});
  for(const id of ['mq_host','mq_port','mq_user'])delete $(id).dataset.typed;$('mq_pw').value='';await load();setTimeout(load,4000)}catch(x){alert(x.message)}}
 async function mqOff(){if(!confirm('Stop sending readings to Home Assistant?'))return;try{await api('/api/mqtt',{off:true});await load()}catch(x){alert(x.message)}}
+function blRender(){const b=S.boiler||{on:false},tm=t=>new Date(t*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
+ $('bl1').textContent=b.on?'Reading '+(b.name||b.ent):'Off';
+ $('bl2').textContent=!b.on?'Fill in the details below and Save.':b.err?b.err:b.busy&&!b.at?'Reading the last 10 days from Home Assistant…':b.at?'Last read '+tm(b.at)+(b.lv?(b.kind==='on'?'':' · learned: idle '+Math.round(b.lv[0])+' W'+(b.lv[1]-b.lv[0]>=10?', pump '+Math.round(b.lv[1])+' W':'')+', firing '+Math.round(b.lv[2])+' W'):' · not seen it fire long enough yet to learn its levels')+(b.filling?' · filling in earlier days…':''):'Starting…';
+ $('blOffB').style.visibility=b.on?'visible':'hidden';
+ const u=$('bl_url'),e=$('bl_ent');if(document.activeElement!==u&&!u.dataset.typed)u.value=b.url||(b.mq?'http://'+b.mq+':8123':'');if(document.activeElement!==e&&!e.dataset.typed)e.value=b.ent||'';
+ const t=$('bl_tok');if(document.activeElement!==t&&!t.value)t.placeholder=b.token_set?'(saved: blank keeps it, at the same address)':''}
+for(const id of ['bl_url','bl_ent'])$(id).addEventListener('input',e=>e.target.dataset.typed=1);
+async function blFind(){const m=$('bl3'),sel=$('bl_sel');m.textContent='Asking Home Assistant…';
+ try{const l=await api('/api/boiler/sensors',{url:$('bl_url').value,token:$('bl_tok').value});sel.textContent='';
+  const o0=document.createElement('option');o0.value='';o0.textContent=l.length?'Pick one ('+l.length+')':'None found';sel.appendChild(o0);
+  for(const [id,name,v] of l){const o=document.createElement('option');o.value=id;o.textContent=name+' · '+v;sel.appendChild(o)}
+  m.textContent=l.length?'Pick the sensor on the boiler (its power now is shown beside each).':'No power or flame sensors found: type its name (entity ID) instead.'}catch(x){m.textContent=x.message}}
+async function blSave(){const m=$('bl3');m.textContent='Checking with Home Assistant…';
+ try{await api('/api/boiler',{url:$('bl_url').value,token:$('bl_tok').value,ent:$('bl_ent').value});
+  for(const id of ['bl_url','bl_ent'])delete $(id).dataset.typed;$('bl_tok').value='';m.textContent='Saved.';await load();setTimeout(load,5000)}catch(x){m.textContent=x.message}}
+async function blOff(){if(!confirm('Stop reading the boiler from Home Assistant? The hours kept so far stay on the charts.'))return;try{await api('/api/boiler',{off:true});$('bl3').textContent='';await load()}catch(x){alert(x.message)}}
 function prRender(){const p=S.price||{on:false},n=p.now,td=new Date(),today=Math.round((Date.UTC(td.getFullYear(),td.getMonth(),td.getDate())/1000-946684800)/86400);
  $('pr1').textContent=p.on?'Prices for '+(p.pc||'Northern Ireland (average)'):'Off';
  $('pr2').textContent=!p.on?'Enter your postcode district and Save.':p.err?'Could not fetch the price: '+p.err:n&&n[1]!=null?(n[0]===today?'Today':prDate(n[0]))+': '+n[1].toFixed(1)+'p/L cheapest · '+n[2].toFixed(1)+'p/L average (900 L)':'The first price comes in the morning.';

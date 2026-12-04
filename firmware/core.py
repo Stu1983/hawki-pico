@@ -10,6 +10,7 @@
 #   GET  /                    web page (ui.html)
 #   GET  /api/state           tanks + nearby unadded sensors + wifi status
 #   GET  /api/battlog?mac=    each monitor's battery once a day (battlog.py): [[day since 2000, volts, temp C]]
+#   GET  /api/boiler[?f=h]    boiler hours (boiler.py); POST /api/boiler, /api/boiler/sensors
 #   POST /api/tank            add/update a tank (JSON body)       POST /api/tank/delete {"mac"}
 #   GET  /api/wifi/scan       nearby networks                     POST /api/wifi {"ssid","pw"} -> restart
 #   GET  /hawki               decoded readings (+ litres/percent for configured tanks)
@@ -53,6 +54,7 @@ import unset
 import mqtt
 import drops
 import share
+import boiler
 
 # HAWKi service UUID 00001923-1322-ffdd-3533-886fdadce133, as it appears in the advert (LE)
 HAWKI_UUID = bytes(reversed(binascii.unhexlify('000019231322ffdd3533886fdadce133')))
@@ -127,7 +129,8 @@ led = machine.Pin('LED', machine.Pin.OUT)
 # SCRATCH1 = the time of the main loop's last beat. Read once at the start, before anything writes them.
 # (SCRATCH2-7: the boot ROM's and the SDK's own.) Last step 0xFE: a planned restart; 0xFD: the main loop's own check.
 PH = ('Bluetooth scan', 'Bluetooth connection', 'Wi-Fi scan', 'Wi-Fi join', 'network check', 'clock sync',
-      'internet fetch', 'alert', 'online backup', 'MQTT', 'web page', 'saving readings', 'update', 'tidying history')
+      'internet fetch', 'alert', 'online backup', 'MQTT', 'web page', 'saving readings', 'update', 'tidying history',
+      'boiler (Home Assistant)')
 WD_SCR = (0x400d8000 if 'RP2350' in getattr(sys.implementation, '_machine', '') else 0x40058000) + 0x0c
 ph_n = [0] * len(PH)
 ph_last = [0xFF]
@@ -333,7 +336,7 @@ ICON_PATHS = ('/apple-touch-icon.png', '/apple-touch-icon-precomposed.png', '/ic
 WEB_MANIFEST = json.dumps({'name': 'Oil Tanks', 'short_name': 'Oil Tanks', 'start_url': '/', 'display': 'standalone',
                            'background_color': '#f4f5f7', 'theme_color': '#2f6fdb',
                            'icons': [{'src': '/icon.png', 'sizes': '180x180', 'type': 'image/png'}]})
-LOADS = ('/', '/index.html', '/history', '/common.js', '/api/hist', '/api/curve', '/api/deliveries', '/api/weather', '/api/prices')
+LOADS = ('/', '/index.html', '/history', '/common.js', '/api/hist', '/api/curve', '/api/deliveries', '/api/weather', '/api/prices', '/api/boiler')
 page_s = [None]  # mono_s() of the last page / chart data served
 
 
@@ -1423,7 +1426,7 @@ def rm(name):
 
 
 MUTATING = ('/api/tank', '/api/tank/delete', '/api/tank/offset', '/api/wifi', '/api/delivery', '/api/restore', '/api/hist',
-            '/api/update/install', '/api/restart', '/api/maint', '/api/primary', '/api/hostname', '/api/notify', '/api/notify/test', '/api/location', '/api/price', '/api/year', '/api/net', '/api/mqtt',
+            '/api/update/install', '/api/restart', '/api/maint', '/api/primary', '/api/hostname', '/api/notify', '/api/notify/test', '/api/location', '/api/price', '/api/year', '/api/net', '/api/mqtt', '/api/boiler', '/api/boiler/sensors',
             '/api/wifi/try', '/api/setup/done', '/api/share')
 
 
@@ -2263,7 +2266,7 @@ def state(peer=''):
             'pin_set': bool(cfg.get('pin')), 'maint': bool(cfg.get('maint')),
             'primary': cfg.get('primary') if cfg.get('primary') in cfg['tanks'] or cfg.get('primary') == 'all' and len(tanks) > 1
                        else (tanks[0]['mac'] if tanks else None),
-            'hostname': HOSTNAME, 'net': net_view(), 'scan': scan_mode[0], 'notify': notify_view(), 'wx': wx_view(), 'price': price_view(), 'year_l': cfg.get('year_l'), 'mqtt': mqtt_view(), 'share': share_view(), 'mac': ':'.join('%02x' % c for c in wlan.config('mac')),
+            'hostname': HOSTNAME, 'net': net_view(), 'scan': scan_mode[0], 'notify': notify_view(), 'wx': wx_view(), 'price': price_view(), 'year_l': cfg.get('year_l'), 'mqtt': mqtt_view(), 'boiler': boiler_view(), 'share': share_view(), 'mac': ':'.join('%02x' % c for c in wlan.config('mac')),
             'via_ap': on_ap(peer), 'wifi_saved': cfg.get('ssid') or None, 'join': join_view()}
 
 
@@ -2866,6 +2869,22 @@ async def handle(r, w):
                 return await send(w, 200, json.dumps(mqtt_view()))
             except Exception as ex:
                 return await send(w, 400, json.dumps(str(ex)))
+        if path == '/api/boiler' and method == 'POST':
+            try:
+                await set_boiler(json.loads(body or '{}'))
+                return await send(w, 200, json.dumps(boiler_view()))
+            except Exception as ex:
+                return await send(w, 400, json.dumps(boiler_err(ex)))
+        if path == '/api/boiler/sensors' and method == 'POST':  # the sensors that could be the boiler's: [[entity, name, now]]
+            try:
+                return await send(w, 200, json.dumps(await boiler_sensors(json.loads(body or '{}'))))
+            except Exception as ex:
+                return await send(w, 400, json.dumps(boiler_err(ex)))
+        if path == '/api/boiler':  # the boiler's hours (boiler.py): f=h the older ones, estimated from hourly averages
+            try:
+                return await send_file(w, boiler.HFILE if q.get('f') == 'h' else boiler.FILE, 'application/octet-stream')
+            except OSError:
+                return await send(w, 200, b'', 'application/octet-stream')
         if path == '/api/battlog':  # each monitor's battery once a day: [[day since 2000, volts, temperature C]]
             bm = q.get('mac', '').replace('%3A', ':').replace('%3a', ':').lower()  # (only a tank's own monitor: the file is named by its last 6 digits)
             return await send(w, 200, json.dumps([[d, round(2 + 1.2 * b / 100, 2), c] for d, b, c in battlog.read(bm)] if bm in cfg['tanks'] else []))
@@ -3381,13 +3400,14 @@ def share_due(sh, now):
 
 def share_files():
     return {'deliv': 'deliv.json', 'hist': {m: hist_name(m) for m in cfg['tanks']},
-            'wx': weather.FILE, 'wxf': weather.FFILE, 'wxw': weather.WFILE, 'wxfw': weather.FWFILE, 'prices': price.FILE}
+            'wx': weather.FILE, 'wxf': weather.FFILE, 'wxw': weather.WFILE, 'wxfw': weather.FWFILE, 'prices': price.FILE,
+            'boil': boiler.FILE, 'boilh': boiler.HFILE}
 
 
 def share_size_guess():
     n = 0
     f = share_files()
-    for p in [f['deliv'], f['wx'], f['wxf'], f['wxw'], f['wxfw'], f['prices']] + list(f['hist'].values()):
+    for p in [f['deliv'], f['wx'], f['wxf'], f['wxw'], f['wxfw'], f['prices'], f['boil'], f['boilh']] + list(f['hist'].values()):
         try:
             n += os.stat(p)[6]
         except OSError:
@@ -3603,6 +3623,103 @@ async def mqtt_task():
                     pass
         for _ in range(wait):  # (a settings change cuts the wait short)
             if mqtt_state['gen'] != gen:
+                break
+            await asyncio.sleep(1)
+
+
+# ---------- boiler run time from Home Assistant (boiler.py) ----------
+# cfg['boiler'] = {host, port, token, ent, kind ('w' watts or 'on' on/off), scale (1000 for kW), name}. Every hour the
+# Pico reads the hour's readings from Home Assistant (plain HTTP on the local network) and keeps how long the burner
+# fired; the first time, the last 10 days, and the hours before from Home Assistant's hourly averages.
+boiler_st = {'err': None, 'at': None, 'gen': 0, 'next': 0, 'busy': False, 's': None}
+
+
+def boiler_view():
+    c = cfg.get('boiler')
+    s = boiler_st['s'] or {}
+    bf = s.get('bf')
+    return {'on': c is not None, 'url': c and 'http://%s:%d' % (c['host'], c['port']), 'ent': c and c['ent'],
+            'name': c and c.get('name'), 'kind': c and c.get('kind'), 'token_set': bool(c and c.get('token')),
+            'err': boiler_st['err'], 'at': boiler_st['at'], 'busy': boiler_st['busy'], 'lv': s.get('lv'),
+            'upto': s.get('upto'), 'filling': boiler.filling(bf),
+            'mq': (cfg.get('mqtt') or {}).get('host')}  # (never the token; mq: Home Assistant's address, as a suggestion)
+
+
+def boiler_err(ex):
+    tok = (cfg.get('boiler') or {}).get('token')
+    m = _boiler_err(ex)
+    return m.replace(tok, '(token)') if tok and len(tok) > 3 else m  # (never the token, even if a reply quoted it)
+
+
+def _boiler_err(ex):
+    n = ex.args[0] if getattr(ex, 'args', None) else None
+    if isinstance(ex, asyncio.TimeoutError):
+        return 'no answer from Home Assistant: check its address'
+    if n == 111:
+        return 'Home Assistant refused the connection: check the port (usually 8123)'
+    if n in (113, 118, 119, 103, 104, 110):
+        return 'could not reach Home Assistant (%s)' % n
+    if isinstance(ex, MemoryError):
+        return 'not enough memory just now (tried again later)'
+    if isinstance(ex, ValueError) and ('JSON' in str(ex).upper() or 'syntax' in str(ex)):
+        return 'Home Assistant sent something unexpected'
+    return str(ex) or repr(ex)
+
+
+async def set_boiler(b):
+    if b.get('off'):
+        cfg.pop('boiler', None)  # (the hours kept so far stay, for the charts)
+    else:
+        c = boiler.clean(b, cfg.get('boiler'))
+        c['kind'], c['scale'], c['name'] = await boiler.sensor(c)  # (the address, token and sensor all checked first)
+        cfg['boiler'] = c
+    boiler_st.update(err=None, s=None, next=0)
+    boiler_st['gen'] += 1  # (the task stops what it was doing and starts with the new settings)
+    save_cfg(cfg)
+
+
+async def boiler_sensors(b):
+    host, port = boiler.split_url(b.get('url'))
+    old = cfg.get('boiler') or {}
+    tok = str(b.get('token') or '').strip() or (old.get('token') if (old.get('host'), old.get('port')) == (host, port) else None)
+    if not tok:
+        raise ValueError('enter the access token first')
+    return await boiler.sensors({'host': host, 'port': port, 'token': tok})
+
+
+async def boiler_task():
+    await asyncio.sleep(45)
+    while True:
+        c, gen = cfg.get('boiler'), boiler_st['gen']
+        if c and wlan.isconnected() and time.time() > 1.7e9 and time.time() >= boiler_st['next']:
+            async def pause():
+                if boiler_st['gen'] != gen or cfg.get('boiler') is not c:
+                    raise OSError('settings changed')
+                gc.collect()
+                await asyncio.sleep(0)
+            boiler_st['busy'] = True
+            ph_on(14)
+            try:
+                s = boiler.load_state(c['ent'])
+                if s.pop('other', False):
+                    boiler.forget()  # another sensor's hours go (a lost state file never wipes them: they stay)
+                boiler_st['s'] = s
+                now = time.time()
+                await boiler.catch_up(c, s, now, pause)
+                await boiler.backfill(c, s, pause)
+                boiler_st.update(err=None, at=time.time())
+                boiler_st['next'] = (int(now // 3600) + 1) * 3600 + 180  # (3 minutes past the next hour)
+            except Exception as ex:
+                if boiler_st['gen'] == gen:
+                    boiler_st['err'] = boiler_err(ex)
+                    boiler_st['next'] = time.time() + 600
+                print('boiler', boiler_err(ex))
+            finally:
+                boiler_st['busy'] = False
+                ph_off(14)
+                gc.collect()
+        for _ in range(60):  # (a settings change cuts the wait short)
+            if boiler_st['gen'] != gen:
                 break
             await asyncio.sleep(1)
 
@@ -3929,7 +4046,7 @@ async def main():
         print('fix', repr(ex))
     want = None  # (an update asked for is installed by app.py, the front door, before this module is even loaded)
     tasks = ((recorder, 'recorder'), (scan_scheduler, 'scan'), (alerts, 'alerts'),
-                     (weather_task, 'weather'), (price_task, 'price'), (mqtt_task, 'mqtt'),
+                     (weather_task, 'weather'), (price_task, 'price'), (mqtt_task, 'mqtt'), (boiler_task, 'boiler'),
                      (net_trial_guard, 'net trial'), (update_guard, 'update guard'), (bootsel_reset, 'bootsel'), (dns_task, 'setup dns'),
                      (poke_task, 'measure now'), (share_task, 'share'))
     asyncio.create_task(keep(wifi_keeper, 'wifi'))

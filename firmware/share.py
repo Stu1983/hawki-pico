@@ -84,7 +84,7 @@ def _b64_file(o, name, chunk=768):
 
 def build(cfg, st, files, curves, battlog, fw, now, out=FILE):
     """Write the upload to `out`: a backup (the format Config -> Backup exports, so it restores the same way) plus what
-    the support view needs. files: {'deliv': path, 'hist': {mac: path}, 'wx': path, 'wxf': path, 'wxw': path, 'wxfw': path, 'prices': path}.
+    the support view needs. files: {'deliv': path, 'hist': {mac: path}, 'wx': path, 'wxf': path, 'wxw': path, 'wxfw': path, 'prices': path, 'boil': path, 'boilh': path}.
     Returns its size in bytes."""
     tanks = {t['mac']: dict(t.get('cfg') or {}, name=t.get('name')) for t in st.get('tanks') or []}
     with open(out, 'w') as o:
@@ -110,7 +110,7 @@ def build(cfg, st, files, curves, battlog, fw, now, out=FILE):
             first = False
         o.write('},"files":{')
         first = True
-        for k in ('wx', 'wxf', 'wxw', 'wxfw', 'prices'):
+        for k in ('wx', 'wxf', 'wxw', 'wxfw', 'prices', 'boil', 'boilh'):
             if files.get(k) and _size(files[k]):
                 o.write(('' if first else ',') + '"%s":"' % k)
                 _b64_file(o, files[k])

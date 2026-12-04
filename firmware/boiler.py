@@ -1,0 +1,680 @@
+"""Boiler run time from Home Assistant: how long the burner fired each hour (runs on CPython and MicroPython).
+
+Any power sensor Home Assistant has on the boiler's supply will do (an Emporia Vue clamp, a Shelly on the fused spur,
+a smart plug...), or an on/off sensor for the flame. A boiler draws a few watts idle, more with only the pump
+running, most with the burner firing (typically a few, about 70 and about 280 W); those levels are learned from the readings
+(levels()), so nobody types in a threshold. The page compares the hours with the oil the tank says went, and learns
+the burner's litres per firing hour.
+
+Kept in two files, both read by the page (detail wins where an hour is in both):
+  boil.bin   <IHHBB> hour (unix time // 3600), firing seconds, pump-only seconds, burner starts, % of the hour covered:
+             worked out from every reading (Home Assistant keeps those for 10 days), one record an hour
+  boilh.bin  <IH> hour, firing seconds: estimated from the hour's average power (Home Assistant keeps those for
+             good), for the hours before the detail starts. Can hold an hour twice: the last one wins.
+boil.json: what has been learned and done (levels, the readings' spread, the next hour to read, ...).
+
+Home Assistant is spoken to over plain HTTP on the local network with a long-lived access token: the REST API for
+the readings and the sensor list, its websocket API for the hourly averages (the REST API has none).
+"""
+import json, struct, time, os
+try:
+    import asyncio
+except ImportError:  # (old MicroPython)
+    import uasyncio as asyncio
+
+FILE = 'boil.bin'
+HFILE = 'boilh.bin'
+SFILE = 'boil.json'
+REC, SIZE = '<IHHBB', 10
+HREC, HSIZE = '<IH', 6
+BIN = 5            # W per step of the readings' spread
+TOP = 1200         # spread steps (6 kW); anything above goes in the last
+KEEP_DAYS = 10     # how far back Home Assistant keeps every reading (its recorder's default)
+CHUNK = 2 * 3600   # seconds of readings asked for at a time (halved again and again if too big for the Pico)
+CAP = 32000        # bytes: the most one reply may be (more: asked for in halves)
+NUM = ('W', 'kW')
+
+
+# ---------- times ----------
+def _days(y, m, d):
+    # days since 1970-01-01 for a calendar date
+    y2 = y - (m <= 2)
+    era = y2 // 400
+    yoe = y2 - era * 400
+    doy = (153 * (m + (-3 if m > 2 else 9)) + 2) // 5 + d - 1
+    return era * 146097 + yoe * 365 + yoe // 4 - yoe // 100 + doy - 719468
+
+
+def iso_t(s):
+    """'2026-11-24T05:45:27.028759+00:00' (or ...Z, or no fraction) -> unix seconds, a whole number. Never a float:
+    the Pico's floats are 32-bit, which can't hold today's time to better than 128 seconds."""
+    t = _days(int(s[0:4]), int(s[5:7]), int(s[8:10])) * 86400 + int(s[11:13]) * 3600 + int(s[14:16]) * 60 + int(s[17:19])
+    i = 19
+    if i < len(s) and s[i] == '.':
+        j = i + 1
+        while j < len(s) and '0' <= s[j] <= '9':
+            j += 1
+        if j > i + 1 and s[i + 1] >= '5':
+            t += 1  # (to the nearest second)
+        i = j
+    if i < len(s) and s[i] in '+-':
+        off = int(s[i + 1:i + 3]) * 3600 + int(s[i + 4:i + 6]) * 60
+        t -= off if s[i] == '+' else -off
+    return t
+
+
+def t_iso(t):
+    y, mo, d, h, mi, s = time.gmtime(int(t))[:6]
+    return '%04d-%02d-%02dT%02d:%02d:%02dZ' % (y, mo, d, h, mi, s)
+
+
+# ---------- what the readings say ----------
+def value(state, kind, scale=1):
+    """A reading as a number: watts (kind 'w', scale 1000 for kW), or 1/0 for an on/off sensor; None when it isn't one."""
+    if kind == 'on':
+        return 1.0 if state == 'on' else 0.0 if state == 'off' else None
+    try:
+        v = float(state) * scale
+    except (TypeError, ValueError):
+        return None
+    return v if v == v and -1e6 < v < 1e6 else None  # (nan, inf)
+
+
+def spread_add(sp, samples, t0, t1):
+    """Add the time spent at each level to the spread {step: seconds} (samples: [(t, watts or None)] by time; each
+    reading holds until the next; only the part within t0..t1 counts)."""
+    for k in range(len(samples)):
+        t, v = samples[k]
+        e = samples[k + 1][0] if k + 1 < len(samples) else t1
+        a, b = max(t, t0), min(e, t1)
+        if v is None or b <= a:
+            continue
+        s = str(min(TOP, max(0, int(v // BIN))))
+        sp[s] = sp.get(s, 0) + (b - a)
+    return sp
+
+
+def levels(sp):
+    """[idle, base, fire] W from the spread, or None until there's enough to tell (6 h of readings, 20 minutes of
+    firing). base is the level firing is counted from: the pump-only level when there is one (it runs with the
+    burner and after it), else idle."""
+    pts = sorted((int(k) * BIN + BIN / 2, s) for k, s in sp.items() if s > 0)
+    tot = sum(s for _, s in pts)
+    if tot < 6 * 3600 or len(pts) < 2:
+        return None
+
+    def pct(p):
+        acc = 0
+        for v, s in pts:
+            acc += s
+            if acc >= p * tot:
+                return v
+        return pts[-1][0]
+    c = [pts[0][0], 0, pct(0.998)]
+    # the middle group starts from the readings between idle and firing (a pump level, or the blur between levels)
+    gap = c[2] - c[0]
+    mid = [(v, s) for v, s in pts if c[0] + 0.1 * gap < v < c[2] - 0.1 * gap]
+    ms, acc, c[1] = sum(s for _, s in mid) / 2, 0, (c[0] + c[2]) / 2
+    for v, s in mid:
+        acc += s
+        if acc >= ms:
+            c[1] = v
+            break
+    for _ in range(40):  # three groups of levels, by the time spent at each (weighted k-means)
+        sw, sv = [0.0] * 3, [0.0] * 3
+        for v, s in pts:
+            j = min(range(3), key=lambda i: abs(v - c[i]))
+            sw[j] += s
+            sv[j] += s * v
+        n = [sv[i] / sw[i] if sw[i] else c[i] for i in range(3)]
+        if n == c:
+            break
+        c = n
+    sw = [0.0] * 3
+    grp = [{}, {}, {}]
+    for v, s in pts:
+        j = min(range(3), key=lambda i: abs(v - c[i]))
+        sw[j] += s
+        grp[j][v] = s
+    # each level is where its group's readings pile up (its plateau), not their average: a minute's average that
+    # caught the burner starting or stopping lies between two levels and would drag the average towards the other
+    for j in range(3):
+        g = grp[j]
+        if g:
+            c[j] = max(g, key=lambda v: g.get(v - BIN, 0) + 2 * g[v] + g.get(v + BIN, 0))
+    idle, mid, fire = c
+    if fire - idle < 15 or sw[2] < 1200:
+        return None
+    if fire - mid < 0.3 * (fire - idle):  # the top two are one level, split by the readings' blur: two levels
+        fire = (mid * sw[1] + fire * sw[2]) / (sw[1] + sw[2])
+        base = idle
+    elif mid - idle < 0.15 * (fire - idle) or sw[1] < 1200:
+        base = idle  # (no separate pump level)
+    else:
+        base = mid
+    return [round(idle, 1), round(base, 1), round(fire, 1)]
+
+
+def frac(v, lv):
+    """(firing, pump only) shares of the time a reading stands for. A minute's average between two levels is a
+    share of each (a burner that fired for half of it: half)."""
+    idle, base, fire = lv
+    h = min(BIN / 2, (fire - base) / 10)  # (a level is known to its step of the spread: a reading anywhere in that step is at that level)
+    f = min(1.0, max(0.0, (v - base - h) / (fire - base - 2 * h)))
+    p = 0.0 if base - idle < 10 else max(0.0, min(1.0, max(0.0, (v - idle - h) / (base - idle - 2 * h))) - f)
+    return f, p
+
+
+def hours(samples, lv, h0, h1, on=False):
+    """Hour records for the whole hours h0..h1-1: {hour: [firing s, pump s, starts, covered s]}, and whether the
+    burner was firing at the end (carried to the next call, so a start across two calls is counted once)."""
+    out = {}
+    t0, t1 = h0 * 3600, h1 * 3600
+    for k in range(len(samples)):
+        t, v = samples[k]
+        e = samples[k + 1][0] if k + 1 < len(samples) else t1
+        a, b = max(t, t0), min(e, t1)
+        if b <= a:
+            continue
+        if v is None:
+            on = False
+            continue
+        f, p = frac(v, lv)
+        now_on = f >= 0.5
+        if now_on and not on:
+            h = int(a // 3600)
+            r = out.setdefault(h, [0.0, 0.0, 0, 0.0])
+            r[2] += 1
+        on = now_on
+        while a < b:
+            h = int(a // 3600)
+            e2 = min(b, (h + 1) * 3600)
+            r = out.setdefault(h, [0.0, 0.0, 0, 0.0])
+            r[0] += f * (e2 - a)
+            r[1] += p * (e2 - a)
+            r[3] += e2 - a
+            a = e2
+    return out, on
+
+
+def estimate(mean, k):
+    """Firing seconds in an hour from its average power alone (an hour before the detail starts). k: [from W, W per hour of firing]"""
+    if mean is None:
+        return None
+    return int(round(3600 * min(1.0, max(0.0, (mean - k[0]) / k[1]))))
+
+
+def calibrate(pairs, lv):
+    """[from W, W per hour of firing]: how an hour's average power maps to its firing, from hours known both ways
+    [(mean W, firing s)]. A straight line through the hours that fired or ran the pump (the controls' standby and the
+    pump running on add power without firing, so it doesn't start at idle); without 24 hours that fired, idle and
+    the gap between firing and idle."""
+    xs = [(m, f / 3600) for m, f in pairs if f > 0 or m > (lv[0] + lv[1]) / 2 or m > lv[0] + 10]
+    if sum(1 for _, y in xs if y > 0.02) >= 24:
+        mx = sum(x for x, _ in xs) / len(xs)
+        my = sum(y for _, y in xs) / len(xs)
+        sxx = sum((x - mx) ** 2 for x, _ in xs)
+        sxy = sum((x - mx) * (y - my) for x, y in xs)
+        if sxx > 0 and sxy > 0:
+            k = sxx / sxy
+            a = mx - my * k
+            if lv[0] - 50 < a < lv[2] and 0.3 * (lv[2] - lv[0]) < k < 3 * (lv[2] - lv[0]):
+                return [round(a, 1), round(k, 1)]
+    return [lv[0], round(lv[2] - lv[0], 1)]
+
+
+# ---------- files ----------
+def append(recs, name=FILE):
+    """recs: {hour: [firing s, pump s, starts, covered s]}; hours with nothing covered are left out."""
+    with open(name, 'ab') as f:
+        for h in sorted(recs):
+            r = recs[h]
+            if r[3] <= 0:
+                continue
+            f.write(struct.pack(REC, h, min(3600, int(round(r[0]))), min(3600, int(round(r[1]))), min(255, r[2]),
+                                min(100, int(round(r[3] / 36)))))
+
+
+def append_est(recs, name=HFILE):
+    """recs: [(hour, firing s)]"""
+    with open(name, 'ab') as f:
+        for h, s in recs:
+            f.write(struct.pack(HREC, h, max(0, min(3600, s))))
+
+
+def read(name=FILE, last=None):
+    """{hour: (firing s, pump s, starts, covered %)}, the last record for an hour winning (last: only the last so many
+    records, so a year's file never has to fit in memory)."""
+    out = {}
+    try:
+        with open(name, 'rb') as f:
+            if last:
+                f.seek(0, 2)
+                n = f.tell() // SIZE * SIZE
+                f.seek(max(0, n - last * SIZE))
+                b = f.read(min(n, last * SIZE))
+            else:
+                b = f.read()
+    except OSError:
+        return out
+    for i in range(0, len(b) - SIZE + 1, SIZE):
+        r = struct.unpack_from(REC, b, i)
+        out[r[0]] = r[1:]
+    return out
+
+
+def mend(name, size):
+    # a record cut short (the power went mid-write): drop the stray bytes, or every later record is misaligned
+    try:
+        n = os.stat(name)[6]
+    except OSError:
+        return
+    if n % size:
+        left = n - n % size
+        with open(name, 'rb') as f, open(name + '.tmp', 'wb') as g:
+            while left > 0:
+                b = f.read(min(4096, left))
+                if not b:
+                    break
+                g.write(b)
+                left -= len(b)
+        os.rename(name + '.tmp', name)
+
+
+def load_state(ent):
+    """What's been learned for this sensor (a different sensor starts again: 'other' says the files kept are another
+    sensor's, to be let go)."""
+    other = False
+    for n in (SFILE, SFILE + '.tmp'):  # (.tmp: the power went before it took the old one's place)
+        try:
+            with open(n) as f:
+                s = json.load(f)
+        except (OSError, ValueError):
+            continue
+        if s.get('ent') == ent:
+            return s
+        other = True
+    return {'ent': ent, 'sp': {}, 'lv': None, 'upto': None, 'on': False, 'k': None, 'bf': None, 'tried': 0, 'other': other}
+
+
+def save_state(s):
+    with open(SFILE + '.tmp', 'w') as f:
+        json.dump(s, f)
+    os.rename(SFILE + '.tmp', SFILE)  # (replaces it in one step, as weather.py's files: never a moment without one)
+
+
+def forget():
+    for n in (FILE, HFILE, SFILE):
+        try:
+            os.remove(n)
+        except OSError:
+            pass
+
+
+# ---------- talking to Home Assistant ----------
+class TooBig(Exception):
+    pass
+
+
+def split_url(u):
+    """'192.168.1.50', '192.168.1.50:8123' or 'http://...' -> (host, port). https: ValueError (not on this Pico)."""
+    u = str(u or '').strip()
+    if u.lower().startswith('https://'):
+        raise ValueError('use the local http:// address (e.g. http://192.168.1.50:8123): https is not supported')
+    if u.lower().startswith('http://'):
+        u = u[7:]
+    u = u.split('/')[0]
+    if not u:
+        raise ValueError("enter Home Assistant's address")
+    host, _, port = u.partition(':')
+    try:
+        port = int(port) if port else 8123
+    except ValueError:
+        raise ValueError('the port must be a number')
+    if not 0 < port < 65536 or not host or ' ' in host:
+        raise ValueError("that doesn't look like an address")
+    return host, port
+
+
+def clean(b, old=None):
+    """{'host','port','token','ent'} from the form, or ValueError. A blank token keeps the saved one (same address only)."""
+    host, port = split_url(b.get('url'))
+    tok = str(b.get('token') or '').strip()
+    if not tok and old and old.get('host') == host and old.get('port') == port:
+        tok = old.get('token', '')  # (only to the same address: never handed to another server)
+    if not tok:
+        raise ValueError('enter a long-lived access token (your Home Assistant profile, Security tab)')
+    ent = str(b.get('ent') or '').strip()
+    if '.' not in ent or ' ' in ent or len(ent) > 120:
+        raise ValueError('pick the sensor on the boiler (e.g. sensor.boiler_power)')
+    return {'host': host, 'port': port, 'token': tok[:400], 'ent': ent}
+
+
+def _pct(s):
+    out = ''
+    for ch in s:
+        out += ch if ch.isalpha() or ch.isdigit() or ch in '-_.~' else '%%%02X' % ord(ch)
+    return out
+
+
+async def http(c, method, path, body=None, cap=CAP, timeout=15):
+    """One request to Home Assistant: the reply's body (bytes). OSError with a plain reason; TooBig past `cap`."""
+    r, w = await asyncio.wait_for(asyncio.open_connection(c['host'], c['port']), timeout)
+    try:
+        b = json.dumps(body).encode() if body is not None else b''
+        w.write(('%s %s HTTP/1.0\r\nHost: %s:%d\r\nAuthorization: Bearer %s\r\nContent-Type: application/json\r\n'
+                 'Content-Length: %d\r\nConnection: close\r\n\r\n' % (method, path, c['host'], c['port'], c['token'], len(b))).encode() + b)
+        await asyncio.wait_for(w.drain(), timeout)
+        parts, n = [], 0
+        while True:
+            x = await asyncio.wait_for(r.read(2048), timeout)
+            if not x:
+                break
+            n += len(x)
+            if n > cap + 2048:
+                raise TooBig()
+            parts.append(x)
+    finally:
+        try:
+            w.close()
+            await w.wait_closed()
+        except Exception:
+            pass
+    raw = b''.join(parts)
+    head, _, body = raw.partition(b'\r\n\r\n')
+    try:
+        st = int(head.split(b' ', 2)[1])
+    except (IndexError, ValueError):
+        raise OSError('no reply from Home Assistant')
+    if st == 401:
+        raise OSError('Home Assistant refused the token')
+    if st == 404:
+        raise OSError('Home Assistant has no ' + path.split('?')[0].split('/')[-1])
+    if st != 200:
+        raise OSError('Home Assistant said %d' % st)
+    return body
+
+
+async def sensor(c):
+    """The sensor's kind ('w' or 'on'), scale and name, from its current state; OSError if it won't do."""
+    s = json.loads(await http(c, 'GET', '/api/states/' + c['ent']))
+    a = s.get('attributes') or {}
+    u = a.get('unit_of_measurement')
+    if c['ent'].startswith('binary_sensor.') or s.get('state') in ('on', 'off'):
+        kind, scale = 'on', 1
+    elif u in NUM:
+        kind, scale = 'w', 1000 if u == 'kW' else 1
+    else:
+        raise OSError('%s is in %s, not watts: pick a power sensor (W or kW) or an on/off one' % (c['ent'], u or 'no unit'))
+    return kind, scale, str(a.get('friendly_name') or c['ent'])[:60]
+
+
+SENSORS_T = ("{% for s in states.sensor %}{% if s.attributes.unit_of_measurement in ['W','kW'] %}"
+             "{{ s.entity_id }}\t{{ s.name }}\t{{ s.state }} {{ s.attributes.unit_of_measurement }}\n{% endif %}{% endfor %}"
+             "{% for s in states.binary_sensor %}{% if s.attributes.device_class in ['heat','running','power'] or "
+             "'boiler' in s.entity_id or 'flame' in s.entity_id or 'burner' in s.entity_id %}"
+             "{{ s.entity_id }}\t{{ s.name }}\t{{ s.state }}\n{% endif %}{% endfor %}")
+
+
+async def sensors(c):
+    """[[entity, name, now]] that could be the boiler: power sensors, and on/off ones that look like a flame or boiler."""
+    t = (await http(c, 'POST', '/api/template', {'template': SENSORS_T}, cap=30000)).decode()
+    out = []
+    for ln in t.split('\n'):
+        p = ln.split('\t')
+        if len(p) == 3 and '.' in p[0]:
+            out.append([p[0], p[1][:60], p[2][:20]])
+    return out[:300]
+
+
+async def readings(c, t0, t1):
+    """[(t, value or None)] from t0 to t1, the one in force at t0 first (HA leads with it). Too many for one reply:
+    asked for again in halves."""
+    # (from a second early: Home Assistant leaves out a change exactly at the start, and leads with the reading in
+    # force before it)
+    path = ('/api/history/period/%s?filter_entity_id=%s&end_time=%s&minimal_response&no_attributes&significant_changes_only=0'
+            % (t_iso(t0 - 1), _pct(c['ent']), t_iso(t1)))
+    try:
+        body = await http(c, 'GET', path, cap=CAP)
+    except TooBig:
+        if t1 - t0 <= 300:
+            raise OSError('the sensor changes too often for the Pico (more than about 1000 times in 5 minutes)')
+        m = (t0 + t1) // 2
+        a = await readings(c, t0, m)
+        b = await readings(c, m, t1)
+        b = [x for x in b if x[0] >= m]
+        if a and b and b[0][1] == a[-1][1]:
+            b = b[1:]  # (the second half leads with the reading in force at its start: already there)
+        return a + b
+    j = json.loads(body)
+    body = None
+    out = []
+    for x in (j[0] if j else ()):
+        try:
+            t = iso_t(x['last_changed'])
+        except (KeyError, ValueError, IndexError):
+            continue
+        v = value(x.get('state'), c.get('kind', 'w'), c.get('scale', 1))
+        if t <= t0:
+            out = [(t0, v)]  # (the one in force at t0: only the last before it counts)
+        else:
+            out.append((t, v))
+    return out
+
+
+# the websocket API: Home Assistant's hourly averages (kept for good, unlike the readings)
+async def _ws_send(w, text):
+    b = text.encode()
+    m = os.urandom(4)
+    n = len(b)
+    hdr = bytes([0x81, 0x80 | n]) if n < 126 else bytes([0x81, 0xFE, n >> 8, n & 255])
+    w.write(hdr + m + bytes(b[i] ^ m[i & 3] for i in range(n)))
+    await w.drain()
+
+
+async def _ws_recv(r, w, cap=CAP, timeout=30):
+    msg = b''
+    while True:
+        h = await asyncio.wait_for(r.readexactly(2), timeout)
+        op, n = h[0] & 15, h[1] & 127
+        if n == 126:
+            x = await asyncio.wait_for(r.readexactly(2), timeout)
+            n = x[0] << 8 | x[1]
+        elif n == 127:
+            x = await asyncio.wait_for(r.readexactly(8), timeout)
+            n = 0
+            for v in x:
+                n = n << 8 | v
+        if h[1] & 128:
+            mk = await asyncio.wait_for(r.readexactly(4), timeout)
+        else:
+            mk = None
+        if op in (0, 1, 2) and len(msg) + n > cap or n > cap:
+            raise TooBig()
+        p = await asyncio.wait_for(r.readexactly(n), timeout) if n else b''
+        if mk:
+            p = bytes(p[i] ^ mk[i & 3] for i in range(n))
+        if op == 8:
+            raise OSError('Home Assistant closed the connection')
+        if op == 9:  # ping: pong (masked, as everything a client sends)
+            m = os.urandom(4)
+            w.write(bytes([0x8A, 0x80 | len(p)]) + m + bytes(p[i] ^ m[i & 3] for i in range(len(p))))
+            await w.drain()
+            continue
+        if op in (0, 1, 2):
+            msg += p
+            if h[0] & 128:
+                return json.loads(msg)
+
+
+class Stats:
+    """async with Stats(c) as s: await s.hourly(t0, t1) -> [(hour, mean W)]"""
+    def __init__(self, c):
+        self.c, self.r, self.w, self.n = c, None, None, 0
+
+    async def __aenter__(self):
+        c = self.c
+        self.r, self.w = await asyncio.wait_for(asyncio.open_connection(c['host'], c['port']), 15)
+        try:
+            return await self._open(c)
+        except BaseException:
+            await self.__aexit__()  # (a refusal or timeout part-way: the connection is closed, not left to the heap)
+            raise
+
+    async def _open(self, c):
+        import binascii
+        key = binascii.b2a_base64(os.urandom(16)).strip().decode()
+        self.w.write(('GET /api/websocket HTTP/1.1\r\nHost: %s:%d\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n'
+                      'Sec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\n\r\n' % (c['host'], c['port'], key)).encode())
+        await self.w.drain()
+        st = await asyncio.wait_for(self.r.readline(), 15)
+        if b' 101' not in st:
+            raise OSError('Home Assistant would not open its websocket (%s)' % st[:40])
+        while (await asyncio.wait_for(self.r.readline(), 15)).strip():
+            pass
+        await _ws_recv(self.r, self.w)  # auth_required
+        await _ws_send(self.w, json.dumps({'type': 'auth', 'access_token': c['token']}))
+        a = await _ws_recv(self.r, self.w)
+        if a.get('type') != 'auth_ok':
+            raise OSError('Home Assistant refused the token')
+        return self
+
+    async def __aexit__(self, *a):
+        try:
+            self.w.close()
+            await self.w.wait_closed()
+        except Exception:
+            pass
+
+    async def ask(self, msg):
+        self.n += 1
+        msg['id'] = self.n
+        await _ws_send(self.w, json.dumps(msg))
+        while True:
+            a = await _ws_recv(self.r, self.w)
+            if a.get('id') == self.n:
+                if not a.get('success'):
+                    raise OSError('Home Assistant: %s' % ((a.get('error') or {}).get('message') or 'error'))
+                return a.get('result')
+
+    async def hourly(self, t0, t1, period='hour'):
+        res = await self.ask({'type': 'recorder/statistics_during_period', 'start_time': t_iso(t0), 'end_time': t_iso(t1),
+                              'statistic_ids': [self.c['ent']], 'period': period, 'types': ['mean'], 'units': {'power': 'W'}})
+        out = []
+        for x in (res or {}).get(self.c['ent']) or ():
+            s = x.get('start')
+            t = int(s) // 1000 if isinstance(s, (int, float)) else iso_t(s)  # (milliseconds: whole numbers throughout)
+            out.append((t // 3600, x.get('mean')))
+        return out
+
+
+# ---------- the hourly step ----------
+def filling(bf):
+    """Hours still to fill in from the averages? (bf: [first hour or None for all there is, up to this hour])"""
+    return bool(bf) and bf[1] is not None and (bf[0] is None or bf[1] > bf[0])
+
+
+async def _nap():
+    await asyncio.sleep(0)
+
+
+async def catch_up(c, s, now, pause=_nap):
+    """Read every whole hour since s['upto'] (at most KEEP_DAYS back, all Home Assistant still has) into boil.bin.
+    The first time, the readings are gone through twice: once to learn the levels, then to count the hours.
+    Returns the number of hours written. s is saved after each piece, so an error loses nothing."""
+    now = int(now)
+    h1 = (now - 120) // 3600  # (the last hour Home Assistant has all of: 2 minutes' grace)
+    lo = h1 - KEEP_DAYS * 24 + 1
+    orig = s.get('upto')
+    up = lo if orig is None or orig < lo else orig
+    if up >= h1:
+        return 0
+    if c.get('kind') == 'on' and not s.get('lv'):
+        s['lv'] = [0.0, 0.0, 1.0]  # an on/off sensor: nothing to learn (on is firing)
+    fresh = s.get('lv') is None
+    if fresh:
+        if now - (s.get('tried') or 0) < 6 * 3600:
+            return 0  # (not seen it fire enough yet: looked again every 6 hours, not every hour)
+        s['tried'] = now
+        s['sp'] = {}
+        t = up * 3600
+        while t < h1 * 3600:
+            e = min(h1 * 3600, t + CHUNK)
+            spread_add(s['sp'], await readings(c, t, e), t, e)
+            t = e
+            await pause()
+        s['lv'] = levels(s['sp'])
+        if s['lv'] is None:
+            save_state(s)
+            return 0
+    mend(FILE, SIZE)
+    n = 0
+    t = up * 3600
+    while t < h1 * 3600:
+        e = min(h1 * 3600, t + CHUNK)
+        smp = await readings(c, t, e)
+        if not fresh:
+            spread_add(s['sp'], smp, t, e)
+        recs, s['on'] = hours(smp, s['lv'], t // 3600, e // 3600, s.get('on', False))
+        smp = None
+        got = [h for h, r in recs.items() if r[3] > 0]
+        if got and n == 0 and (orig is None or min(got) > orig):
+            # the hours before the first with readings come from the hourly averages: everything (a sensor new to
+            # this Pico), or the gap while the Pico was off longer than Home Assistant keeps readings (which may be
+            # fewer than 10 days)
+            bf = s.get('bf')
+            s['bf'] = [bf[0] if filling(bf) else orig, min(got)]
+        append(recs)
+        n += len(got)
+        s['upto'] = e // 3600
+        save_state(s)
+        t = e
+        await pause()
+    if n == 0 and (orig is None or orig < lo):
+        bf = s.get('bf')  # (Home Assistant had no readings at all: everything since from the averages)
+        s['bf'] = [None if orig is None else bf[0] if filling(bf) else orig, h1]
+    if sum(s['sp'].values()) > 60 * 86400:  # the levels follow the boiler as it is now (the last two months or so)
+        s['sp'] = dict((k, v / 2) for k, v in s['sp'].items() if v >= 2)
+    s['lv'] = levels(s['sp']) or s['lv']
+    save_state(s)
+    return n
+
+
+async def backfill(c, s, pause=_nap):
+    """The hours before the detail, estimated from Home Assistant's hourly averages, newest first, a week a request.
+    Power sensors only (an on/off one has no averages). Returns the number of hours written."""
+    bf = s.get('bf')
+    if c.get('kind', 'w') != 'w' or not s.get('lv') or not filling(bf):
+        return 0
+    n = 0
+    mend(HFILE, HSIZE)
+    async with Stats(c) as S:
+        if not s.get('k'):
+            det = read(FILE, KEEP_DAYS * 24 * 2)
+            hs = sorted(det)[-KEEP_DAYS * 24:]  # (the last 10 days: one small request)
+            pairs = []
+            if hs:
+                for h, m in await S.hourly(hs[0] * 3600, (hs[-1] + 1) * 3600):
+                    d = det.get(h)
+                    if m is not None and d and d[3] >= 95:
+                        pairs.append((m, d[0]))
+            det = None
+            s['k'] = calibrate(pairs, s['lv'])
+            save_state(s)
+        lo, hi = bf
+        if lo is None:
+            got = await S.hourly(_days(2010, 1, 1) * 86400, hi * 3600, 'month')
+            lo = min([h for h, m in got] or [hi])
+            s['bf'] = [lo, hi]
+            save_state(s)
+        while hi > lo:
+            a = max(lo, hi - 7 * 24)
+            got = await S.hourly(a * 3600, hi * 3600)
+            est = [(h, estimate(m, s['k'])) for h, m in got if m is not None and a <= h < hi]
+            append_est(est)
+            n += len(est)
+            hi = a
+            s['bf'] = [lo, hi]
+            save_state(s)
+            await pause()
+    return n

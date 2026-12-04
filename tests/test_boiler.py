@@ -1,0 +1,403 @@
+"""python3 tests/test_boiler.py - boiler run time from Home Assistant (firmware/boiler.py), against a fake Home Assistant
+(its REST history, states and template API, and its websocket API's hourly averages)."""
+import os, sys, json, asyncio, base64, hashlib, random, tempfile, calendar
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'firmware'))
+import boiler as B
+fails = 0
+
+
+def ok(c, m):
+    global fails
+    print(('ok   ' if c else 'FAIL ') + m)
+    fails += 0 if c else 1
+
+
+# ---------- times, addresses, settings ----------
+ok(B.iso_t('2026-11-24T05:45:27.028759+00:00') == calendar.timegm((2026, 11, 24, 5, 45, 27)), 'HA time with a fraction: whole seconds')
+ok(B.iso_t('2026-11-24T05:45:27.5+00:00') == calendar.timegm((2026, 11, 24, 5, 45, 28)), '...to the nearest')
+ok(all(isinstance(B.iso_t(x), int) for x in ('2026-11-24T05:45:27.028759+00:00', '2026-11-24T05:45:27Z')),
+   'never a float (32-bit on the Pico: 128 s steps at these dates)')
+ok(B.iso_t('2026-11-24T06:45:27+01:00') == calendar.timegm((2026, 11, 24, 5, 45, 27)), 'HA time with an offset')
+ok(B.iso_t('2026-03-01T00:00:00Z') == calendar.timegm((2026, 3, 1, 0, 0, 0)), 'Z time')
+ok(B.iso_t(B.t_iso(1796386320)) == 1796386320, 'times round-trip')
+ok(B.split_url('192.168.1.50') == ('192.168.1.50', 8123), 'address alone: port 8123')
+ok(B.split_url('http://192.168.1.50:80/lovelace') == ('192.168.1.50', 80), 'a pasted http address')
+for bad in ('https://x.ui.nabu.casa', '', 'http://', '1.2.3.4:x'):
+    try:
+        B.split_url(bad)
+        ok(False, 'refused: %r' % bad)
+    except ValueError:
+        ok(True, 'refused: %r' % bad)
+old = {'host': 'h', 'port': 8123, 'token': 'SECRET', 'ent': 'sensor.a'}
+ok(B.clean({'url': 'h', 'token': '', 'ent': 'sensor.b'}, old)['token'] == 'SECRET', 'a blank token keeps the saved one')
+try:
+    B.clean({'url': 'evil.example', 'token': '', 'ent': 'sensor.b'}, old)
+    ok(False, 'the saved token is never sent to another address')
+except ValueError:
+    ok(True, 'the saved token is never sent to another address')
+try:
+    B.clean({'url': 'h', 'token': '', 'ent': 'sensor.b'})
+    ok(False, 'no token: refused')
+except ValueError:
+    ok(True, 'no token: refused')
+ok(B.value('12.5', 'w', 1000) == 12500 and B.value('unavailable', 'w') is None and B.value('nan', 'w') is None, 'readings as numbers')
+ok(B.value('on', 'on') == 1 and B.value('off', 'on') == 0 and B.value('unknown', 'on') is None, 'on/off readings')
+
+
+# ---------- a boiler ----------
+T0 = calendar.timegm((2026, 10, 1, 0, 0, 0))
+DAYS = 30
+
+
+def boiler(seed=1, idle=6, pump=70, fire=280, days=DAYS, minute_avg=False):
+    """[(t, W)] changes only (as HA keeps them), and the true firing seconds per hour."""
+    rnd = random.Random(seed)
+    ev = [(T0, idle)]
+    truth = {}
+    for d in range(days):
+        t = T0 + d * 86400 + 6 * 3600 + rnd.randint(0, 1800)
+        for _ in range(rnd.randint(6, 14)):
+            on = rnd.randint(240, 720)
+            ev.append((t, fire))
+            a = t
+            while a < t + on:
+                h = a // 3600
+                e = min(t + on, (h + 1) * 3600)
+                truth[h] = truth.get(h, 0) + e - a
+                a = e
+            ev.append((t + on, pump))
+            ev.append((t + on + rnd.randint(120, 600), idle))
+            t += on + rnd.randint(900, 5400)
+    if not minute_avg:
+        return ev, truth
+    # as an Emporia: a reading every minute, each the average of the minute just gone
+    out, k, cur = [], 0, idle
+    for m in range(days * 1440):
+        a, b = T0 + m * 60, T0 + m * 60 + 60
+        s, t = 0.0, a
+        while k < len(ev) and ev[k][0] < b:
+            if ev[k][0] > t:
+                s += cur * (ev[k][0] - t)
+                t = ev[k][0]
+            cur = ev[k][1]
+            k += 1
+        s += cur * (b - t)
+        v = round(s / 60, 2)
+        if not out or out[-1][1] != v:
+            out.append((b, v))
+    return out, truth
+
+
+ev, truth = boiler()
+sp = B.spread_add({}, ev, T0, T0 + DAYS * 86400)
+lv = B.levels(sp)
+ok(lv is not None and abs(lv[0] - 6) < 5 and abs(lv[1] - 70) < 5 and abs(lv[2] - 280) < 5, 'idle, pump and firing levels learned: %s' % lv)
+recs, on = B.hours(ev, lv, T0 // 3600, T0 // 3600 + DAYS * 24)
+err = max(abs(recs.get(h, [0])[0] - truth.get(h, 0)) for h in set(truth) | set(recs))
+ok(err < 1, 'firing seconds each hour exactly right with instant readings (worst %.1f s)' % err)
+ok(sum(r[2] for r in recs.values()) == sum(1 for t, v in ev if v == 280), 'every burner start counted once')
+
+evm, truth_m = boiler(minute_avg=True)
+lvm = B.levels(B.spread_add({}, evm, T0, T0 + DAYS * 86400))
+recs, _ = B.hours(evm, lvm, T0 // 3600, T0 // 3600 + DAYS * 24)
+day = lambda d: sum(d.get(h, 0) if not isinstance(d.get(h), list) else d[h][0] for h in range(T0 // 3600, T0 // 3600 + DAYS * 24))
+ok(abs(day(recs) - day(truth_m)) / day(truth_m) < 0.03, 'minute averages (as an Emporia): firing within 3%% overall (%.0f vs %.0f min); levels %s'
+   % (day(recs) / 60, day(truth_m) / 60, lvm))
+
+ev2, t2 = boiler(seed=2, pump=6)  # a boiler with no separate pump level
+lv2 = B.levels(B.spread_add({}, ev2, T0, T0 + DAYS * 86400))
+ok(lv2 is not None and abs(lv2[2] - 280) < 5 and lv2[1] < 15, 'no pump level: firing counted from idle: %s' % lv2)
+ok(B.levels(B.spread_add({}, [(T0, 5.0)], T0, T0 + 86400)) is None, 'a boiler never seen firing: no levels yet')
+ok(B.levels(B.spread_add({}, [(T0, 5.0), (T0 + 3600, 200.0), (T0 + 3900, 5.0)], T0, T0 + 86400)) is None, 'five minutes of firing: not enough to tell')
+onoff = [(T0, 0.0), (T0 + 600, 1.0), (T0 + 1500, 0.0), (T0 + 4000, 1.0), (T0 + 4300, None), (T0 + 5000, 0.0)]
+lvo = B.levels(B.spread_add({}, onoff * 1, T0, T0 + 86400 * 2))
+r, _ = B.hours(onoff, [0.0, 0.0, 1.0], T0 // 3600, T0 // 3600 + 2)
+ok(r[T0 // 3600][0] == 900 and r[T0 // 3600][2] == 1 and r[T0 // 3600 + 1][0] == 300 and r[T0 // 3600 + 1][2] == 1,
+   'on/off sensor: firing time and starts')
+ok(r[T0 // 3600 + 1][3] == 3600 - 700, 'an hour with "unavailable" readings says how much of it is covered')
+r1, on1 = B.hours([(T0, 280.0)], lv, T0 // 3600, T0 // 3600 + 1)
+r2, _ = B.hours([(T0 + 3600, 280.0), (T0 + 3700, 70.0)], lv, T0 // 3600 + 1, T0 // 3600 + 2, on1)
+ok(r1[T0 // 3600][2] == 1 and r2[T0 // 3600 + 1][2] == 0, 'a burn across two reads is one start')
+ok(B.calibrate([], lv) == [lv[0], round(lv[2] - lv[0], 1)], 'no hours known both ways: idle, and firing minus idle')
+
+# ---------- a fake Home Assistant ----------
+TOKEN = 'tok-123'
+
+
+class FakeHA:
+    def __init__(self, ev, now, keep=10, ent='sensor.heating_power_minute_average', unit='W'):
+        self.ev, self.now, self.keep, self.ent, self.unit = ev, now, keep, ent, unit
+        self.hist_calls = 0
+
+    def mean(self, h):
+        a, b = h * 3600, h * 3600 + 3600
+        s, cur, t, seen = 0.0, None, a, False
+        for (x, v) in self.ev:
+            if x <= a:
+                cur = v
+                continue
+            if x >= b:
+                break
+            if cur is not None:
+                s += cur * (x - t)
+                seen = True
+            t, cur = x, v
+        if cur is None:
+            return None
+        s += cur * (b - t)
+        return s / 3600
+
+    async def serve(self, r, w):
+        line = await r.readline()
+        hdr = {}
+        while True:
+            l = await r.readline()
+            if not l.strip():
+                break
+            k, _, v = l.decode().partition(':')
+            hdr[k.strip().lower()] = v.strip()
+        meth, path = line.decode().split(' ')[:2]
+        body = await r.readexactly(int(hdr.get('content-length', 0))) if hdr.get('content-length') else b''
+        if path == '/api/websocket':
+            return await self.ws(r, w, hdr)
+        if hdr.get('authorization') != 'Bearer ' + TOKEN:
+            return self.reply(w, 401, b'{"message":"no"}')
+        if path.startswith('/api/states/'):
+            e = path[len('/api/states/'):]
+            if e != self.ent:
+                return self.reply(w, 404, b'{}')
+            return self.reply(w, 200, json.dumps({'entity_id': e, 'state': str(self.ev[-1][1]), 'attributes': {'unit_of_measurement': self.unit, 'friendly_name': 'Heating Power'}}).encode())
+        if path == '/api/template':
+            return self.reply(w, 200, ('%s\tHeating Power\t6.0 W\nsensor.oven_power\tOven\t0 W\nbinary_sensor.flame\tFlame\toff\n' % self.ent).encode())
+        if path.startswith('/api/history/period/'):
+            self.hist_calls += 1
+            from urllib.parse import unquote, urlsplit, parse_qs
+            u = urlsplit(path)
+            t0 = B.iso_t(unquote(u.path.split('/')[-1]))
+            t1 = B.iso_t(parse_qs(u.query)['end_time'][0])
+            first = self.now - self.keep * 86400
+            out, cur = [], None
+            for (x, v) in self.ev:
+                if x < first:
+                    continue
+                if x < t0:
+                    cur = (x, v)
+                elif x < t1:
+                    out.append({'state': str(v), 'last_changed': B.t_iso(x)[:-1] + '.123456+00:00'})
+            if cur:
+                out.insert(0, {'entity_id': self.ent, 'state': str(cur[1]), 'last_changed': B.t_iso(cur[0])[:-1] + '+00:00', 'attributes': {}})
+            return self.reply(w, 200, json.dumps([out] if out else []).encode())
+        return self.reply(w, 404, b'')
+
+    def reply(self, w, st, b):
+        w.write(b'HTTP/1.0 %d X\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n' % (st, len(b)) + b)
+        w.close()
+
+    async def ws(self, r, w, hdr):
+        acc = base64.b64encode(hashlib.sha1((hdr['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').encode()).digest()).decode()
+        w.write(('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n\r\n' % acc).encode())
+
+        def send(o):
+            b = json.dumps(o).encode()
+            n = len(b)
+            hd = bytes([0x81, n]) if n < 126 else bytes([0x81, 126, n >> 8, n & 255]) if n < 65536 else bytes([0x81, 127]) + n.to_bytes(8, 'big')
+            w.write(hd + b)
+
+        async def recv():
+            h = await r.readexactly(2)
+            n = h[1] & 127
+            if n == 126:
+                n = int.from_bytes(await r.readexactly(2), 'big')
+            m = await r.readexactly(4)
+            p = await r.readexactly(n)
+            return json.loads(bytes(p[i] ^ m[i & 3] for i in range(n)))
+        send({'type': 'auth_required'})
+        a = await recv()
+        if a.get('access_token') != TOKEN:
+            send({'type': 'auth_invalid'})
+            return w.close()
+        send({'type': 'auth_ok'})
+        try:
+            while True:
+                q = await recv()
+                if q.get('type') != 'recorder/statistics_during_period' or q.get('units') != {'power': 'W'}:
+                    send({'id': q['id'], 'type': 'result', 'success': False, 'error': {'message': 'bad'}})
+                    continue
+                a, b = B.iso_t(q['start_time']) // 3600, B.iso_t(q['end_time']) // 3600
+                hs = [h for h in range(int(a), int(b)) if T0 // 3600 <= h < self.now // 3600]
+                if q['period'] == 'month':
+                    res = [{'start': hs[0] * 3600000, 'mean': 1.0}] if hs else []
+                else:
+                    res = [{'start': h * 3600000, 'end': h * 3600000 + 3600000, 'mean': self.mean(h)} for h in hs]
+                send({'id': q['id'], 'type': 'result', 'success': True, 'result': {self.ent: res} if res else {}})
+        except asyncio.IncompleteReadError:
+            pass
+
+
+async def scenario():
+    d = tempfile.mkdtemp()
+    os.chdir(d)
+    now = T0 + DAYS * 86400 - 1800
+    ev, truth = boiler(seed=3, minute_avg=True)
+    ha = FakeHA(ev, now)
+    srv = await asyncio.start_server(ha.serve, '127.0.0.1', 0)
+    port = srv.sockets[0].getsockname()[1]
+    c = {'host': '127.0.0.1', 'port': port, 'token': TOKEN, 'ent': ha.ent}
+    kind, scale, name = await B.sensor(c)
+    ok((kind, scale, name) == ('w', 1, 'Heating Power'), 'the sensor is checked: watts')
+    c.update(kind=kind, scale=scale)
+    ls = await B.sensors(c)
+    ok([x[0] for x in ls] == [ha.ent, 'sensor.oven_power', 'binary_sensor.flame'], 'the sensor list')
+    try:
+        await B.sensor(dict(c, token='wrong'))
+        ok(False, 'a wrong token: refused')
+    except OSError as ex:
+        ok('token' in str(ex), 'a wrong token: %s' % ex)
+    s = B.load_state(c['ent'])
+    n = await B.catch_up(c, s, now)
+    h1 = int((now - 120) // 3600)
+    ok(n >= 9 * 24 and s['upto'] == h1, 'first read: the last 10 days, hour by hour (%d hours)' % n)
+    ok(s['bf'] == [None, min(B.read())] and min(B.read()) <= h1 - 9 * 24, 'the hours before the first with readings are left for the hourly averages')
+    det = B.read()
+    err = [abs(det[h][0] - truth.get(h, 0)) for h in det if det[h][3] == 100]
+    ok(len(err) > 200 and sum(err) / len(err) < 30, 'firing each hour close to the truth (mean error %.1f s)' % (sum(err) / max(1, len(err))))
+    full = [h for h in det if det[h][3] == 100]
+    ok(len(full) >= len(det) - 2, 'whole hours covered (%d of %d)' % (len(full), len(det)))
+    bn = await B.backfill(c, s)
+    est = {}
+    with open(B.HFILE, 'rb') as f:
+        b = f.read()
+    import struct
+    for i in range(0, len(b), 6):
+        h, v = struct.unpack_from('<IH', b, i)
+        est[h] = v
+    first = min(est)
+    ok(first == T0 // 3600 and max(est) == min(det) - 1 and bn == len(est), 'hourly averages fill everything before the detail (%d hours)' % bn)
+    ok(s['k'] and 200 < s['k'][1] < 400, 'how average power maps to firing, learned from the hours known both ways: %s' % s['k'])
+    dt = lambda src, h0, h1: sum(src.get(h, 0) for h in range(h0, h1))
+    worst = max(abs(dt(est, h, h + 24) - dt(truth, h, h + 24)) / 60 for h in range(T0 // 3600, h1 - 11 * 24, 24))
+    ok(worst < 12, 'estimated days within 12 minutes of the truth (worst %.1f)' % worst)
+    ok(await B.backfill(c, s) == 0, 'filled once only')
+    # an hour later: only the new hour
+    calls = ha.hist_calls
+    n2 = await B.catch_up(c, s, now + 3600)
+    ok(n2 == 1 and ha.hist_calls == calls + 1, 'next hour: one request, one hour')
+    ok(await B.catch_up(c, s, now + 3600) == 0, 'nothing new: nothing written')
+    # off for three weeks: the gap comes from the averages
+    up = s['upto']
+    ha.now = now + 21 * 86400
+    ha.ev = ev + [(now + 3600 * 2, 6.0)]
+    await B.catch_up(c, s, ha.now)
+    h2 = int((ha.now - 120) // 3600)
+    ok(s['bf'][0] == up and h2 - 10 * 24 < s['bf'][1] <= h2, 'off longer than HA keeps readings: the gap is filled from averages (%s)' % s['bf'])
+    # too much for one reply: asked for in pieces
+    cap0 = B.CAP
+    B.CAP = 600
+    ha2 = FakeHA(boiler(seed=4, minute_avg=True)[0], now)
+    srv2 = await asyncio.start_server(ha2.serve, '127.0.0.1', 0)
+    c2 = dict(c, port=srv2.sockets[0].getsockname()[1])
+    whole = None
+    try:
+        got = await B.readings(c2, T0 + 20 * 86400, T0 + 20 * 86400 + 86400)
+        B.CAP = 10 ** 7
+        whole = await B.readings(c2, T0 + 20 * 86400, T0 + 20 * 86400 + 86400)
+        ok(got == whole and ha2.hist_calls >= 3, 'a reply too big for the Pico is asked for in halves (%d requests, same %d readings)' % (ha2.hist_calls - 1, len(got)))
+    finally:
+        B.CAP = cap0
+    srv.close()
+    srv2.close()
+    # Home Assistant keeping only 3 days: the averages fill in right up to where the detail starts
+    ha3 = FakeHA(ev, now, keep=3)
+    srv3 = await asyncio.start_server(ha3.serve, '127.0.0.1', 0)
+    for n_ in (B.FILE, B.HFILE, B.SFILE):
+        os.path.exists(n_) and os.remove(n_)
+    c3 = dict(c, port=srv3.sockets[0].getsockname()[1])
+    s3 = B.load_state(c['ent'])
+    await B.catch_up(c3, s3, now)
+    d3 = B.read()
+    ok(s3['bf'][1] == min(d3) and min(d3) > h1 - 4 * 24, 'HA keeps 3 days: the averages go up to the first hour of detail (%d hours before now)' % (h1 - s3['bf'][1]))
+    await B.backfill(c3, s3)
+    with open(B.HFILE, 'rb') as f:
+        b3 = f.read()
+    hs3 = [struct.unpack_from('<IH', b3, i)[0] for i in range(0, len(b3), 6)]
+    ok(max(hs3) == min(d3) - 1, 'no gap between the estimated hours and the detail')
+    srv3.close()
+    # a boiler not seen firing: looked at again after 6 hours, not every hour
+    ha4 = FakeHA([(T0, 5.0)], now)
+    srv4 = await asyncio.start_server(ha4.serve, '127.0.0.1', 0)
+    c4 = dict(c, port=srv4.sockets[0].getsockname()[1], ent='sensor.quiet')
+    ha4.ent = 'sensor.quiet'
+    s4 = B.load_state('sensor.quiet')
+    await B.catch_up(c4, s4, now)
+    k4 = ha4.hist_calls
+    await B.catch_up(c4, s4, now + 3600)
+    ok(s4['lv'] is None and ha4.hist_calls == k4, 'never seen firing: not read again an hour later')
+    await B.catch_up(c4, s4, now + 7 * 3600)
+    ok(ha4.hist_calls > k4, '...but after 6 hours')
+    srv4.close()
+    # an on/off flame sensor, end to end: hours recorded (nothing to learn)
+    ha5 = FakeHA([(T0, 'off')] + [(T0 + d * 86400 + 7 * 3600 + k * 3600, v) for d in range(DAYS) for k in range(3) for v in ('on',)] +
+                 [], now, ent='binary_sensor.flame')
+    ha5.ev = sorted(ha5.ev + [(T0 + d * 86400 + 7 * 3600 + k * 3600 + 600, 'off') for d in range(DAYS) for k in range(3)])
+    srv5 = await asyncio.start_server(ha5.serve, '127.0.0.1', 0)
+    for n_ in (B.FILE, B.HFILE, B.SFILE):
+        os.path.exists(n_) and os.remove(n_)
+    c5 = dict(c, port=srv5.sockets[0].getsockname()[1], ent='binary_sensor.flame', kind='on', scale=1)
+    s5 = B.load_state(c5['ent'])
+    n5 = await B.catch_up(c5, s5, now)
+    d5 = B.read()
+    day5 = sum(v[0] for h, v in d5.items() if h // 24 == (now - 86400 * 2) // 86400)
+    ok(n5 > 200 and s5['lv'] == [0.0, 0.0, 1.0] and day5 == 1800, 'an on/off sensor: hours recorded, 30 minutes on a day of three 10-minute burns (%s)' % day5)
+    srv5.close()
+    # a websocket refused part-way: closed, not left open
+    closed = []
+    srv6 = await asyncio.start_server(FakeHA(ev, now).serve, '127.0.0.1', 0)
+    st = B.Stats(dict(c, token='wrong', port=srv6.sockets[0].getsockname()[1]))
+    orig = st.__aexit__
+
+    async def spy(*a):
+        closed.append(1)
+        return await orig(*a)
+    st.__aexit__ = spy
+    try:
+        async with st:
+            pass
+        ok(False, 'a refused websocket raises')
+    except OSError:
+        ok(closed == [1] and st.w.is_closing(), 'a refused websocket login: the connection is closed')
+    srv6.close()
+    # a change exactly on a request's start (HA leaves it out of both sides): still counted
+    ha7 = FakeHA([(T0, 6.0), (T0 + 3600, 280.0), (T0 + 7200, 6.0)], T0 + 3 * 86400)
+    srv7 = await asyncio.start_server(ha7.serve, '127.0.0.1', 0)
+    c7 = dict(c, port=srv7.sockets[0].getsockname()[1])
+    r7 = await B.readings(c7, T0 + 3600, T0 + 7200)
+    ok(r7[0] == (T0 + 3600, 280.0), 'a change exactly at the start of a request is not lost: %s' % r7[:2])
+    srv7.close()
+    # a ping inside a long message doesn't count towards its size
+    class R:
+        def __init__(self, b):
+            self.b = b
+        async def readexactly(self, n):
+            x, self.b = self.b[:n], self.b[n:]
+            return x
+    class Wr:
+        def write(self, b):
+            pass
+        async def drain(self):
+            pass
+    body = json.dumps({'x': 'a' * (B.CAP - 12)}).encode()
+    fr = bytes([0x01, 126]) + (len(body) - 1).to_bytes(2, 'big') + body[:-1] + bytes([0x89, 2]) + b'hi' + bytes([0x80, 1]) + body[-1:]
+    try:
+        got7 = await B._ws_recv(R(fr), Wr())
+        ok(len(got7['x']) == B.CAP - 12, 'a ping inside a message as big as allowed: answered, message read')
+    except B.TooBig:
+        ok(False, 'a ping inside a message as big as allowed: answered, message read')
+    # a different sensor starts again
+    ok(B.load_state('sensor.other')['upto'] is None, 'a different sensor starts afresh')
+    # an on/off sensor: no averages, so no backfill
+    ok(await B.backfill(dict(c, kind='on'), dict(s, bf=[None, 5])) == 0, 'an on/off sensor has no hourly averages to fill from')
+
+
+asyncio.run(scenario())
+print('\n%d failed' % fails if fails else '\nall passed')
+sys.exit(1 if fails else 0)
