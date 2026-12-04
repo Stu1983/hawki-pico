@@ -14,7 +14,7 @@ h1{font-size:20px;margin:8px 0 2px}h2{font-size:15px;margin:22px 0 8px;color:var
 .sub,.mut{color:var(--mut);font-size:13px}.sub{min-height:18px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin:0 0 10px}
 .row{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
-.tabs,.seg{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}.pg[hidden]{display:none}#pgs{gap:0;border-bottom:1px solid var(--line);margin:14px 0 4px}#pgs button{border:0;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--mut);padding:8px 16px;font-weight:600}#pgs button[aria-pressed=true]{color:var(--fg);border-bottom-color:var(--acc);background:none}
+.tabs,.seg{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}.pg[hidden]{display:none}#pgs{gap:0;border-bottom:1px solid var(--line);margin:14px 0 4px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}#pgs::-webkit-scrollbar{display:none}#pgs button{flex:none}#pgs button{border:0;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--mut);padding:8px 16px;font-weight:600}#pgs button[aria-pressed=true]{color:var(--fg);border-bottom-color:var(--acc);background:none}
 button{font:inherit;font-size:14px;border:1px solid var(--line);background:var(--card);color:var(--fg);border-radius:8px;padding:6px 11px;cursor:pointer}
 button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#fff}
 .tiles{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
@@ -37,6 +37,8 @@ svg text{font:11px system-ui,sans-serif;fill:var(--mut)}
 .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--mut);margin-top:6px;min-height:20px;-webkit-user-select:none;user-select:none}
 .legend i{display:inline-block;width:12px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
 .legend i.l{height:0;border-top:2px solid;border-radius:0;width:16px;vertical-align:3px}.legend i.d{height:0;border-top:2px dashed;border-radius:0;width:16px;vertical-align:3px;background:none}
+.rm{padding:8px 0;border-bottom:1px solid var(--line)}.rm:last-child{border:0}.rm .row{flex-wrap:nowrap}.rm b{font-weight:600;min-width:0;overflow-wrap:anywhere}.rm .r{white-space:nowrap;font-variant-numeric:tabular-nums}.rm .bar2{display:inline-block;height:8px;border-radius:2px;background:var(--s1);vertical-align:middle;margin-right:8px}
+.rg{display:flex;gap:4px;flex-wrap:wrap;margin:2px 0 6px}.rg button{font-size:12px;padding:3px 8px;border-radius:6px}
 #tip{position:fixed;pointer-events:none;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:13px;box-shadow:0 4px 14px #0003;z-index:9;max-width:220px}
 #tip b{display:block;font-size:15px}
 table{border-collapse:collapse;width:100%;font-size:13px;margin-top:8px}th,td{text-align:right;padding:4px 6px;border-bottom:1px solid var(--line)}th:first-child,td:first-child{text-align:left}
@@ -55,7 +57,7 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);co
 <nav class="nav" aria-label="Pages"><a href="/#dash">Dashboard</a><a href="/#tanks">Tanks</a><a href="/history" aria-current="page">Forecast</a><a href="/#cfg">Config</a></nav>
 <h1 id="ttl">History</h1><div class="sub" id="sub">Loading…</div>
 <div class="tabs" id="tabs"></div>
-<div class="seg" id="pgs"><button type="button" data-pg="use" onclick="page('use')">Usage</button><button type="button" data-pg="cost" onclick="page('cost')">Costs</button><button type="button" data-pg="del" onclick="page('del')">Deliveries</button></div>
+<div class="seg" id="pgs"><button type="button" data-pg="use" onclick="page('use')">Oil</button><button type="button" data-pg="boil" onclick="page('boil')" hidden>Boiler</button><button type="button" data-pg="heat" onclick="page('heat')" hidden>Heating</button><button type="button" data-pg="rooms" onclick="page('rooms')" hidden>Rooms</button><button type="button" data-pg="cost" onclick="page('cost')">Costs</button><button type="button" data-pg="del" onclick="page('del')">Deliveries</button></div>
 
 <div class="pg pg_use">
 <div class="tiles">
@@ -67,7 +69,6 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);co
 
 <h2>Usable oil in the tank</h2>
 <div class="card">
- <div class="seg" id="rng"></div>
  <svg id="c1" viewBox="0 0 640 240" role="img" aria-label="Litres in the tank over time"></svg>
  <div class="legend"><span><i class="l" style="border-color:var(--mut)"></i>Readings</span><span><i class="l" style="border-color:var(--s1)"></i>Steady fall</span><span><i class="d" style="border-color:var(--s1);border-top-style:dotted"></i>No readings</span><span><i class="d" style="border-color:var(--s1)"></i>Forecast</span><span><i class="d" style="border-color:var(--warn)"></i>Reorder level</span><span><i style="background:var(--card);border:2px solid var(--s3);border-radius:50%;width:10px"></i>Delivery</span></div>
  <div style="display:flex;justify-content:flex-end;margin-top:6px"><button type="button" onclick="lvlFull()">⤢ Full screen</button></div>
@@ -83,7 +84,7 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);co
 
 <h2>Use and the weather</h2>
 <div class="card">
- <div class="mut" style="margin-bottom:4px">Litres a day, last 60 days</div>
+ <div class="mut" style="margin-bottom:4px">Litres a day</div>
  <svg id="c4" viewBox="0 0 640 150" role="img" aria-label="Litres used each day over the last 60 days"></svg>
  <div class="mut" style="margin:8px 0 4px">Outside temperature, lowest to highest each day</div>
  <svg id="c5" viewBox="0 0 640 150" role="img" aria-label="Daily lowest and highest outside temperature over the last 60 days"></svg>
@@ -94,7 +95,7 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);co
 
 <h2>Use by hour of day</h2>
 <div class="card">
- <svg id="c3" viewBox="0 0 640 200" role="img" aria-label="Average litres used in each hour of the day on weekdays and at weekends, last 30 days"></svg>
+ <svg id="c3" viewBox="0 0 640 200" role="img" aria-label="Average litres used in each hour of the day on weekdays and at weekends, over the days chosen"></svg>
  <div class="legend" id="hrLeg"><span><i style="background:var(--s1)"></i>Weekdays</span><span><i style="background:var(--s2)"></i>Weekends</span></div>
  <div class="mut" id="hrNote" style="min-height:36px;margin-top:6px">&nbsp;</div>
 </div>
@@ -105,36 +106,46 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);co
  <div class="mut" id="dowNote" style="min-height:9em;margin-top:6px">&nbsp;</div>
 </div>
 
-<div id="boilSec" hidden>
+</div>
+<div class="pg pg_boil">
+<div id="boilSec">
 <h2>The boiler</h2>
 <div class="card">
  <div class="mut" id="blS" style="min-height:3em;margin-bottom:6px">&nbsp;</div>
- <div class="mut" style="margin-bottom:4px" id="blT1">Burner firing each day, last 60 days</div>
+ <div class="mut" style="margin-bottom:4px" id="blT1">Burner firing</div>
  <svg id="cb1" viewBox="0 0 640 170" role="img" aria-label="Hours the burner fired each day over the last 60 days, beside the litres the tank says were used"></svg>
  <div class="legend" id="blL1"></div>
- <div class="mut" style="margin:12px 0 4px">Heating on against burner firing each day, last 30 days</div>
+ <div class="mut" style="margin:14px 0 4px">Heating on against burner firing</div>
  <svg id="cb3" viewBox="0 0 640 170" role="img" aria-label="Hours the heating was on (water pumped round) each day, and how much of that the burner fired, last 30 days"></svg>
  <div class="legend"><span><i style="background:var(--s3)"></i>Burner firing</span><span><i style="background:var(--s3);opacity:.35"></i>Heating on, burner off</span></div>
- <div class="mut" style="margin:12px 0 4px">When it runs: average minutes in each hour of the day, last 14 days</div>
+ <div class="mut" style="margin:14px 0 4px">When it runs: average minutes in each hour of the day</div>
  <svg id="cb2" viewBox="0 0 640 170" role="img" aria-label="Average minutes the burner fired, and the heating was on with the burner off, in each hour of the day, last 14 days"></svg>
  <div class="legend"><span><i style="background:var(--s3)"></i>Burner firing</span><span><i style="background:var(--s3);opacity:.35"></i>Heating on, burner off</span></div>
  <div class="mut" id="blN" style="min-height:3em;margin-top:6px">&nbsp;</div>
 </div>
 </div>
-<div id="tadoSec" hidden>
+</div>
+<div class="pg pg_heat">
+<div id="tadoSec">
 <h2>The heating (tado°)</h2>
 <div class="card">
  <div class="mut" id="tdS" style="min-height:3em;margin-bottom:6px">&nbsp;</div>
- <div class="mut" style="margin-bottom:4px">Each day, last 30 days: tado asking the boiler for heat, the heating on, the burner firing</div>
+ <div class="mut" style="margin-bottom:4px">tado asking the boiler for heat, the heating on, the burner firing</div>
  <svg id="ct1" viewBox="0 0 640 170" role="img" aria-label="Hours each day that tado asked the boiler for heat, the heating was on and the burner fired, last 30 days"></svg>
  <div class="legend" id="tdL1"></div>
- <div class="mut" style="margin:12px 0 4px">Through the day: average minutes in each hour, last 14 days</div>
+ <div class="mut" style="margin:14px 0 4px">Through the day: average minutes in each hour</div>
  <svg id="ct2" viewBox="0 0 640 170" role="img" aria-label="Average minutes in each hour of the day that tado asked for heat, the heating was on and the burner fired, last 14 days"></svg>
  <div class="legend" id="tdL2"></div>
- <div class="mut" style="margin:12px 0 4px">Rooms, last 7 days</div>
- <div style="overflow-x:auto"><table id="tdRooms"></table></div>
  <div class="mut" id="tdN" style="min-height:3em;margin-top:6px">&nbsp;</div>
 </div>
+</div>
+</div>
+<div class="pg pg_rooms">
+<h2>Rooms</h2>
+<div class="card">
+ <div class="mut" style="margin-bottom:4px">Each room over the days chosen</div>
+ <div id="tdRooms"></div>
+ <div class="mut" style="margin-top:8px">"Asked for heat": the room wanted the boiler (tado's medium and high calls). "Valve just open": tado's low call, the boiler left off.</div>
 </div>
 </div>
 <div class="pg pg_del">
@@ -231,6 +242,84 @@ function showTip(ev,lines){const host=document.querySelector('dialog[open]#lfull
 const hideTip=()=>{tip.hidden=true};
 function niceStep(max,n){const raw=max/n,p=Math.pow(10,Math.floor(Math.log10(raw||1))),m=raw/p;return (m<=1?1:m<=2?2:m<=2.5?2.5:m<=5?5:10)*p}
 
+// ---------- one chart design for every chart over time ----------
+/* TC(id, spec): range buttons above the chart (remembered), drag sideways to move through time, pinch (or Ctrl + wheel /
+   a trackpad pinch) to zoom, a double tap back to the range. Charts in the same spec.group move together.
+   spec: {h: height, ranges: ['1','3',...,'365','all'], def, extent: ()=>[first, last] seconds, ahead: span=>seconds shown
+   past last, minSpan, render: (svg, W, Hh, v0, v1, res) => draws it all (a chart's own code), or std: (v0, v1, res) => the
+   standard chart's {series, tip, unit, ...} (stdChart below)}. res: 'hour' when 3 days or less are shown, else 'day'. */
+const TCS={},TCG={};
+const RLAB={'1':'1d','3':'3d','7':'7d','14':'14d','30':'30d','60':'60d','90':'90d','365':'1y','all':'All'};
+function TC(id,spec){const svg=$(id);if(!svg)return null;let c=TCS[id];if(!c){c=TCS[id]={id,svg,spec};
+  const row=document.createElement('div');row.className='rg';row.id=id+'_rg';svg.parentNode.insertBefore(row,svg);c.row=row;
+  let k=null;try{k=localStorage.getItem('hawkiR_'+(spec.group||id))}catch(e){}c.rk=spec.ranges.includes(k)?k:spec.def;
+  if(spec.group){const g=TCG[spec.group]=TCG[spec.group]||[];if(g.length){c.rk=g[0].rk;c.v=g[0].v&&g[0].v.slice()}g.push(c)}tcGestures(c)}  /* (a new member of a group starts where the others are: the full screen shows the same days) */
+ c.spec=spec;tcButtons(c);tcDraw(c);return c}
+function tcPeers(c){return c.spec.group?TCG[c.spec.group]:[c]}
+function tcButtons(c){c.row.textContent='';for(const k of c.spec.ranges){const b=document.createElement('button');b.type='button';b.textContent=RLAB[k]||k+'d';
+  b.setAttribute('aria-pressed',k===c.rk);b.onclick=()=>{for(const p of tcPeers(c)){p.rk=k;p.v=null;tcButtons(p);tcDraw(p)}try{localStorage.setItem('hawkiR_'+(c.spec.group||c.id),k)}catch(e){}};c.row.appendChild(b)}}
+function tcWin(c){const sp=c.spec,[d0,d1]=sp.extent(),last=Math.max(d1,d0+DAY);
+ if(c.v)return c.v;if(!c.rk){c.rk=sp.def;tcButtons(c)}const span=c.rk==='all'?Math.max(DAY,last-d0):(+c.rk)*DAY,ah=sp.ahead?sp.ahead(span):0;
+ const v1=sp.end?sp.end(span):last+ah;return [Math.min(v1-span,c.rk==='all'?d0:v1-span),v1]}
+function tcRes(span){return span<=3.01*DAY?'hour':'day'}
+function tcDraw(c){const svg=c.svg,sp=c.spec;if(!svg.isConnected)return;svg.textContent='';const Hh=sp.h||170,W=fit(svg,Hh);
+ const [v0,v1]=tcWin(c),res=sp.res?sp.res(v1-v0):tcRes(v1-v0);c.win=[v0,v1];c.W=W;
+ if(sp.render)sp.render(svg,W,Hh,v0,v1,res);else stdChart(svg,W,Hh,v0,v1,res,sp.std(v0,v1,res))}
+function tcRedraw(){for(const id in TCS){const c=TCS[id];if(c.svg.isConnected&&c.svg.getBoundingClientRect().width)tcDraw(c)}}
+/* gestures: one finger or the mouse dragged sideways moves through time (a tap still reads a value); two fingers zoom */
+function tcGestures(c){const svg=c.svg,pts=new Map();let st=null;
+ const tAt=x=>{const r=svg.getBoundingClientRect(),[v0,v1]=c.win,ml=46,pw=c.W-ml-12;return v0+(((x-r.left)*c.W/r.width)-ml)/pw*(v1-v0)};
+ const setWin=(a,b)=>{if(!isFinite(a)||!isFinite(b)||b<=a)return;const sp=c.spec,[d0,d1]=sp.extent(),min=sp.minSpan||6*H,lo=d0-DAY,hi=Math.max(d1,d0+DAY)+(sp.ahead?sp.ahead(b-a):0)+DAY;
+  let s=Math.max(min,Math.min(b-a,hi-lo));let m=(a+b)/2;a=m-s/2;b=m+s/2;if(a<lo){b+=lo-a;a=lo}if(b>hi){a-=b-hi;b=hi}
+  for(const p of tcPeers(c)){p.v=[a,b];p.rk=null;tcButtons(p);tcDraw(p)}};
+ svg.addEventListener('pointerdown',e=>{pts.set(e.pointerId,e.clientX);if(pts.size===2){const x=[...pts.values()];st={pinch:true,d:Math.abs(x[0]-x[1])||1,w:c.win.slice(),m:tAt((x[0]+x[1])/2)}}
+  else st={x:e.clientX,y:e.clientY,w:c.win.slice(),drag:false}});
+ svg.addEventListener('pointermove',e=>{if(!pts.has(e.pointerId)||!st)return;pts.set(e.pointerId,e.clientX);const r=svg.getBoundingClientRect(),k=(c.win[1]-c.win[0])/((c.W-58)*r.width/c.W);
+  if(st.pinch&&pts.size===2){const x=[...pts.values()],f=st.d/(Math.abs(x[0]-x[1])||1),a=st.m-(st.m-st.w[0])*f,b=st.m+(st.w[1]-st.m)*f;hideTip();setWin(a,b);return}
+  if(!st.pinch){const dx=e.clientX-st.x,dy=e.clientY-st.y;if(st.scroll)return;if(!st.drag&&Math.abs(dy)>8&&Math.abs(dy)>Math.abs(dx)){st.scroll=true;return}  /* (up and down: the page scrolling, not the chart) */
+   if(!st.drag&&Math.abs(dx)>8&&Math.abs(dx)>1.5*Math.abs(dy)){st.drag=true;try{svg.setPointerCapture(e.pointerId)}catch(_){}}
+   if(st.drag){hideTip();const sec=dx*(st.w[1]-st.w[0])/((c.W-58)*r.width/c.W);setWin(st.w[0]-sec,st.w[1]-sec)}}});
+ const up=e=>{pts.delete(e.pointerId);if(!pts.size)st=null};svg.addEventListener('pointerup',up);svg.addEventListener('pointercancel',up);
+ svg.addEventListener('wheel',e=>{if(!e.ctrlKey&&!e.metaKey)return;e.preventDefault();const m=tAt(e.clientX),f=Math.exp(e.deltaY*0.01);setWin(m-(m-c.win[0])*f,m+(c.win[1]-m)*f)},{passive:false});
+ svg.addEventListener('dblclick',()=>{for(const p of tcPeers(c)){p.v=null;if(!p.rk)p.rk=p.spec.def;tcButtons(p);tcDraw(p)}})}
+/* x labels for any span: hours (a day or so), days, months */
+function tcTicks(svg,v0,v1,X,ml,mr,W,Hh){const span=v1-v0,out=[];
+ if(span<=4.01*DAY){const every=span<=1.6*DAY?3:span<=2.6*DAY?6:12;let t=midnight(v0);while(t<v1){for(let h=0;h<24;h+=every){const d=new Date(t*1000);d.setHours(h);const u=d/1000;if(u>v0&&u<v1)out.push([u,h===0?fmtD(u):String(h).padStart(2,'0')+':00',h===0])}t=addDays(t,1)}}
+ else if(span<=75*DAY){const every=span<=12*DAY?1:span<=30*DAY?3:7;let t=addDays(midnight(v0),1),i=0;while(t<v1){if(i++%every===0)out.push([t,fmtD(t)]);t=addDays(t,1)}}
+ else{const every=span<=400*DAY?1:3,d=new Date(v0*1000);d.setDate(1);d.setHours(0,0,0,0);d.setMonth(d.getMonth()+1);
+  while(d/1000<v1){const m=d.getMonth();if(every===1||m%3===0)out.push([d/1000,MON[m]+(m===0||every>1?' '+String(d.getFullYear()).slice(2):'')]);d.setMonth(m+1)}}
+ let lx=-1e9;for(const [t,lab,major] of out){const x=X(t);if(x<ml+12||x>W-mr-12||x-lx<50)continue;lx=x;el('line',{x1:x,x2:x,y1:Hh-24,y2:Hh-20,class:'ax'},svg);if(major)el('line',{x1:x,x2:x,y1:10,y2:Hh-24,class:'gl'},svg);el('text',{x,y:Hh-6,'text-anchor':'middle'},svg,lab)}}
+/* the standard chart: o = {unit, series: [{kind: 'bars'|'stack'|'line'|'dots'|'band', color, op, pts: [[t, v]] ([t, lo, hi] for
+   'band'), w: bucket seconds}], lines: [{v, label, cls}], ymin, empty: text when there's nothing, tip: (t) => lines or null} */
+function stdChart(svg,W,Hh,v0,v1,res,o){const ml=46,mr=12,mt=10,mb=24,pw=W-ml-mr,ph=Hh-mt-mb,X=t=>ml+(t-v0)/(v1-v0)*pw;
+ const vis=s=>s.pts.filter(p=>p[0]+(s.w||0)>v0&&p[0]<v1),S=o.series.map(s=>Object.assign({},s,{pts:vis(s)}));
+ let mx=o.ymax||0,mn=o.ymin!=null?o.ymin:0;const stk={};for(const s of S){for(const p of s.pts){if(s.kind==='stack'){stk[p[0]]=(stk[p[0]]||0)+p[1];mx=Math.max(mx,stk[p[0]])}else if(s.kind==='band'){mx=Math.max(mx,p[2]);mn=Math.min(mn,p[1])}else{mx=Math.max(mx,p[1]);if(o.ymin==null)mn=Math.min(mn,p[1])}}}
+ if(!S.some(s=>s.pts.length)){el('text',{x:W/2,y:Hh/2,'text-anchor':'middle'},svg,o.empty||'Nothing to show for these days');tcTicks(svg,v0,v1,X,ml,mr,W,Hh);el('line',{x1:ml,x2:W-mr,y1:mt+ph,y2:mt+ph,class:'ax'},svg);return}
+ if(mx<=mn)mx=mn+1;const st=niceStep(mx-mn,3),lo=Math.floor(mn/st)*st,hi=Math.ceil(mx/st)*st,Y=v=>mt+ph-(v-lo)/(hi-lo)*ph;
+ for(let v=lo;v<=hi+1e-9;v+=st){el('line',{x1:ml,x2:W-mr,y1:Y(v),y2:Y(v),class:v===0&&lo<0?'ax':'gl'},svg);el('text',{x:ml-6,y:Y(v)+4,'text-anchor':'end'},svg,+v.toFixed(2)+(v+st>hi+1e-9&&o.unit?' '+o.unit:''))}
+ tcTicks(svg,v0,v1,X,ml,mr,W,Hh);
+ const cid=svg.id+'_clip',cp=el('clipPath',{id:cid},el('defs',{},svg));el('rect',{x:ml,y:mt-2,width:pw,height:ph+4},cp);const g=el('g',{'clip-path':'url(#'+cid+')'},svg);
+ const bars=S.filter(s=>s.kind==='bars'),stkS=S.filter(s=>s.kind==='stack'),nb=bars.length+(stkS.length?1:0),base={};
+ S.forEach(s=>{const w=s.w||(res==='hour'?H:DAY),px=w/(v1-v0)*pw,gp=px>6?2:px*0.15,slot=px-gp;  /* (each bar inside its own hour or day: never over the next, so the tooltip names the bar touched) */
+  if(s.kind==='bars'||s.kind==='stack'){const k=s.kind==='stack'?bars.length:bars.indexOf(s),bw=slot/nb;
+   for(const p of s.pts){if(p[1]==null||p[1]<=0&&s.kind==='stack')continue;const b0=s.kind==='stack'?(base[p[0]]||0):0,y0=Y(b0),y1=Y(b0+Math.max(0,p[1])),hh=Math.max(p[1]>0?1:0,y0-y1);
+    if(s.kind==='stack')base[p[0]]=b0+p[1];el('path',{d:bar(X(p[0])+gp/2+k*bw,y0-hh,bw-(nb>1&&bw>3?1:0),hh),fill:s.color,opacity:s.op||1},g)}}
+  else if(s.kind==='band'){for(const p of s.pts)el('path',{d:bar(X(p[0])+gp/2,Y(p[2]),slot,Math.max(1,Y(p[1])-Y(p[2]))),fill:s.color,opacity:s.op||1},g)}
+  else if(s.kind==='line'){let d='',pv=null;for(const p of s.pts){if(p[1]==null){pv=null;continue}d+=(pv==null||p[0]-pv>(s.gap||3*DAY)?'M':'L')+X(p[0]+(s.w||0)/2).toFixed(1)+' '+Y(p[1]).toFixed(1);pv=p[0]}el('path',{d,fill:'none',stroke:s.color,'stroke-width':s.sw||2,'stroke-dasharray':s.dash||'',opacity:s.op||1,'stroke-linejoin':'round'},g)}
+  else if(s.kind==='dots'){for(const p of s.pts)if(p[1]!=null)el('circle',{cx:X(p[0]+(s.w||w)/2),cy:Y(p[1]),r:s.r||2.6,fill:s.color,stroke:'var(--card)','stroke-width':1},g)}});
+ for(const l of o.lines||[])if(l.v>=lo&&l.v<=hi){el('line',{x1:ml,x2:W-mr,y1:Y(l.v),y2:Y(l.v),class:l.cls||'rsv'},svg);if(l.label)el('text',{x:ml+4,y:Y(l.v)-4,class:(l.cls||'rsv')+'t'},svg,l.label)}
+ el('line',{x1:ml,x2:W-mr,y1:mt+ph,y2:mt+ph,class:'ax'},svg);
+ if(!o.tip)return;const bw0=res==='hour'?H:DAY,xh=el('line',{y1:mt,y2:mt+ph,class:'xh',visibility:'hidden'},svg),hit=el('rect',{x:ml,y:mt,width:pw,height:ph,fill:'transparent'},svg);
+ const mv=ev=>{const r=svg.getBoundingClientRect(),t=v0+((ev.clientX-r.left)*W/r.width-ml)/pw*(v1-v0),b=o.snap?o.snap(t):(res==='hour'?Math.floor(t/H)*H:midnight(t)),lines=o.tip(b);
+  if(!lines){xh.setAttribute('visibility','hidden');hideTip();return}const xx=X(b+(o.snap?0:bw0/2));xh.setAttribute('x1',xx);xh.setAttribute('x2',xx);xh.setAttribute('visibility','visible');showTip(ev,lines)};
+ hit.addEventListener('pointermove',mv);hit.addEventListener('pointerdown',mv);hit.addEventListener('pointerleave',()=>{xh.setAttribute('visibility','hidden');hideTip()})}
+/* the range buttons alone (charts by hour of the day, the room table: which days they cover) */
+const RGS={};
+function rangeRow(id,ranges,def,on){let r=RGS[id];const host=$(id);if(!host)return def;if(!r){const row=document.createElement('div');row.className='rg';host.parentNode.insertBefore(row,host);
+  let k=null;try{k=localStorage.getItem('hawkiR_'+id)}catch(e){}r=RGS[id]={row,k:ranges.includes(k)?k:def}}
+ r.row.textContent='';for(const k of ranges){const b=document.createElement('button');b.type='button';b.textContent=RLAB[k]||k+'d';b.setAttribute('aria-pressed',k===r.k);
+  b.onclick=()=>{r.k=k;try{localStorage.setItem('hawkiR_'+id,k)}catch(e){}on()};r.row.appendChild(b)}return r.k}
+
 // ---------- chart 1: litres over time ----------
 // charts are drawn at the size they're shown, so the text stays readable on a phone
 function fit(svg,Hh){const W=Math.max(300,Math.round(svg.getBoundingClientRect().width)||640);svg.setAttribute('viewBox','0 0 '+W+' '+Hh);return W}
@@ -242,41 +331,49 @@ async function loadTado(g){const get=u=>fetch(u).then(r=>r.ok?r.arrayBuffer():ne
  const h={},r=[],rk={};{const v=new DataView(b);for(let i=0;i+8<=b.byteLength;i+=8)h[v.getUint32(i,true)]=[v.getUint16(i+4,true),v.getUint16(i+6,true)]}
  {const v=new DataView(br);for(let i=0;i+12<=br.byteLength;i+=12){const t=v.getInt16(i+8,true),q=v.getInt16(i+10,true);r.push([v.getUint16(i,true),v.getUint16(i+2,true),v.getUint16(i+4,true),v.getUint16(i+6,true),t===-32768?null:t/100,q===-32768?null:q/100]);rk[v.getUint16(i,true)+'/'+v.getUint16(i+2,true)]=r.length-1}}
  TD={h,r:Object.values(rk).map(k=>r[k]),n:nm&&typeof nm==='object'?nm:{}};drawTado()}  /* (one record per room and day: the last, if a day was read twice) */
-function drawTado(){const sec=$('tadoSec');if(!TD)return;const st=S&&S.tado||{},has=Object.keys(TD.h).length>0;sec.hidden=!has&&!st.on;if(sec.hidden)return;
- const c1=$('ct1'),c2=$('ct2');c1.textContent='';c2.textContent='';const H1=170,W=fit(c1,H1);fit(c2,H1);const ml=46,mr=8,mt=10,mb=24,pw=W-ml-mr,ph=H1-mt-mb;
- if(!has){[c1,c2].forEach(x=>el('text',{x:W/2,y:70,'text-anchor':'middle'},x,st.err?'No days read from tado yet':'The first days come in a few minutes after connecting'));$('tdS').textContent=st.err?'tado: '+st.err:'';$('tdRooms').textContent='';$('tdL1').textContent='';$('tdL2').textContent='';$('tdN').textContent='';return}
- const t1=midnight(now),a0=addDays(t1,-29),days=[];for(let t=a0;t<=t1;t=addDays(t,1))days.push(t);
- const bo=!!BL&&(Object.keys(BL.d).length>0),tday=t=>{let s=0,n=0;for(let h=Math.floor(t/3600);h<Math.floor(addDays(t,1)/3600);h++){const x=TD.h[h];if(x){s+=x[0];n++}}return n?{h:s/3600,n}:null};
+/* tabs that only make sense with a boiler sensor or tado: shown once there's something for them (a saved choice of a hidden tab falls back to Oil) */
+function tabShow(k,on){const b=document.querySelector('#pgs button[data-pg="'+k+'"]');if(!b)return;if(!on&&PG===k)page('use');if(b.hidden===!on)return;b.hidden=!on;if(on&&PGW===k&&PG!==k)page(k,true)}
+const hmTxt=v=>Math.floor(v)+' h '+String(Math.round(v%1*60)).padStart(2,'0')+' min',tdHour=h=>TD&&TD.h[h],tdDay=t=>{let s=0,n=0;for(let h=Math.floor(t/3600);h<Math.floor(addDays(t,1)/3600);h++){const x=TD.h[h];if(x){s+=x[0];n++}}return n?{h:s/3600,n}:null};
+function tdFirst(){let m=Infinity;for(const k in TD.h)if(+k<m)m=+k;return isFinite(m)?m*3600:now-DAY}
+function drawTado(){if(!TD)return;const st=S&&S.tado||{},has=Object.keys(TD.h).length>0;tabShow('heat',has||st.on);tabShow('rooms',has||st.on);if(PG==='rooms')drawRooms();if(PG!=='heat')return;
+ const bo=!!BL&&Object.keys(BL.d).length>0;
  const lg=bo?'<span><i style="background:var(--s1)"></i>tado asking for heat</span><span><i style="background:var(--s3);opacity:.45"></i>Heating on</span><span><i style="background:var(--s3)"></i>Burner firing</span>':'<span><i style="background:var(--s1)"></i>tado asking for heat</span>';
- $('tdL1').innerHTML=lg;$('tdL2').innerHTML=lg;const hm=v=>Math.floor(v)+' h '+String(Math.round(v%1*60)).padStart(2,'0')+' min',tip=(r,lines)=>{r.addEventListener('pointermove',e=>showTip(e,lines));r.addEventListener('pointerdown',e=>showTip(e,lines));r.addEventListener('pointerleave',hideTip)};
- /* each day: three bars side by side */
- {const vals=days.map(t=>{const a=tday(t),b=bo?boilDay(t):null;return{t,a:a&&a.h,on:b&&!b.est&&b.cov?b.h+b.p:null,f:b&&!b.est&&b.cov?b.h:null}});
-  const um=Math.max(1,...vals.map(v=>Math.max(v.a||0,v.on||0))),sp=niceStep(um,3),top=Math.ceil(um/sp)*sp,y=v=>mt+ph-v/top*ph,x=t=>ml+(t-a0)/(addDays(t1,1)-a0)*pw,slot=pw/30,bw=Math.max(1,(slot-3)/(bo?3:1));
-  for(let v=0;v<=top+1e-9;v+=sp){el('line',{x1:ml,x2:W-mr,y1:y(v),y2:y(v),class:'gl'},c1);el('text',{x:ml-6,y:y(v)+4,'text-anchor':'end'},c1,+v.toFixed(2)+(v+sp>top+1e-9?' h':''))}
-  for(const v of vals){const lines=[(v.a!=null?'tado asked for heat '+hm(v.a):'tado: not read')+(v.on!=null?' · heating on '+hm(v.on)+' · burner firing '+hm(v.f):''),fmtD(v.t)];
-   [[v.a,'var(--s1)',1],[v.on,'var(--s3)',.45],[v.f,'var(--s3)',1]].slice(0,bo?3:1).forEach(([val,col,op],k)=>{if(val==null)return;const hh=Math.max(1,mt+ph-y(val));tip(el('path',{d:bar(x(v.t)+1+k*bw,mt+ph-hh,bw,hh),fill:col,opacity:op,class:'bar',tabindex:0},c1),lines)})}
-  el('line',{x1:ml,x2:W-mr,y1:mt+ph,y2:mt+ph,class:'ax'},c1);let lx=-1e9;for(let t=a0;t<=t1;t=addDays(t,7)){const xx=x(t);if(xx-lx<54)continue;lx=xx;el('text',{x:xx,y:H1-6,'text-anchor':'middle'},c1,fmtD(t))}}
- /* through the day: average minutes each hour, last 14 days */
- {const A1=new Array(24).fill(0),N1=new Array(24).fill(0),P=new Array(24).fill(0),F=new Array(24).fill(0),NB=new Array(24).fill(0),s0=addDays(t1,-14);
-  for(let h=Math.floor(s0/3600);h<Math.floor(t1/3600);h++){const k=new Date(h*3600000).getHours(),x=TD.h[h],r=bo&&BL.d[h],rb=r&&r[3]>=50;if(bo&&!(x&&rb))continue;  /* (with the boiler: only hours both have) */if(x){A1[k]+=x[0]/60;N1[k]++}if(rb){P[k]+=(r[0]+r[1])/60;F[k]+=r[0]/60;NB[k]++}}
+ $('tdL1').innerHTML=lg;$('tdL2').innerHTML=lg;
+ if(!has){$('tdS').textContent=st.err?'tado: '+st.err:'The first days come in a few minutes after connecting.';$('tdN').textContent='';return}
+ /* each day (or hour, over 3 days or less): tado asking for heat, the heating on, the burner firing */
+ TC('ct1',{h:190,ranges:['1','3','7','14','30','90','365','all'],def:'30',extent:()=>[tdFirst(),now],end:()=>now,
+  std:(v0,v1,res)=>{const A1=[],ON=[],F=[],step=res==='hour'?H:DAY;
+   if(res==='hour'){for(let h=Math.floor(v0/H);h<=Math.floor(v1/H);h++){const x=TD.h[h],r=bo&&BL.d[h];if(x)A1.push([h*H,x[0]/3600]);if(r&&r[3]>=50){ON.push([h*H,(r[0]+r[1])/3600]);F.push([h*H,r[0]/3600])}}}
+   else for(let t=midnight(v0);t<v1;t=addDays(t,1)){const a=tdDay(t),b=bo?boilDay(t):null;if(a)A1.push([t,a.h]);if(b&&!b.est&&b.cov){ON.push([t,b.h+b.p]);F.push([t,b.h])}}
+   const u=res==='hour'?' min':' h',f=v=>res==='hour'?Math.round(v*60)+' min':hmTxt(v),get=(L,t)=>{const p=L.find(q=>q[0]===t);return p?p[1]:null};
+   return{unit:res==='hour'?'h':'h',series:[{kind:'bars',color:'var(--s1)',pts:A1,w:step}].concat(bo?[{kind:'bars',color:'var(--s3)',op:.45,pts:ON,w:step},{kind:'bars',color:'var(--s3)',pts:F,w:step}]:[]),
+    tip:t=>{const a=get(A1,t),o=get(ON,t),fi=get(F,t);if(a==null&&o==null)return null;return[(a!=null?'tado asked '+f(a):'tado: not read')+(o!=null?' · heating on '+f(o)+' · firing '+f(fi):''),res==='hour'?fmtDT(t):fmtD(t)]}}}});
+ /* through the day: average minutes each hour, over the days chosen (with the boiler: only hours both have) */
+ const nd=+rangeRow('ct2',['7','14','30','90'],'14',drawTado);
+ {const c2=$('ct2');c2.textContent='';const H1=170,W=fit(c2,H1),ml=46,mr=8,mt=10,mb=24,pw=W-ml-mr,ph=H1-mt-mb,t1=midnight(now);
+  const A1=new Array(24).fill(0),N1=new Array(24).fill(0),P=new Array(24).fill(0),F=new Array(24).fill(0),NB=new Array(24).fill(0),s0=addDays(t1,-nd);
+  for(let h=Math.floor(s0/3600);h<Math.floor(t1/3600);h++){const k=new Date(h*3600000).getHours(),x=TD.h[h],r=bo&&BL.d[h],rb=r&&r[3]>=50;if(bo&&!(x&&rb))continue;if(x){A1[k]+=x[0]/60;N1[k]++}if(rb){P[k]+=(r[0]+r[1])/60;F[k]+=r[0]/60;NB[k]++}}
   const av=(s,n,k)=>n[k]?s[k]/n[k]:null,um=Math.max(5,...A1.map((_,k)=>Math.max(av(A1,N1,k)||0,av(P,NB,k)||0))),sp=niceStep(um,3),top=Math.ceil(um/sp)*sp,y=v=>mt+ph-v/top*ph,bx=k=>ml+k*pw/24,bw=Math.max(1,(pw/24-3)/(bo?3:1));
   for(let v=0;v<=top+1e-9;v+=sp){el('line',{x1:ml,x2:W-mr,y1:y(v),y2:y(v),class:'gl'},c2);el('text',{x:ml-6,y:y(v)+4,'text-anchor':'end'},c2,v+(v+sp>top+1e-9?' min':''))}
-  for(let k=0;k<24;k++){const a=av(A1,N1,k),on=av(P,NB,k),f=av(F,NB,k),lines=[(a!=null?'tado asked '+Math.round(a)+' min':'')+(on!=null?' · heating on '+Math.round(on)+' min · firing '+Math.round(f)+' min':''),'on average, '+String(k).padStart(2,'0')+':00 to '+String((k+1)%24).padStart(2,'0')+':00'];
-   [[a,'var(--s1)',1],[on,'var(--s3)',.45],[f,'var(--s3)',1]].slice(0,bo?3:1).forEach(([val,col,op],j)=>{if(!val||val<0.3)return;const hh=mt+ph-y(val);tip(el('path',{d:bar(bx(k)+1.5+j*bw,mt+ph-hh,bw,hh),fill:col,opacity:op,class:'bar',tabindex:0},c2),lines)})}
+  for(let k=0;k<24;k++){const a=av(A1,N1,k),on=av(P,NB,k),f=av(F,NB,k),lines=[(a!=null?'tado asked '+Math.round(a)+' min':'')+(on!=null?' · heating on '+Math.round(on)+' min · firing '+Math.round(f)+' min':''),'on average, '+String(k).padStart(2,'0')+':00 to '+String((k+1)%24).padStart(2,'0')+':00, last '+nd+' days'];
+   [[a,'var(--s1)',1],[on,'var(--s3)',.45],[f,'var(--s3)',1]].slice(0,bo?3:1).forEach(([val,col,op],j)=>{if(!val||val<0.3)return;const hh=mt+ph-y(val),r=el('path',{d:bar(bx(k)+1.5+j*bw,mt+ph-hh,bw,hh),fill:col,opacity:op,class:'bar',tabindex:0},c2);r.addEventListener('pointermove',e=>showTip(e,lines));r.addEventListener('pointerdown',e=>showTip(e,lines));r.addEventListener('pointerleave',hideTip)})}
   el('line',{x1:ml,x2:W-mr,y1:mt+ph,y2:mt+ph,class:'ax'},c2);for(let k=0;k<24;k+=3)el('text',{x:bx(k)+pw/48,y:H1-6,'text-anchor':'middle'},c2,String(k).padStart(2,'0'))}
- /* rooms, last 7 days */
- {const td=new Date(t1*1000),d1=Math.round(Date.UTC(td.getFullYear(),td.getMonth(),td.getDate())/86400000)-10957,t=$('tdRooms');t.textContent='';const by={};
-  for(const [d,rm,a,lw,tp,tg] of TD.r){if(d<d1-7||d>=d1)continue;const o=by[rm]||(by[rm]={a:0,l:0,t:[],g:[]});o.a+=a*60;o.l+=lw*60;  /* (minutes) */if(tp!=null)o.t.push(tp);if(tg!=null)o.g.push(tg)}
-  const rows=Object.entries(by).sort((x,y)=>y[1].a-x[1].a),avg=l=>l.length?l.reduce((s,v)=>s+v,0)/l.length:null,mx=Math.max(1,...rows.map(r=>r[1].a));
-  if(rows.length){const hd=t.insertRow();['Room','Asked for heat','Valve just open','Average temperature','Average target'].forEach(x=>{const th=document.createElement('th');th.textContent=x;hd.appendChild(th)});
-   for(const [rm,o] of rows){const tr=t.insertRow(),at=avg(o.t),ag=avg(o.g);tr.insertCell().textContent=TD.n[rm]||'Room '+rm;
-    const c=tr.insertCell();c.innerHTML='<span style="display:inline-block;height:8px;border-radius:2px;background:var(--s1);vertical-align:middle;margin-right:6px;width:'+Math.round(60*o.a/mx)+'px"></span>'+hm(o.a/3600);
-    tr.insertCell().textContent=hm(o.l/3600);tr.insertCell().textContent=at!=null?at.toFixed(1)+' °C':'–';tr.insertCell().textContent=ag!=null?ag.toFixed(1)+' °C':'–'}}}
  /* the words */
- {let a=0,on=0,f=0,n=0;for(let t=addDays(t1,-7);t<t1;t=addDays(t,1)){const x=tday(t),b=bo?boilDay(t):null;if(!x||!b||b.est||b.cov<b.n-1||x.n<b.n-1)continue;  /* (whole days both have) */a+=x.h;on+=b.h+b.p;f+=b.h;n++}
-  let a7=0;for(let t=addDays(t1,-7);t<t1;t=addDays(t,1)){const x=tday(t);if(x)a7+=x.h}
-  $('tdS').textContent='Last 7 days: tado asked the boiler for heat for '+hm(a7)+(n?' · on the '+(n===1?'day':n+' days')+' with the boiler\'s readings too: asked '+hm(a)+', heating on '+hm(on)+', burner firing '+hm(f)+' ('+(a?Math.round(100*f/a):0)+'% of the time tado asked)':'')+(st.err?' · tado: '+st.err:'');
-  $('tdN').textContent='"Asking for heat" is tado\'s own word for a room wanting the boiler (its medium and high calls). A room calling only "low" has its valve just open and the boiler is left off, shown here as "valve just open". The heating can be on a little less than tado asks (rooms share the same hours) or a little more (hot water, and the pump running on after a burn).'}}
+ {const t1=midnight(now);let a=0,on=0,f=0,n=0,a7=0;for(let t=addDays(t1,-7);t<t1;t=addDays(t,1)){const x=tdDay(t),b=bo?boilDay(t):null;if(x)a7+=x.h;if(!x||!b||b.est||b.cov<b.n-1||x.n<b.n-1)continue;a+=x.h;on+=b.h+b.p;f+=b.h;n++}
+  $('tdS').textContent='Last 7 days: tado asked the boiler for heat for '+hmTxt(a7)+(n?' · on the '+(n===1?'day':n+' days')+' with the boiler\'s readings too: asked '+hmTxt(a)+', heating on '+hmTxt(on)+', burner firing '+hmTxt(f)+' ('+(a?Math.round(100*f/a):0)+'% of the time tado asked)':'')+(st.err?' · tado: '+st.err:'');
+  $('tdN').textContent='"Asking for heat" is tado\'s own word for a room wanting the boiler (its medium and high calls); a room calling only "low" has its valve just open and the boiler left off. The heating can be on a little less than tado asks (rooms share the same hours) or a little more (hot water, and the pump running on after a burn).'}}
+/* each room over the days chosen (from each room's day: tado.py's tador.bin) */
+function drawRooms(){if(!TD||PG!=='rooms')return;const nd=+rangeRow('tdRooms',['1','7','14','30','90','365'],'7',drawRooms),t=$('tdRooms');t.textContent='';
+ const td=new Date(midnight(now)*1000),d1=Math.round(Date.UTC(td.getFullYear(),td.getMonth(),td.getDate())/86400000)-10957,by={};
+ for(const [d,rm,a,lw,tp,tg] of TD.r){if(d<d1-nd||d>=d1)continue;const o=by[rm]||(by[rm]={a:0,l:0,t:[],g:[],n:0});o.a+=a*60;o.l+=lw*60;o.n++;if(tp!=null)o.t.push(tp);if(tg!=null)o.g.push(tg)}
+ const rows=Object.entries(by).sort((x,y)=>y[1].a-x[1].a),avg=l=>l.length?l.reduce((s,v)=>s+v,0)/l.length:null,mx=Math.max(1,...rows.map(r=>r[1].a));
+ if(!rows.length){t.innerHTML='<div class="empty">No rooms read for these days yet.</div>';return}
+ const hm2=v=>Math.floor(v)+'h '+String(Math.round(v%1*60)).padStart(2,'0')+'m';
+ for(const [rm,o] of rows){const at=avg(o.t),ag=avg(o.g),d=document.createElement('div');d.className='rm';
+  const r=document.createElement('div');r.className='row';const nm=document.createElement('b');nm.textContent=(TD.n[rm]||'Room '+rm);
+  const v=document.createElement('span');v.className='r';v.innerHTML='<span class="bar2" style="width:'+Math.max(2,Math.round(70*o.a/mx))+'px"></span>'+hm2(o.a/3600);r.appendChild(nm);r.appendChild(v);
+  const m=document.createElement('div');m.className='mut';m.textContent='asked for heat · valve just open '+hm2(o.l/3600)+(at!=null?' · '+at.toFixed(1)+' °C':'')+(ag!=null?' (target '+ag.toFixed(1)+' °C)':'')+(o.n<nd?' · '+o.n+' of '+nd+' days':'');
+  d.appendChild(r);d.appendChild(m);t.appendChild(d)}}
 let BL=null;  /* {d: {hour: [firing s, pump s, starts, covered %]} worked out from every reading, e: {hour: firing s} estimated from hourly averages (older hours)} */
 async function loadBoil(g){const get=u=>fetch(u).then(r=>r.ok?r.arrayBuffer():new ArrayBuffer(0)).catch(()=>new ArrayBuffer(0));
  const[b,bh]=await Promise.all([get('/api/boiler'),get('/api/boiler?f=h')]);if(g!==LG)return;const d={},e={};
@@ -291,38 +388,32 @@ function boilDay(t){const h0=Math.floor(t/3600),h1=Math.floor(addDays(t,1)/3600)
 function boilRate(){if(!A||!A.days)return null;let L=0,H=0,n=0;const t1=midnight(now);
  for(let t=addDays(t1,-120);t<t1;t=addDays(t,1)){const u=A.days[t];if(u==null)continue;const b=boilDay(t);if(b.cov<b.n-1)continue;L+=Math.max(0,u);H+=b.h;n++}
  return H>=10&&n>=7?{r:L/H,n,H}:null}
-function drawBoil(){const sec=$('boilSec');if(!BL)return;const has=Object.keys(BL.d).length||Object.keys(BL.e).length,st=S&&S.boiler||{};
- sec.hidden=!has&&!st.on;if(sec.hidden)return;
- const c1=$('cb1'),c2=$('cb2');c1.textContent='';c2.textContent='';const H1=170,W=fit(c1,H1);fit(c2,H1);const ml=46,mr=8,mt=10,mb=24,pw=W-ml-mr,ph=H1-mt-mb;
- if(!has){[c1,c2].forEach(x=>el('text',{x:W/2,y:70,'text-anchor':'middle'},x,st.err?'Could not read Home Assistant':'Reading the boiler from Home Assistant…'));$('blS').textContent=st.err?'Home Assistant: '+st.err:'The first hours come in a minute or two after it is set up.';$('blN').textContent='';$('blL1').textContent='';return}
- const R=boilRate(),t1=midnight(now),t0=addDays(t1,-60),days=[];for(let t=t0;t<=t1;t=addDays(t,1))days.push(t);
- const x=t=>ml+(t-t0)/(addDays(t1,1)-t0)*pw,bw=Math.max(1,pw/61-2),use=t=>A&&A.days&&A.days[t]!=null?Math.max(0,A.days[t]):null;
- const bd={};for(const t of days)bd[t]=boilDay(t);const val=t=>R?bd[t].h*R.r:bd[t].h,unit=R?' L':' h';
- $('blT1').textContent=R?'Oil burnt each day by the burner\'s firing time (at '+R.r.toFixed(1)+' L an hour), beside what the tank says, last 60 days':'Hours the burner fired each day, last 60 days';
- $('blL1').innerHTML=R?'<span><i style="background:var(--s3)"></i>By firing time</span><span><i style="background:var(--s3);opacity:.45"></i>Estimated (hourly averages)</span><span><i style="background:var(--s1);border-radius:50%;width:8px;height:8px"></i>The tank</span>':'<span><i style="background:var(--s3)"></i>Hours firing</span><span><i style="background:var(--s3);opacity:.45"></i>Estimated (hourly averages)</span>';
- {const um=Math.max(R?1:0.5,...days.map(t=>Math.max(val(t),R&&use(t)||0))),sp=niceStep(um,3),top=Math.ceil(um/sp)*sp,y=v=>mt+ph-v/top*ph;
-  for(let v=0;v<=top+1e-9;v+=sp){el('line',{x1:ml,x2:W-mr,y1:y(v),y2:y(v),class:'gl'},c1);el('text',{x:ml-6,y:y(v)+4,'text-anchor':'end'},c1,+v.toFixed(2)+(v+sp>top+1e-9?unit:''))}
-  for(const t of days){const b=bd[t];if(!b.cov)continue;const v=val(t),h=Math.max(1,mt+ph-y(v)),u=use(t);
-   const r=el('path',{d:bar(x(t)+1,mt+ph-h,bw,h),fill:'var(--s3)',class:'bar',tabindex:0,opacity:b.est?.45:1},c1);
-   const hm=Math.floor(b.h)+' h '+String(Math.round(b.h%1*60)).padStart(2,'0')+' min';
-   const lines=[(R?v.toFixed(1)+' L by firing time · ':'')+hm+' firing'+(b.st?' · '+b.st+' starts':''),fmtD(t)+(b.est?' · estimated from hourly averages':'')+(b.cov<b.n-0.5?' · '+Math.round(b.cov)+' of '+b.n+' hours read':'')+(u!=null?' · the tank says '+u.toFixed(1)+' L':'')];
-   r.addEventListener('pointermove',e=>showTip(e,lines));r.addEventListener('pointerdown',e=>showTip(e,lines));r.addEventListener('pointerleave',hideTip);
-   if(R&&u!=null)el('circle',{cx:x(t)+1+bw/2,cy:y(u),r:2.6,fill:'var(--s1)',stroke:'var(--card)','stroke-width':1},c1)}
-  el('line',{x1:ml,x2:W-mr,y1:mt+ph,y2:mt+ph,class:'ax'},c1);let lastX=-1e9;for(let t=t0;t<=t1;t=addDays(t,7)){const xx=x(t);if(xx-lastX<54)continue;lastX=xx;el('text',{x:xx,y:H1-6,'text-anchor':'middle'},c1,fmtD(t))}}
- /* heating on (the pump running: firing or not) against firing, each day of the last 30 with detail */
- {const c3=$('cb3');c3.textContent='';fit(c3,H1);const a0=addDays(t1,-29),ds=[];for(let t=a0;t<=t1;t=addDays(t,1))ds.push(t);
-  const x3=t=>ml+(t-a0)/(addDays(t1,1)-a0)*pw,bw3=Math.max(1,pw/30-3),on=t=>bd[t]||boilDay(t);
-  const um=Math.max(1,...ds.map(t=>{const b=on(t);return b.est?0:b.h+b.p})),sp=niceStep(um,3),top=Math.ceil(um/sp)*sp,y=v=>mt+ph-v/top*ph;
-  for(let v=0;v<=top+1e-9;v+=sp){el('line',{x1:ml,x2:W-mr,y1:y(v),y2:y(v),class:'gl'},c3);el('text',{x:ml-6,y:y(v)+4,'text-anchor':'end'},c3,+v.toFixed(2)+(v+sp>top+1e-9?' h':''))}
-  const hm=v=>Math.floor(v)+' h '+String(Math.round(v%1*60)).padStart(2,'0')+' min';let any=false;
-  for(const t of ds){const b=on(t);if(!b.cov||b.est)continue;any=true;const hf=mt+ph-y(b.h),hp=mt+ph-y(b.p);
-   const lines=['Heating on '+hm(b.h+b.p)+' · burner firing '+hm(b.h)+(b.h+b.p>0?' ('+Math.round(100*b.h/(b.h+b.p))+'%)':''),fmtD(t)+(b.cov<b.n-0.5?' · '+Math.round(b.cov)+' of '+b.n+' hours read':'')];
-   const g=[];if(hf>0.3)g.push(el('path',{d:bar(x3(t)+1,mt+ph-hf,bw3,hf),fill:'var(--s3)',class:'bar',tabindex:0},c3));if(hp>0.3)g.push(el('path',{d:bar(x3(t)+1,mt+ph-hf-hp,bw3,hp),fill:'var(--s3)',opacity:.35,class:'bar',tabindex:0},c3));
-   for(const r of g){r.addEventListener('pointermove',e=>showTip(e,lines));r.addEventListener('pointerdown',e=>showTip(e,lines));r.addEventListener('pointerleave',hideTip)}}
-  el('line',{x1:ml,x2:W-mr,y1:mt+ph,y2:mt+ph,class:'ax'},c3);let lx=-1e9;for(let t=a0;t<=t1;t=addDays(t,7)){const xx=x3(t);if(xx-lx<54)continue;lx=xx;el('text',{x:xx,y:H1-6,'text-anchor':'middle'},c3,fmtD(t))}
-  if(!any)el('text',{x:W/2,y:70,'text-anchor':'middle'},c3,'No days read in full yet')}
- /* hour of day: the last 14 days, detail only (local hours) */
- {const f=new Array(24).fill(0),p=new Array(24).fill(0),n=new Array(24).fill(0),a0=addDays(t1,-14);
+function boilFirst(){let m=Infinity;for(const k in BL.d)if(+k<m)m=+k;for(const k in BL.e)if(+k<m)m=+k;return isFinite(m)?m*3600:now-DAY}
+function drawBoil(){if(!BL)return;const has=Object.keys(BL.d).length||Object.keys(BL.e).length,st=S&&S.boiler||{};tabShow('boil',has||st.on);if(PG!=='boil')return;
+ if(!has){$('blS').textContent=st.err?'Home Assistant: '+st.err:'The first hours come in a minute or two after it is set up.';$('blN').textContent='';$('blL1').textContent='';return}
+ const R=boilRate(),t1=midnight(now),unit=R?'L':'h';
+ $('blT1').textContent=R?'Oil burnt by the burner\'s firing time (at '+R.r.toFixed(1)+' L an hour), beside what the tank says':'Hours the burner fired';
+ $('blL1').innerHTML=R?'<span><i style="background:var(--s3)"></i>By firing time</span><span><i style="background:var(--s3);opacity:.45"></i>Estimated (hourly averages)</span><span><i style="background:var(--s1);border-radius:50%;width:8px;height:8px"></i>The tank (each day)</span>':'<span><i style="background:var(--s3)"></i>Hours firing</span><span><i style="background:var(--s3);opacity:.45"></i>Estimated (hourly averages)</span>';
+ const use=t=>A&&A.days&&A.days[t]!=null?Math.max(0,A.days[t]):null;
+ TC('cb1',{h:190,ranges:['1','3','7','14','30','90','365','all'],def:'30',extent:()=>[boilFirst(),now],end:()=>now,
+  std:(v0,v1,res)=>{const D=[],E=[],T=[],step=res==='hour'?H:DAY,k=R?R.r:1;
+   if(res==='hour'){for(let h=Math.floor(v0/H);h<=Math.floor(v1/H);h++){const x=BL.d[h];if(x&&x[3]>=50)D.push([h*H,x[0]/3600*k]);else if(BL.e[h]!=null)E.push([h*H,BL.e[h]/3600*k])}}
+   else for(let t=midnight(v0);t<v1;t=addDays(t,1)){const b=boilDay(t);if(!b.cov)continue;(b.est?E:D).push([t,b.h*k]);if(R&&use(t)!=null)T.push([t,use(t)])}
+   return{unit,series:[{kind:'stack',color:'var(--s3)',pts:D,w:step},{kind:'stack',color:'var(--s3)',op:.45,pts:E,w:step}].concat(T.length?[{kind:'dots',color:'var(--s1)',pts:T,w:step}]:[]),
+    tip:t=>{if(res==='hour'){let x=BL.d[t/H];const e=BL.e[t/H];if(x&&x[3]<50)x=null;if(!x&&e==null)return null;const f=x?x[0]/60:e/60;return[(R?(f/60*R.r).toFixed(2)+' L · ':'')+Math.round(f)+' min firing'+(x&&x[1]?' · pump only '+Math.round(x[1]/60)+' min':'')+(x&&x[2]?' · '+x[2]+' starts':''),fmtDT(t)+(x?'':' · estimated')]}
+     const b=boilDay(t);if(!b.cov)return null;const u=use(t);return[(R?(b.h*R.r).toFixed(1)+' L by firing time · ':'')+hmTxt(b.h)+' firing'+(b.st?' · '+b.st+' starts':''),fmtD(t)+(b.est?' · estimated from hourly averages':'')+(b.cov<b.n-0.5?' · '+Math.round(b.cov)+' of '+b.n+' hours read':'')+(u!=null?' · the tank says '+u.toFixed(1)+' L':'')]}}}});
+ /* heating on (the pump running) against firing: detail only */
+ TC('cb3',{h:170,ranges:['1','3','7','14','30','90','365','all'],def:'30',extent:()=>{let m=Infinity;for(const k in BL.d)if(+k<m)m=+k;return[isFinite(m)?m*H:now-DAY,now]},end:()=>now,
+  std:(v0,v1,res)=>{const F=[],Pp=[],step=res==='hour'?H:DAY;
+   if(res==='hour'){for(let h=Math.floor(v0/H);h<=Math.floor(v1/H);h++){const x=BL.d[h];if(x&&x[3]>=50){F.push([h*H,x[0]/3600]);Pp.push([h*H,x[1]/3600])}}}
+   else for(let t=midnight(v0);t<v1;t=addDays(t,1)){const b=boilDay(t);if(!b.cov||b.est)continue;F.push([t,b.h]);Pp.push([t,b.p])}
+   const f=v=>res==='hour'?Math.round(v*60)+' min':hmTxt(v);
+   return{unit:'h',series:[{kind:'stack',color:'var(--s3)',pts:F,w:step},{kind:'stack',color:'var(--s3)',op:.35,pts:Pp,w:step}],empty:'No hours read in full for these days',
+    tip:t=>{const a=F.find(p=>p[0]===t),b=Pp.find(p=>p[0]===t);if(!a)return null;return['Heating on '+f(a[1]+b[1])+' · burner firing '+f(a[1])+(a[1]+b[1]>0?' ('+Math.round(100*a[1]/(a[1]+b[1]))+'%)':''),res==='hour'?fmtDT(t):fmtD(t)]}}}});
+ /* hour of day, over the days chosen (local hours) */
+ const nd=+rangeRow('cb2',['7','14','30','90'],'14',drawBoil);
+ {const c2=$('cb2');c2.textContent='';const H1=170,W=fit(c2,H1),ml=46,mr=8,mt=10,mb=24,pw=W-ml-mr,ph=H1-mt-mb;
+  const f=new Array(24).fill(0),p=new Array(24).fill(0),n=new Array(24).fill(0),a0=addDays(t1,-nd);
   for(let h=Math.floor(a0/3600);h<Math.floor(t1/3600);h++){const r=BL.d[h];if(!r||r[3]<50)continue;const k=new Date(h*3600000).getHours();f[k]+=r[0]/60;p[k]+=r[1]/60;n[k]++}
   const mf=k=>n[k]?f[k]/n[k]:0,mp=k=>n[k]?p[k]/n[k]:0,um=Math.max(5,...f.map((_,k)=>mf(k)+mp(k))),sp=niceStep(um,3),top=Math.ceil(um/sp)*sp,y=v=>mt+ph-v/top*ph,bx=k=>ml+k*pw/24,bw2=Math.max(2,pw/24-4);
   for(let v=0;v<=top+1e-9;v+=sp){el('line',{x1:ml,x2:W-mr,y1:y(v),y2:y(v),class:'gl'},c2);el('text',{x:ml-6,y:y(v)+4,'text-anchor':'end'},c2,v+(v+sp>top+1e-9?' min':''))}
@@ -332,10 +423,8 @@ function drawBoil(){const sec=$('boilSec');if(!BL)return;const has=Object.keys(B
    for(const r of g){r.addEventListener('pointermove',e=>showTip(e,lines));r.addEventListener('pointerdown',e=>showTip(e,lines));r.addEventListener('pointerleave',hideTip)}}
   el('line',{x1:ml,x2:W-mr,y1:mt+ph,y2:mt+ph,class:'ax'},c2);for(let k=0;k<24;k+=3)el('text',{x:bx(k)+pw/48,y:H1-6,'text-anchor':'middle'},c2,String(k).padStart(2,'0'))}
  /* the words */
- {let h=0,stt=0,d7=0,hon=0,hf=0;for(let t=addDays(t1,-7);t<t1;t=addDays(t,1)){const b=bd[t]||boilDay(t);if(!b.cov)continue;h+=b.h;stt+=b.st;d7++;if(!b.est){hon+=b.h+b.p;hf+=b.h}}
-  const hm=Math.floor(h)+' h '+String(Math.round(h%1*60)).padStart(2,'0')+' min';
-  const hm2=v=>Math.floor(v)+' h '+String(Math.round(v%1*60)).padStart(2,'0')+' min';
-  $('blS').textContent=(d7?'Last 7 days: '+hm+' firing'+(stt?', '+stt+' starts (about '+Math.round(h*60/stt)+' minutes a burn)':'')+(hon>0?' · heating on '+hm2(hon)+', so the burner fired '+Math.round(100*hf/hon)+'% of the time the heating was on':''):'No hours in the last 7 days')+
+ {let h=0,stt=0,d7=0,hon=0,hf=0;for(let t=addDays(t1,-7);t<t1;t=addDays(t,1)){const b=boilDay(t);if(!b.cov)continue;h+=b.h;stt+=b.st;d7++;if(!b.est){hon+=b.h+b.p;hf+=b.h}}
+  $('blS').textContent=(d7?'Last 7 days: '+hmTxt(h)+' firing'+(stt?', '+stt+' starts (about '+Math.round(h*60/stt)+' minutes a burn)':'')+(hon>0?' · heating on '+hmTxt(hon)+', so the burner fired '+Math.round(100*hf/hon)+'% of the time the heating was on':''):'No hours in the last 7 days')+
    (R?' · about '+R.r.toFixed(1)+' litres an hour while it fires (from '+R.n+' days)':' · litres an hour: after 10 hours of firing beside the tank\'s readings')+(st.err?' · Home Assistant: '+st.err:'');
   $('blN').textContent='"Heating on" is the time the boiler\'s pump ran: it runs whenever the heating or hot water calls for heat (and for a few minutes after each burn), while the burner switches on and off by itself to hold the water\'s temperature. The tank\'s daily figure moves in steps of about 5 litres, so on a single day it can be a few litres out either way; the burner\'s firing time doesn\'t, so its bars show the day-to-day pattern more truly. '+(R?'Over weeks the two agree.':'')}}
 // ---------- use and the weather ----------
@@ -352,22 +441,14 @@ function drawWeather(){drawDow();const c4=$('c4'),c5=$('c5'),c6=$('c6');[c4,c5,c
  const H4=150,W=fit(c4,H4);fit(c5,H4);const H6=220,W6=fit(c6,H6),ml=46,mr=8,mt=10,mb=24,pw=W-ml-mr;
  if(!has){[c4,c5,c6].forEach(x=>el('text',{x:W/2,y:60,'text-anchor':'middle'},x,WX?'No temperatures yet':'Loading…'));
   note.textContent=S&&S.wx&&S.wx.name?(S.wx.err?'Could not fetch the weather: '+S.wx.err:'Fetching the weather for '+S.wx.name+'…'):'Set your location under Config → Forecast → Weather to compare your use with the outside temperature.';return}
- const t1=midnight(now),t0=addDays(t1,-60),days=[];for(let t=t0;t<t1;t=addDays(t,1))days.push(t);
- const x=t=>ml+(t-t0)/(t1-t0)*pw,bw=Math.max(1,pw/60-2);
  const use=t=>A&&A.days&&A.days[t]!=null?Math.max(0,A.days[t]):null,wx=t=>WX[ymdL(t)]||null,wnd=t=>WXW[ymdL(t)],wTxt=t=>wnd(t)!=null?' · wind '+Math.round(wnd(t))+' km/h':'';
- const xlab=(svg,Hh)=>{let lastX=-1e9;for(let t=t0;t<t1;t=addDays(t,7)){const xx=x(t);if(xx-lastX<54)continue;lastX=xx;el('text',{x:xx,y:Hh-6,'text-anchor':'middle'},svg,fmtD(t))}};
- // litres a day
- {const ph=H4-mt-mb,um=Math.max(1,...days.map(t=>use(t)||0)),st=niceStep(um,3),top=Math.ceil(um/st)*st,y=v=>mt+ph-v/top*ph;
-  for(let v=0;v<=top+1e-9;v+=st){el('line',{x1:ml,x2:W-mr,y1:y(v),y2:y(v),class:'gl'},c4);el('text',{x:ml-6,y:y(v)+4,'text-anchor':'end'},c4,v+(v+st>top+1e-9?' L':''))}
-  for(const t of days){const u=use(t);if(u==null)continue;const h=Math.max(1,mt+ph-y(u)),r=el('path',{d:bar(x(t)+1,mt+ph-h,bw,h),fill:'var(--s1)',class:'bar',tabindex:0},c4),w=wx(t);
-   const lines=[u.toFixed(1)+' L',fmtD(t)+(w?' · '+w[0].toFixed(1)+' to '+w[1].toFixed(1)+' °C':'')+wTxt(t)];r.addEventListener('pointermove',e=>showTip(e,lines));r.addEventListener('pointerdown',e=>showTip(e,lines));r.addEventListener('pointerleave',hideTip)}
-  el('line',{x1:ml,x2:W-mr,y1:mt+ph,y2:mt+ph,class:'ax'},c4);xlab(c4,H4)}
- // temperatures: a band from the day's lowest to its highest
- {const ph=H4-mt-mb,ws=days.map(wx).filter(Boolean),lo=Math.floor(Math.min(0,...ws.map(w=>w[0]))/5)*5,hi=Math.ceil(Math.max(10,...ws.map(w=>w[1]))/5)*5,y=v=>mt+ph-(v-lo)/(hi-lo)*ph;
-  for(let v=lo;v<=hi;v+=5){el('line',{x1:ml,x2:W-mr,y1:y(v),y2:y(v),class:v===0?'ax':'gl'},c5);el('text',{x:ml-6,y:y(v)+4,'text-anchor':'end'},c5,v+(v+5>hi?' °C':''))}
-  for(const t of days){const w=wx(t);if(!w)continue;const r=el('path',{d:bar(x(t)+1,y(w[1]),bw,Math.max(1,y(w[0])-y(w[1]))),fill:'var(--s2)',class:'bar',tabindex:0},c5);
-   const lines=[w[0].toFixed(1)+' to '+w[1].toFixed(1)+' °C'+wTxt(t),fmtD(t)+(use(t)!=null?' · '+use(t).toFixed(1)+' L':'')];r.addEventListener('pointermove',e=>showTip(e,lines));r.addEventListener('pointerdown',e=>showTip(e,lines));r.addEventListener('pointerleave',hideTip)}
-  xlab(c5,H4)}
+ /* litres a day, and the day's lowest to highest outside temperature under it: one pair, moving together */
+ const dk=A&&A.days?Object.keys(A.days).map(Number):[],first=dk.length?Math.min(...dk):now-60*DAY;
+ const wsp={group:'wx',ranges:['7','14','30','60','90','365','all'],def:'60',extent:()=>[first,now],end:()=>midnight(now)+DAY,res:()=>'day',minSpan:5*DAY};
+ TC('c4',Object.assign({h:H4,std:(v0,v1)=>{const pts=[];for(let t=midnight(v0);t<v1;t=addDays(t,1)){const u=use(t);if(u!=null)pts.push([t,u])}
+  return{unit:'L',series:[{kind:'bars',color:'var(--s1)',pts,w:DAY}],tip:t=>{const u=use(t);if(u==null)return null;const w=wx(t);return[u.toFixed(1)+' L',fmtD(t)+(w?' · '+w[0].toFixed(1)+' to '+w[1].toFixed(1)+' °C':'')+wTxt(t)]}}}},wsp));
+ TC('c5',Object.assign({h:H4,std:(v0,v1)=>{const pts=[];for(let t=midnight(v0);t<v1;t=addDays(t,1)){const w=wx(t);if(w)pts.push([t,w[0],w[1]])}
+  return{unit:'°C',ymin:0,ymax:10,series:[{kind:'band',color:'var(--s2)',pts,w:DAY}],empty:'No temperatures for these days',tip:t=>{const w=wx(t);if(!w)return null;return[w[0].toFixed(1)+' to '+w[1].toFixed(1)+' °C'+wTxt(t),fmtD(t)+(use(t)!=null?' · '+use(t).toFixed(1)+' L':'')]}}}},wsp));
  // scatter: every day with both figures (all of the history, not just 60 days)
  const pts=[];if(A&&A.days)for(const k in A.days){const t=+k,w=wx(t),u=A.days[k];if(w&&u!=null&&u>=0&&!(A.gap&&A.gap[k]))pts.push([(w[0]+w[1])/2,u,t])}
  const pw6=W6-ml-mr,ph6=H6-mt-mb;
@@ -389,36 +470,35 @@ function drawWeather(){drawDow();const c4=$('c4'),c5=$('c5'),c6=$('c6');[c4,c5,c
  const windTxt=kw?'Windy days count as colder for your house: each 10 km/h over the usual for the time of year (about '+Math.round(wf.wnow)+' km/h now) like '+(10*kw).toFixed(1)+' °C colder (fitted to '+wf.n+' heating days'+(r2d?'; the forecast\'s heating figure explains '+Math.round(r2d[0]*100)+'% of these days on temperature alone, '+Math.round(r2d[1]*100)+'% counting the wind':'')+'). '
   :wf&&wf.n>=WIND_MIN_DAYS?'Wind makes no clear difference to your use so far ('+wf.n+' heating days). ':'';
  note.textContent=(n>=14&&b<0?'About '+(-b).toFixed(2)+' L a day more for each degree colder (from '+n+' days; the line explains '+Math.round(r2*100)+'% of the day-to-day change). ':n<14?'The trend line appears once there are 14 days with both figures. ':'')+windTxt+'Weather for '+(S.wx&&S.wx.name||'your location')+' from Open-Meteo.'}
-function drawLevel(svg,Hh){const main=!svg;svg=svg||$('c1');Hh=Hh||240;if(main&&$('lfull').open)lvlFull();
+/* the level chart: on the shared chart code (range buttons, drag, pinch), its full screen in the same group so both show the same days */
+function drawLevel(){const svg=$('c1');if(P.length<2){svg.textContent='';const W=fit(svg,240);el('text',{x:W/2,y:120,'text-anchor':'middle'},svg,'Collecting readings: the first point appears on the hour.');return}
+ const first=P[0][0],last=P[P.length-1][0],sp={group:'lvl',ranges:['3','7','30','90','365','all'],def:['3','7','30','90','365','all'].includes(R)?R:'30',extent:()=>[first,last],ahead:span=>Math.min(365*DAY,span/3),minSpan:6*H};
+ TC('c1',Object.assign({h:240,render:(sv,W,Hh,v0,v1)=>levelIn(sv,Hh,v0,v1,true)},sp));
+ if($('lfull').open){const sv=$('c1f');TC('c1f',Object.assign({h:Math.max(240,Math.round(sv.getBoundingClientRect().height)||240),render:(s2,W,Hh,v0,v1)=>levelIn(s2,Hh,v0,v1,false)},sp))}}
+function levelIn(svg,Hh,t0,t1,main){
  svg.textContent='';const W=fit(svg,Hh),ml=46,mr=12,mt=10,mb=24,pw=W-ml-mr,ph=Hh-mt-mb;
  const cap=+T.cfg.capacity_l,reserve=T.cfg.reserve_l??200;
- if(P.length<2){el('text',{x:W/2,y:Hh/2,'text-anchor':'middle'},svg,'Collecting readings: the first point appears on the hour.');return}
  const last=P[P.length-1][0],first=P[0][0];
- const back=R==='all'?Math.max(DAY,last-first):(+R)*DAY,t0=Math.max(first,last-back),ahead=R==='all'?Math.min(365*DAY,back/3):back/3,t1=last+ahead;
  /* full screen: the litres axis from just under the lowest shown to just over the highest, so the 5 mm flicker against the steady fall can be seen */
- const shown=main?[]:P.filter(p=>p[0]>=t0).map(p=>p[1]).concat(A&&A.fit?A.fit.filter(p=>p[0]>=t0).map(p=>p[1]):[],A&&A.fc?A.fc.path.filter(p=>p[0]<=t1).map(p=>p[1]):[]);
+ const shown=main&&t1-t0>14*DAY?[]:P.filter(p=>p[0]>=t0).map(p=>p[1]).concat(A&&A.fit?A.fit.filter(p=>p[0]>=t0).map(p=>p[1]):[],A&&A.fc?A.fc.path.filter(p=>p[0]<=t1).map(p=>p[1]):[]);
  let lo=0,hi=cap;if(shown.length){const mn=Math.min(...shown),mx=Math.max(...shown),pad=Math.max(5,(mx-mn)*0.1),s0=niceStep(mx-mn+2*pad,5);lo=Math.max(0,Math.floor((mn-pad)/s0)*s0);hi=Math.ceil((mx+pad)/s0)*s0}
  const x=t=>ml+(t-t0)/(t1-t0)*pw,y=l=>mt+ph-((Math.max(0,l)-lo)/(hi-lo))*ph;
  const st=niceStep(hi-lo,main?4:6);for(let v=lo;v<=hi+1e-9;v+=st){el('line',{x1:ml,x2:W-mr,y1:y(v),y2:y(v),class:'gl'},svg);el('text',{x:ml-6,y:y(v)+4,'text-anchor':'end'},svg,v.toLocaleString())}
- // x ticks
- const ticks=[],span=t1-t0;
- if(span<=45*DAY){const every=span<=10*DAY?1:7;for(let t=addDays(midnight(t0),1);t<t1;t=addDays(t,every))ticks.push([t,fmtD(t)])}
- else{const every=span<=400*DAY?1:3,d=new Date(t0*1000);d.setDate(1);d.setHours(0,0,0,0);d.setMonth(d.getMonth()+1);
-  while(d/1000<t1){const m=d.getMonth();if(every===1||m%3===0)ticks.push([d/1000,MON[m]+(m===0||every>1?' '+String(d.getFullYear()).slice(2):'')]);d.setMonth(m+1)}}
- let lastX=-1e9;for(const[t,lab]of ticks){const xx=x(t);if(xx<ml+14||xx>W-mr-14||xx-lastX<54)continue;lastX=xx;/* skip labels that would touch */el('line',{x1:xx,x2:xx,y1:mt+ph,y2:mt+ph+4,class:'ax'},svg);el('text',{x:xx,y:Hh-6,'text-anchor':'middle'},svg,lab)}
+ tcTicks(svg,t0,t1,x,ml,mr,W,Hh);  /* (the shared labels: hours, days or months, whatever the span) */
  el('line',{x1:ml,x2:W-mr,y1:mt+ph,y2:mt+ph,class:'ax'},svg);
  el('line',{x1:x(last),x2:x(last),y1:mt,y2:mt+ph,class:'gl'},svg);el('text',{x:x(last)+4,y:mt+10},svg,'now');
  // reorder level
  if(reserve>=lo&&reserve<=hi){el('line',{x1:ml,x2:W-mr,y1:y(reserve),y2:y(reserve),class:'rsv'},svg);el('text',{x:ml+4,y:y(reserve)-4,class:'rsvt'},svg,'reorder '+reserve+' L')}
  // the data, thinned to about 2 points per pixel; break the line across gaps of more than 6 h
- const vis=P.filter(p=>p[0]>=t0),step=Math.max(1,Math.floor(vis.length/(pw*2)));let d='',g='',prev=null;
+ let i0=0;while(i0<P.length&&P[i0][0]<t0-6*H)i0++;let i1=i0;while(i1<P.length&&P[i1][0]<=t1+6*H)i1++;
+ const vis=P.slice(i0,i1),step=Math.max(1,Math.floor(vis.length/(pw*2)));let d='',g='',prev=null;
  for(let i=0;i<vis.length;i+=step){const p=vis[i],xy=x(p[0]).toFixed(1)+' '+y(p[1]).toFixed(1),gap=prev&&p[0]-prev[0]>Math.max(3*DAY,6*H*step);
   if(gap)g+='M'+x(prev[0]).toFixed(1)+' '+y(prev[1]).toFixed(1)+'L'+xy;d+=(prev==null||gap?'M':'L')+xy;prev=p}
  if(!main){const cp=el('clipPath',{id:'lfc'},el('defs',{},svg));el('rect',{x:ml,y:mt,width:pw,height:ph},cp)}
  const clip=main?{}:{'clip-path':'url(#lfc)'};
  if(g)el('path',Object.assign({d:g,class:'gap'},clip),svg);
  /* the readings as they came (5 mm steps, flickering), and the steady fall every figure on the page is worked out from (A.fit, index for index with P) */
- const FT=A&&A.fit&&A.fit.length===P.length?A.fit:null,off=P.length-vis.length;
+ const FT=A&&A.fit&&A.fit.length===P.length?A.fit:null,off=i0;  /* (vis is P from i0: the steady fall index for index) */
  el('path',Object.assign({d,class:FT?'rd':'ln'},clip),svg);
  if(FT){let e='',pv=null;for(let i=0;i<vis.length;i+=step){const p=FT[off+i],xy=x(p[0]).toFixed(1)+' '+y(p[1]).toFixed(1),gap=pv&&p[0]-pv[0]>Math.max(3*DAY,6*H*step);e+=(pv==null||gap?'M':'L')+xy;pv=p}el('path',Object.assign({d:e,class:'ln'},clip),svg)}
  if(A&&A.fc){const fp=A.fc.path.filter(p=>p[0]<=t1);el('path',Object.assign({d:fp.map((p,i)=>(i?'L':'M')+x(p[0]).toFixed(1)+' '+y(p[1]).toFixed(1)).join(''),class:'fc'},clip),svg)}
@@ -436,9 +516,9 @@ function drawLevel(svg,Hh){const main=!svg;svg=svg||$('c1');Hh=Hh||240;if(main&&
  hit.addEventListener('pointerleave',()=>{xh.setAttribute('visibility','hidden');dot.setAttribute('visibility','hidden');hideTip()})}
 
 /* (the range buttons go into the full screen while it's open, and back after: one set, one R) */
-function lvlBack(){const g=$('rng'),c=$('c1');if(g.parentNode!==c.parentNode)c.parentNode.insertBefore(g,c)}
-function lvlFull(){const d=$('lfull');if(!d.open){$('lfullL').innerHTML=document.querySelector('#c1').parentNode.querySelector('.legend').innerHTML;$('lfullR').appendChild($('rng'));d.showModal()}
- requestAnimationFrame(()=>{const sv=$('c1f');if(d.open&&typeof A!=='undefined')drawLevel(sv,Math.max(240,Math.round(sv.getBoundingClientRect().height)||240))})}
+function lvlBack(){}
+function lvlFull(){const d=$('lfull');if(!d.open){$('lfullL').innerHTML=document.querySelector('#c1').parentNode.querySelector('.legend').innerHTML;d.showModal()}
+ requestAnimationFrame(()=>{if(d.open&&typeof A!=='undefined'&&A)drawLevel()})}
 // ---------- chart 2: monthly usage, a bar per year ----------
 /* a past month against the average year in the weather it really had: its measured days (no gaps; all of them, else nothing), the heating they called for
    against the usual (r), and the litres used against the average year's in that weather. Only in the heating season (the
@@ -503,10 +583,10 @@ function drawMonths(){
 function smoothed(P,fills,t0,daily){const J=(A&&(daily?A.adj:A.hrs||A.adj))||[],Q=[],F=[];if(J.length===P.length)P.forEach((p,i)=>{if(p[0]>=t0){Q.push(p);F.push(J[i][1])}});
  const brk=(a,c)=>fills.some(f=>f.t>a[0]-6*H&&f.t<=c[0]+6*H);return{Q,F,brk}}
 const isWE=t=>{const d=new Date(t*1000).getDay();return d===0||d===6};
-function hourly(P,fills,tnow){const mk=()=>Array.from({length:24},()=>({l:0,h:0,n:0})),B={wd:mk(),we:mk()},days={wd:new Set(),we:new Set()};
- const{Q,F,brk}=smoothed(P,fills,tnow-30*DAY-2*H);
+function hourly(P,fills,tnow,nd){nd=nd||30;const mk=()=>Array.from({length:24},()=>({l:0,h:0,n:0})),B={wd:mk(),we:mk()},days={wd:new Set(),we:new Set()};
+ const{Q,F,brk}=smoothed(P,fills,tnow-nd*DAY-2*H);
  for(let i=1;i<Q.length;i++){const t0=Q[i-1][0],t1=Q[i][0],l0=F[i-1],l1=F[i],dt=t1-t0;
-  if(t1<tnow-30*DAY||dt<=0||dt>1.6*H||brk(Q[i-1],Q[i]))continue;  // skip top-ups, deliveries, gaps
+  if(t1<tnow-nd*DAY||dt<=0||dt>1.6*H||brk(Q[i-1],Q[i]))continue;  // skip top-ups, deliveries, gaps
   const m=(t0+t1)/2,g=isWE(m)?'we':'wd',k=new Date(m*1000).getHours();B[g][k].l+=l0-l1;B[g][k].h+=dt/H;B[g][k].n++;days[g].add(midnight(m))}
  const out=b=>b.map(x=>x.h?{lph:x.l/x.h,n:x.n}:null);return{wd:out(B.wd),we:out(B.we),dwd:days.wd.size,dwe:days.we.size,days:days.wd.size+days.we.size}}
 /* litres in one 5 mm step of the sensor at each tank's level now (the tank's shape makes it 3-5 L) */
@@ -514,9 +594,9 @@ function stepTxt(){const one=(mm,cv)=>mm!=null&&mm<16382&&cv?toL(mm,cv)-toL(mm+5
  if(T&&T.all){const v=T.tanks.map(t=>[t.name,one(t.level,CVS&&CVS[t.mac])]).filter(x=>x[1]!=null);return v.length?v.map(x=>f(x[1])+' ('+x[0]+')').join(', '):null}
  const last=P.length?P[P.length-1][2]:null,v=one(T&&T.level!=null&&T.level!==16383?T.level:last,CV);return v!=null?f(v):null}
 function drawHours(){const svg=$('c3');svg.textContent='';const Hh=200,W=fit(svg,Hh),ml=46,mr=8,mt=10,mb=24,pw=W-ml-mr,ph=Hh-mt-mb;
- const r=hourly(P,(A&&A.fills)||[],now),vals=r.wd.concat(r.we).filter(Boolean).map(x=>x.lph);
+ const nd=+rangeRow('c3',['7','14','30','90'],'30',drawHours),r=hourly(P,(A&&A.fills)||[],now,nd),vals=r.wd.concat(r.we).filter(Boolean).map(x=>x.lph);
  $('hrNote').textContent=r.days<3?'Needs a few days of hourly readings (imported history is too far apart). Check back in a week; it is best after a month.'
-  :'Average over the last '+Math.min(30,r.days)+' days of hourly readings ('+r.dwd+' weekdays, '+r.dwe+' weekend days'+(r.dwe<4?': the weekend bars settle after a few more weekends':'')+'). The sensor reads in 5 mm steps'+((x=>x?' ('+x+' at the level now)':'')(stepTxt()))+', and the oil shrinks and grows a little as it cools and warms: the readings are smoothed to a level that only falls, so treat this as the shape of your day rather than exact figures.';
+  :'Average over the last '+Math.min(nd,r.days)+' days of hourly readings ('+r.dwd+' weekdays, '+r.dwe+' weekend days'+(r.dwe<4?': the weekend bars settle after a few more weekends':'')+'). The sensor reads in 5 mm steps'+((x=>x?' ('+x+' at the level now)':'')(stepTxt()))+', and the oil shrinks and grows a little as it cools and warms: the readings are smoothed to a level that only falls, so treat this as the shape of your day rather than exact figures.';
  if(r.days<3){el('text',{x:W/2,y:Hh/2,'text-anchor':'middle'},svg,'Not enough hourly readings yet');return}
  const st=niceStep(Math.max(0.5,...vals),4),max=Math.ceil(Math.max(0.5,...vals)/st)*st,y=v=>mt+ph-Math.max(0,v)/max*ph;
  for(let v=0;v<=max+1e-9;v+=st){el('line',{x1:ml,x2:W-mr,y1:y(v),y2:y(v),class:'gl'},svg);el('text',{x:ml-6,y:y(v)+4,'text-anchor':'end'},svg,(st%1?v.toFixed(1):v)+(v+st>max+1e-9?' L/h':''))}
@@ -767,16 +847,16 @@ async function load(){const g=++LG;FITGEN++;
  S=s0;now=nw;T=t1;CV=cv1;P=p1;D=d0;A=a;if(cvs){CVS=cvs;TF=tf}FITGEN++;  /* the page's data, all at once (and any capacity fit still running for the last one is dropped) */
  $('ttl').textContent=T.name;
  $('sub').textContent=(P.length?'Readings since '+fmtDY(P[0][0])+' · '+(A.span<1?Math.round(A.span*24)+' hours':Math.round(A.span)+' days'):'No readings saved yet')+(late.length?' · readings for '+late.join(', ')+' (held level before then)':'');
- const rg=$('rng');rg.textContent='';[['7','7 days'],['30','30 days'],['365','1 year'],['all','All']].forEach(([k,n])=>{const b=document.createElement('button');b.textContent=n;b.setAttribute('aria-pressed',k===R);b.onclick=()=>{R=k;try{localStorage.hawkiRange=k}catch(e){}[...rg.children].forEach(c=>c.setAttribute('aria-pressed',c===b));drawLevel()};rg.appendChild(b)});
+ for(const id in TCS)TCS[id].v=null;  /* (another tank: any zoom goes back to the range chosen) */
  tiles();drawLevel();drawMonths();drawHours();loadWx(g);loadPrices(g);loadBoil(g);loadTado(g)}
 function run(){const p=load(),g=LG;p.catch(e=>{if(g===LG)$('sub').textContent='Could not load: '+e})}  /* (an older load's error never overwrites a newer one's page) */
 try{R=localStorage.hawkiRange||'30'}catch(e){}
-/* Usage | Costs | Deliveries: sub-pages, the choice remembered; charts are drawn when their page shows */
-const PGS={use:'',cost:'#costs',del:'#deliveries'};let PG='use';try{const v=localStorage.hawkiPage;if(Object.prototype.hasOwnProperty.call(PGS,v))PG=v}catch(e){}for(const k in PGS)if(PGS[k]&&location.hash===PGS[k])PG=k;
+/* Oil | Boiler | Heating | Rooms | Costs | Deliveries: sub-pages, the choice remembered; charts are drawn when their page shows */
+const PGS={use:'',boil:'#boiler',heat:'#heating',rooms:'#rooms',cost:'#costs',del:'#deliveries'};let PG='use';try{const v=localStorage.hawkiPage;if(Object.prototype.hasOwnProperty.call(PGS,v))PG=v}catch(e){}for(const k in PGS)if(PGS[k]&&location.hash===PGS[k])PG=k;const PGW=PG;  /* (the tab asked for: Boiler, Heating and Rooms appear once their data is in) */
 function page(k,quiet){PG=k;try{localStorage.hawkiPage=k}catch(e){}history.replaceState(null,'',location.pathname+location.search+PGS[k]);document.querySelectorAll('.pg').forEach(d=>d.hidden=!d.classList.contains('pg_'+k));
  document.querySelectorAll('#pgs button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.pg===k));
  if(k==='del'&&FITPEND&&!quiet)fitCap();
- if(quiet||typeof A==='undefined'||!A)return;if(k==='use'){drawLevel();drawMonths();drawHours();drawWeather();drawBoil();drawTado()}else if(k==='cost')drawPrices()}
+ if(quiet||typeof A==='undefined'||!A)return;if(k==='use'){drawLevel();drawMonths();drawHours();drawWeather()}else if(k==='boil')drawBoil();else if(k==='heat')drawTado();else if(k==='rooms')drawRooms();else if(k==='cost')drawPrices()}
 page(PG,true);
 run();
 </script></body></html>
