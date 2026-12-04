@@ -38,6 +38,8 @@ svg text{font:11px system-ui,sans-serif;fill:var(--mut)}
 .legend i{display:inline-block;width:12px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
 .legend i.l{height:0;border-top:2px solid;border-radius:0;width:16px;vertical-align:3px}.legend i.d{height:0;border-top:2px dashed;border-radius:0;width:16px;vertical-align:3px;background:none}
 .rm{padding:8px 0;border-bottom:1px solid var(--line)}.rm:last-child{border:0}.rm .row{flex-wrap:nowrap}.rm b{font-weight:600;min-width:0;overflow-wrap:anywhere}.rm .r{white-space:nowrap;font-variant-numeric:tabular-nums}.rm .bar2{display:inline-block;height:8px;border-radius:2px;background:var(--s1);vertical-align:middle;margin-right:8px}
+.st{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:2px 0 10px}@media(max-width:560px){.st{grid-template-columns:repeat(2,1fr)}}.st>div{background:var(--bg);border-radius:10px;padding:8px 10px}.st .k{font-size:12px;color:var(--mut)}.st .v{font-size:20px;font-weight:700;line-height:1.2;font-variant-numeric:tabular-nums}.st .n{font-size:12px;color:var(--mut);min-height:15px}
+.stc{font-size:12px;color:var(--mut);margin:0 0 4px}.warnl{font-size:13px;color:var(--warn);min-height:0;margin:0 0 8px}
 .rg{display:flex;gap:4px;flex-wrap:wrap;margin:2px 0 6px}.rg button{font-size:12px;padding:3px 8px;border-radius:6px}
 #tip{position:fixed;pointer-events:none;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:13px;box-shadow:0 4px 14px #0003;z-index:9;max-width:220px}
 #tip b{display:block;font-size:15px}
@@ -112,7 +114,7 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);co
 <div id="boilSec">
 <h2>The boiler</h2>
 <div class="card">
- <div class="mut" id="blS" style="min-height:3em;margin-bottom:6px">&nbsp;</div>
+ <div class="stc" id="blC">&nbsp;</div><div class="st" id="blS"></div><div class="warnl" id="blW"></div>
  <div class="mut" style="margin-bottom:4px" id="blT1">Burner firing</div>
  <svg id="cb1" viewBox="0 0 640 170" role="img" aria-label="Hours the burner fired each day over the last 60 days, beside the litres the tank says were used"></svg>
  <div class="legend" id="blL1"></div>
@@ -122,7 +124,6 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);co
  <div class="mut" style="margin:14px 0 4px">When it runs: average minutes in each hour of the day</div>
  <svg id="cb2" viewBox="0 0 640 170" role="img" aria-label="Average minutes the burner fired, and the heating was on with the burner off, in each hour of the day, last 14 days"></svg>
  <div class="legend"><span><i style="background:var(--s3)"></i>Burner firing</span><span><i style="background:var(--s3);opacity:.35"></i>Heating on, burner off</span></div>
- <div class="mut" id="blN" style="min-height:3em;margin-top:6px">&nbsp;</div>
 </div>
 </div>
 </div>
@@ -130,14 +131,13 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);co
 <div id="tadoSec">
 <h2>The house (tado°)</h2>
 <div class="card">
- <div class="mut" id="tdS" style="min-height:3em;margin-bottom:6px">&nbsp;</div>
+ <div class="stc" id="tdC">&nbsp;</div><div class="st" id="tdS"></div><div class="warnl" id="tdW"></div>
  <div class="mut" style="margin-bottom:4px">tado asking the boiler for heat, the heating on, the burner firing</div>
  <svg id="ct1" viewBox="0 0 640 170" role="img" aria-label="Hours each day that tado asked the boiler for heat, the heating was on and the burner fired, last 30 days"></svg>
  <div class="legend" id="tdL1"></div>
  <div class="mut" style="margin:14px 0 4px">Through the day: average minutes in each hour</div>
  <svg id="ct2" viewBox="0 0 640 170" role="img" aria-label="Average minutes in each hour of the day that tado asked for heat, the heating was on and the burner fired, last 14 days"></svg>
  <div class="legend" id="tdL2"></div>
- <div class="mut" id="tdN" style="min-height:3em;margin-top:6px">&nbsp;</div>
 </div>
 </div>
 </div>
@@ -340,13 +340,17 @@ function tabShow(k,on){const b=document.querySelector('#pgs button[data-pg="'+k+
  const shown=[...document.querySelectorAll('#pgs button')].filter(x=>!x.hidden).map(x=>x.dataset.pg);
  if(on&&!was&&(PGW===k||!shown.includes(PG))&&PG!==k)page(k);else if(!on&&PG===k&&shown.length)page(shown[0]);  /* (the remembered tab only when it first appears: never over a tab picked since) */  /* (the page asked for once it has data; else the first that has) */
  $('heatNone').hidden=!HPAGE||shown.length>0;if(HPAGE&&!shown.length)document.querySelectorAll('.pg').forEach(d=>d.hidden=true)}
+/* figure tiles: [[label, value, note]] */
+function tiles2(id,list){const e=$(id);e.textContent='';for(const [k,v,n] of list){const d=document.createElement('div');d.innerHTML='<div class="k"></div><div class="v"></div><div class="n"></div>';d.children[0].textContent=k;d.children[1].textContent=v;d.children[2].textContent=n||'';e.appendChild(d)}}
+const last7=()=>{const t1=midnight(now),ds=[];for(let t=addDays(t1,-7);t<t1;t=addDays(t,1))ds.push(t);return ds},span7=()=>{const d=last7();return 'Last 7 days · '+fmtD(d[0])+' to '+fmtD(d[6])};
+const hmS=v=>Math.floor(v)+'h '+String(Math.round(v%1*60)).padStart(2,'0')+'m';
 const hmTxt=v=>Math.floor(v)+' h '+String(Math.round(v%1*60)).padStart(2,'0')+' min',tdHour=h=>TD&&TD.h[h],tdDay=t=>{let s=0,n=0;for(let h=Math.floor(t/3600);h<Math.floor(addDays(t,1)/3600);h++){const x=TD.h[h];if(x){s+=x[0];n++}}return n?{h:s/3600,n}:null};
 function tdFirst(){let m=Infinity;for(const k in TD.h)if(+k<m)m=+k;return isFinite(m)?m*3600:now-DAY}
 function drawTado(){if(!TD)return;const st=S&&S.tado||{},has=Object.keys(TD.h).length>0;tabShow('heat',has||st.on);tabShow('rooms',TD.r.length>0||st.on&&!has);  /* (rooms: only with each room's days, which backups leave out) */if(PG==='rooms')drawRooms();if(PG!=='heat')return;
  const bo=!!BL&&Object.keys(BL.d).length>0;
  const lg=bo?'<span><i style="background:var(--s1)"></i>tado asking for heat</span><span><i style="background:var(--s3);opacity:.45"></i>Heating on</span><span><i style="background:var(--s3)"></i>Burner firing</span>':'<span><i style="background:var(--s1)"></i>tado asking for heat</span>';
  $('tdL1').innerHTML=lg;$('tdL2').innerHTML=lg;
- if(!has){$('tdS').textContent=st.err?'tado: '+st.err:'The first days come in a few minutes after connecting.';$('tdN').textContent='';return}
+ if(!has){$('tdS').textContent='';$('tdC').textContent='';$('tdW').textContent=st.err?'tado: '+st.err:'The first days come in a few minutes after connecting.';return}
  /* each day (or hour, over 3 days or less): tado asking for heat, the heating on, the burner firing */
  TC('ct1',{h:190,ranges:['1','3','7','14','30','90','365','all'],def:'30',extent:()=>[tdFirst(),now],end:()=>now,
   std:(v0,v1,res)=>{const A1=[],ON=[],F=[],step=res==='hour'?H:DAY;
@@ -365,10 +369,11 @@ function drawTado(){if(!TD)return;const st=S&&S.tado||{},has=Object.keys(TD.h).l
   for(let k=0;k<24;k++){const a=av(A1,N1,k),on=av(P,NB,k),f=av(F,NB,k),lines=[(a!=null?'tado asked '+Math.round(a)+' min':'')+(on!=null?' · heating on '+Math.round(on)+' min · firing '+Math.round(f)+' min':''),'on average, '+String(k).padStart(2,'0')+':00 to '+String((k+1)%24).padStart(2,'0')+':00, last '+nd+' days'];
    [[a,'var(--s1)',1],[on,'var(--s3)',.45],[f,'var(--s3)',1]].slice(0,bo?3:1).forEach(([val,col,op],j)=>{if(!val||val<0.3)return;const hh=mt+ph-y(val),r=el('path',{d:bar(bx(k)+1.5+j*bw,mt+ph-hh,bw,hh),fill:col,opacity:op,class:'bar',tabindex:0},c2);r.addEventListener('pointermove',e=>showTip(e,lines));r.addEventListener('pointerdown',e=>showTip(e,lines));r.addEventListener('pointerleave',hideTip)})}
   el('line',{x1:ml,x2:W-mr,y1:mt+ph,y2:mt+ph,class:'ax'},c2);for(let k=0;k<24;k+=3)el('text',{x:bx(k)+pw/48,y:H1-6,'text-anchor':'middle'},c2,String(k).padStart(2,'0'))}
- /* the words */
- {const t1=midnight(now);let a=0,on=0,f=0,n=0,a7=0;for(let t=addDays(t1,-7);t<t1;t=addDays(t,1)){const x=tdDay(t),b=bo?boilDay(t):null;if(x)a7+=x.h;if(!x||!b||b.est||b.cov<b.n-1||x.n<b.n-1)continue;a+=x.h;on+=b.h+b.p;f+=b.h;n++}
-  $('tdS').textContent='Last 7 days: tado asked the boiler for heat for '+hmTxt(a7)+(n?' · on the '+(n===1?'day':n+' days')+' with the boiler\'s readings too: asked '+hmTxt(a)+', heating on '+hmTxt(on)+', burner firing '+hmTxt(f)+' ('+(a?Math.round(100*f/a):0)+'% of the time tado asked)':'')+(st.err?' · tado: '+st.err:'');
-  $('tdN').textContent='"Asking for heat" is tado\'s own word for a room wanting the boiler (its medium and high calls); a room calling only "low" has its valve just open and the boiler left off. The heating can be on a little less than tado asks (rooms share the same hours) or a little more (hot water, and the pump running on after a burn).'}}
+ /* the last 7 days, in figures (all four over the same days: those with tado and the boiler both) */
+ {let a=0,on=0,f=0,n=0;for(const t of last7()){const x=tdDay(t),b=bo?boilDay(t):null;if(!x||x.n<(b?b.n:24)-1||bo&&(!b||b.est||b.hr<b.n-1))continue;a+=x.h;n++;if(b){on+=b.h+b.p;f+=b.h}}  /* (whole days both have: hours read, not fractions added up) */
+  $('tdC').textContent=span7()+(n<7?' ('+n+' of 7 days read)':'');
+  tiles2('tdS',[['tado asked for heat',hmS(a),'rooms wanting the boiler']].concat(bo?[['Heating on',hmS(on),'the pump running'],['Burner firing',hmS(f),''],['Firing ÷ asked',a?Math.round(100*f/a)+'%':'–','of the time tado asked']]:[]));
+  const yd=tdDay(addDays(midnight(now),-1));$('tdW').textContent=!yd&&st.err?'tado: '+st.err:''}}  /* (a message only when yesterday is missing) */
 /* each room over the days chosen (from each room's day: tado.py's tador.bin) */
 function drawRooms(){if(!TD||PG!=='rooms')return;const nd=+rangeRow('tdRooms',['1','7','14','30','90','365'],'7',drawRooms),t=$('tdRooms');t.textContent='';
  const td=new Date(midnight(now)*1000),d1=Math.round(Date.UTC(td.getFullYear(),td.getMonth(),td.getDate())/86400000)-10957,by={};
@@ -389,15 +394,15 @@ async function loadBoil(g){const get=u=>fetch(u).then(r=>r.ok?r.arrayBuffer():ne
  BL={d,e};drawBoil();drawTado()}  /* (tado's charts compare with the boiler: drawn again once it's in) */
 /* a day's firing: {h hours, st starts (detail only), est: some hours only estimated, cov: hours with readings} */
 /* (cov: hours' worth read, a part-read hour counting its part; n: the day's hours, 23 or 25 when the clocks change) */
-function boilDay(t){const h0=Math.floor(t/3600),h1=Math.floor(addDays(t,1)/3600),r={h:0,p:0,st:0,est:false,cov:0,n:h1-h0};
- for(let h=h0;h<h1;h++){const x=BL.d[h];if(x&&x[3]>=50){r.h+=x[0]/3600;r.p+=x[1]/3600;r.st+=x[2];r.cov+=x[3]/100}else if(BL.e[h]!=null){r.h+=BL.e[h]/3600;r.est=true;r.cov++}}return r}
+function boilDay(t){const h0=Math.floor(t/3600),h1=Math.floor(addDays(t,1)/3600),r={h:0,p:0,st:0,est:false,cov:0,hr:0,n:h1-h0};
+ for(let h=h0;h<h1;h++){const x=BL.d[h];if(x&&x[3]>=50){r.h+=x[0]/3600;r.p+=x[1]/3600;r.st+=x[2];r.cov+=x[3]/100;r.hr++}else if(BL.e[h]!=null){r.h+=BL.e[h]/3600;r.est=true;r.cov++}}return r}
 /* litres per firing hour: the oil the tank says went over the firing that burnt it, the last 120 days (days with a delivery's figure aside); null until 10 hours of firing */
 function boilRate(){if(!A||!A.days)return null;let L=0,H=0,n=0;const t1=midnight(now);
  for(let t=addDays(t1,-120);t<t1;t=addDays(t,1)){const u=A.days[t];if(u==null)continue;const b=boilDay(t);if(b.cov<b.n-1)continue;L+=Math.max(0,u);H+=b.h;n++}
  return H>=10&&n>=7?{r:L/H,n,H}:null}
 function boilFirst(){let m=Infinity;for(const k in BL.d)if(+k<m)m=+k;for(const k in BL.e)if(+k<m)m=+k;return isFinite(m)?m*3600:now-DAY}
 function drawBoil(){if(!BL)return;const has=Object.keys(BL.d).length||Object.keys(BL.e).length,st=S&&S.boiler||{};tabShow('boil',has||st.on);if(PG!=='boil')return;
- if(!has){$('blS').textContent=st.err?'Home Assistant: '+st.err:'The first hours come in a minute or two after it is set up.';$('blN').textContent='';$('blL1').textContent='';return}
+ if(!has){$('blS').textContent='';$('blC').textContent='';$('blW').textContent=st.err?'Home Assistant: '+st.err:'The first hours come in a minute or two after it is set up.';$('blL1').textContent='';return}
  const R=boilRate(),t1=midnight(now),unit=R?'L':'h';
  $('blT1').textContent=R?'Oil burnt by the burner\'s firing time (at '+R.r.toFixed(1)+' L an hour), beside what the tank says':'Hours the burner fired';
  $('blL1').innerHTML=R?'<span><i style="background:var(--s3)"></i>By firing time</span><span><i style="background:var(--s3);opacity:.45"></i>Estimated (hourly averages)</span><span><i style="background:var(--s1);border-radius:50%;width:8px;height:8px"></i>The tank (each day)</span>':'<span><i style="background:var(--s3)"></i>Hours firing</span><span><i style="background:var(--s3);opacity:.45"></i>Estimated (hourly averages)</span>';
@@ -429,11 +434,12 @@ function drawBoil(){if(!BL)return;const has=Object.keys(BL.d).length||Object.key
    const g=[];if(hf>0.3)g.push(el('path',{d:bar(bx(k)+2,mt+ph-hf,bw2,hf),fill:'var(--s3)',class:'bar',tabindex:0},c2));if(hp>0.3)g.push(el('path',{d:bar(bx(k)+2,mt+ph-hf-hp,bw2,hp),fill:'var(--s3)',opacity:.35,class:'bar',tabindex:0},c2));
    for(const r of g){r.addEventListener('pointermove',e=>showTip(e,lines));r.addEventListener('pointerdown',e=>showTip(e,lines));r.addEventListener('pointerleave',hideTip)}}
   el('line',{x1:ml,x2:W-mr,y1:mt+ph,y2:mt+ph,class:'ax'},c2);for(let k=0;k<24;k+=3)el('text',{x:bx(k)+pw/48,y:H1-6,'text-anchor':'middle'},c2,String(k).padStart(2,'0'))}
- /* the words */
- {let h=0,stt=0,d7=0,hon=0,hf=0;for(let t=addDays(t1,-7);t<t1;t=addDays(t,1)){const b=boilDay(t);if(!b.cov)continue;h+=b.h;stt+=b.st;d7++;if(!b.est){hon+=b.h+b.p;hf+=b.h}}
-  $('blS').textContent=(d7?'Last 7 days: '+hmTxt(h)+' firing'+(stt?', '+stt+' starts (about '+Math.round(h*60/stt)+' minutes a burn)':'')+(hon>0?' · heating on '+hmTxt(hon)+', so the burner fired '+Math.round(100*hf/hon)+'% of the time the heating was on':''):'No hours in the last 7 days')+
-   (R?' · about '+R.r.toFixed(1)+' litres an hour while it fires (from '+R.n+' days)':' · litres an hour: after 10 hours of firing beside the tank\'s readings')+(st.err?' · Home Assistant: '+st.err:'');
-  $('blN').textContent='"Heating on" is the time the boiler\'s pump ran: it runs whenever the heating or hot water calls for heat (and for a few minutes after each burn), while the burner switches on and off by itself to hold the water\'s temperature. The tank\'s daily figure moves in steps of about 5 litres, so on a single day it can be a few litres out either way; the burner\'s firing time doesn\'t, so its bars show the day-to-day pattern more truly. '+(R?'Over weeks the two agree.':'')}}
+ /* the last 7 days, in figures */
+ {let h=0,stt=0,d7=0,on=0,ond=0,hf=0;for(const t of last7()){const b=boilDay(t);if(!b.cov)continue;h+=b.h;stt+=b.st;d7++;if(!b.est&&b.hr>=b.n-1){on+=b.h+b.p;hf+=b.h;ond++}}  /* (heating on, and the share of it firing: the same fully read days) */
+  $('blC').textContent=span7()+(d7<7?' ('+d7+' of 7 days read)':'');
+  tiles2('blS',[['Burner firing',hmS(h),stt?stt+' starts, ~'+Math.round(h*60/stt)+' min each':''],['Heating on',ond?hmS(on):'–',ond&&on>0?'burner firing '+Math.round(100*hf/on)+'% of it'+(ond<d7?' ('+ond+' days)':''):''],
+   ['Oil by firing time',R?(h*R.r).toFixed(0)+' L':'–',R?'at '+R.r.toFixed(1)+' L an hour':''],['Litres per firing hour',R?R.r.toFixed(1)+' L':'–',R?'from the last '+R.n+' days':'after 10 hours of firing']]);
+  $('blW').textContent=st.err?'Home Assistant: '+st.err:''}}
 // ---------- use and the weather ----------
 let WX=null;  /* 'YYYY-MM-DD' -> [min, max] in C, from /api/weather (Open-Meteo, for the location set in Config) */
 const ymdL=t=>{const d=new Date(t*1000);return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())};

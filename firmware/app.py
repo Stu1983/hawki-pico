@@ -174,7 +174,9 @@ def _runs_here(n, m):
 def built(path):
     """Put b/X.mpy in place for each module whose source here (X.py) is the one its X.mpy.html was built from
     (built.py: the sha-256 of both): one put back by hand, a rollback, an older release's files all run as source. Returns how many
-    are used; path (sys.path) gets b first if any are."""
+    are used; path (sys.path) gets b first if any are. Once b/X.mpy is in place and checked, the X.mpy.html it came from
+    goes: the same bytes twice on a flash with no room to spare (the updater counts b/X.mpy as X.mpy.html, so it isn't
+    fetched again while it's unchanged)."""
     import sys
     try:
         from built import SRC
@@ -192,8 +194,9 @@ def built(path):
     used = 0
     for n, (sha, bsha) in SRC.items():
         x, b = n[:-3] + '.mpy.html', '%s/%s.mpy' % (B, n[:-3])
-        ok = m and _sha(n) == sha and _runs_here(x, m)
-        have = ok and _sha(b) == bsha
+        src_ok = m and _sha(n) == sha
+        have = src_ok and _runs_here(b, m) and _sha(b) == bsha  # (already in place: its X.mpy.html may be gone)
+        ok = have or src_ok and _runs_here(x, m)
         if ok and not have and _sha(x) == bsha:
             with open(x, 'rb') as f, open(b + '.tmp', 'wb') as g:
                 buf = bytearray(1024)
@@ -207,6 +210,8 @@ def built(path):
         if not have:
             stuck = not _rm(b) or stuck
             continue
+        if _sha(x) == bsha:
+            _rm(x)  # (b/X.mpy is the same bytes, checked: the copy that came down goes)
         used += 1
     if stuck:
         if '/' + B in path:

@@ -205,7 +205,10 @@ def _exists(n):
 
 
 def _same(n, sha, size):
-    # is the file on the Pico already this one? (most files don't change from one release to the next)
+    # is the file on the Pico already this one? (most files don't change from one release to the next). A ready-built
+    # module's X.mpy.html is deleted once app.py has copied it to b/X.mpy (the same bytes): that copy counts as it
+    if n.endswith('.mpy.html') and not _exists(n):
+        return _same('b/' + n[:-9] + '.mpy', sha, size)
     try:
         if os.stat(n)[6] != size:
             return False
@@ -237,7 +240,11 @@ def install(m, current):
         raise OSError('this Pico needs its start-up files (main.py, rollback.py) updated over USB first: run tools/install.sh')
     # only what changed is downloaded, journalled and swapped (v1.2.52 -> 1.2.53 changed 4 of 17 files)
     files = {n: v for n, v in m['files'].items() if not _same(n, v[0], v[1])}
-    need = sum(v[1] for v in files.values()) * 2 + 40000  # .new copies + .bak copies + slack
+    # room for: each file as it comes down (X.new), and at the next start a changed built module copied into b/; the old
+    # files become the backups by a rename, which takes no room (it was counted twice before v1.3.58: 1.3.57 was refused
+    # with 964 KB free though it needed about 640 KB)
+    cp = sum(v[1] for n, v in m['files'].items() if n.endswith('.mpy.html') and not _same('b/' + n[:-9] + '.mpy', v[0], v[1]))
+    need = sum(v[1] for v in files.values()) + cp + 40000  # (cp: every built module whose b/ copy isn't this one yet)
     st = os.statvfs('/')
     if st[0] * st[3] < need:
         raise OSError('not enough flash for the update')
