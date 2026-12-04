@@ -112,6 +112,7 @@ git push origin main vX.Y.Z
 ```
 for t in tests/test_*.py; do python3 $t; done
 node tests/tests_forecast.js                                  # the forecast, no packages needed
+node tests/tests_dayfit.js                                    # the level the daily figures come from, no packages needed
 node tests/test_pages_parse.js firmware/                      # every page script parses
 NODE_PATH=... node tests/tests_setup_page.js firmware/        # page tests like this one need jsdom
 ```

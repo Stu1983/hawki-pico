@@ -11,9 +11,13 @@ const HW_SHARE=0.15;      // before a summer of your own data: share of a year's
 const MAINS=0.25;         // hot water takes up to 25 % more oil in winter (mains water ~6 °C instead of ~15 °C)
 const REFILL_L=15;        // a rise this big (holding for hours) is a delivery (a 20 L jerry can in an emergency too, read
                     // 17-22 L by the 5 mm steps), not sensor noise or warm oil: the level only
-                    // falls between deliveries (falls()), so a real top-up under it would read as days of no use. The
+                    // falls between deliveries (dayFit()), so a real top-up under it would read as days of no use. The
                     // worst flicker seen is 3 steps of 5 mm, about 16 L at most near the top of a tank, and it never holds for hours (30 until v1.3.43)
 
+const DROP_L=50;          // a fall this big from one reading to the next (3 hours apart at most), still there in the readings after, is
+                    // no burner's doing (a big one takes 4-5 L an hour, and two linked tanks' flicker together is 30 L at
+                    // most): oil let into another tank, a leak, a theft. A step in the level at that reading, not part of a
+                    // day's straight line (analyse())
 function parse(buf,h){const v=new DataView(buf),o=[];for(let i=0;i+6<=buf.byteLength;i+=6)o.push([v.getUint32(i,true),v.getUint16(i+4,true)]);
  o.sort((a,b)=>a[0]-b[0]);const u=o.filter((p,i)=>!i||p[0]!==o[i-1][0]);
  /* a false reading: a lone 'nearly empty' code (16382) between two ordinary readings that agree (the one before within 3 hours, as the Pico itself judges it; the one after within 6) (3 cm): the oil came straight back, so it was never empty; only that code, so a real change is never touched; and, as the Pico itself does, never with 15 cm or less of oil either side (h: the curve's height, mm) */
@@ -116,6 +120,44 @@ function hotWater(days,tnow){const m={};
 // The least-squares fit to y that never rises (pool adjacent violators): flicker up and down cancels out.
 function falls(y){const b=[];for(const v of y){b.push([v,1]);while(b.length>1&&b[b.length-2][0]/b[b.length-2][1]<b[b.length-1][0]/b[b.length-1][1]){const[s,n]=b.pop();b[b.length-1][0]+=s;b[b.length-1][1]+=n}}
  const o=[];for(const[s,n]of b)for(let i=0;i<n;i++)o.push(s/n);return o}
+/* The level the daily figures come from (v1.3.49): one straight line a day through the readings (ts: times, oldest first;
+   ys: litres), the lines joined at the midnights, never rising (a day's use is 0 or more), each day's use pulled a
+   little toward its neighbours' (lam; 0.2 = light: a day nothing was burnt still reads next to nothing). Least squares,
+   so every reading of a day counts toward that day's figure: a monitor reads in 5 mm steps with about +-3.5 mm of noise
+   on each reading, and a level that only falls (falls(), used until v1.3.48) booked a whole step to whichever day it was
+   crossed on and nothing to a day spent inside one (Stu's and Conor's 1 Dec 2026 both read 0.0 L; this: 1.3 and 5.0).
+   On 120 made-up houses with a known use a day was out by 1.4 L this way, 2.3 L that way.
+   -> {m: the midnights, k: the level at each, at(t): the level at any time (the end levels outside them)}.
+   How: the levels at the midnights are the unknowns (5 in a row at most meet in the sums, so each solve is one pass);
+   days that would rise are held level with the day before and the rest solved again, and a held day is let go when
+   holding it no longer helps, until nothing changes (a block principal pivoting, one at a time if it stops gaining). */
+function dayFit(ts,ys,lam){const n=ts.length,m=[midnight(ts[0])];while(m[m.length-1]<ts[n-1]||m.length<2)m.push(addDays(m[m.length-1],1));
+ const D=m.length,y0=ys[0],F=()=>new Float64Array(D),h0=F(),h1=F(),h2=F(),g=F(),k=F();
+ for(let i=0,d=0;i<n;i++){while(d<D-2&&ts[i]>=m[d+1])d++;const f=Math.min(1,Math.max(0,(ts[i]-m[d])/(m[d+1]-m[d]))),e=1-f,y=ys[i]-y0;
+  h0[d]+=e*e;h1[d]+=e*f;h0[d+1]+=f*f;g[d]+=e*y;g[d+1]+=f*y}
+ for(let j=1;j<D-1;j++){h0[j-1]+=lam;h0[j]+=4*lam;h0[j+1]+=lam;h1[j-1]-=2*lam;h1[j]-=2*lam;h2[j-1]+=lam}
+ for(let j=0;j<D;j++)h0[j]+=1e-9;  /* (days with no readings and no neighbours to go by still have an answer) */
+ const act=new Uint8Array(D),grp=new Int32Array(D),R0=F(),R1=F(),R2=F(),b=F(),dd=F(),l1=F(),l2=F(),z=F(),x=F();let best=Infinity,p=3;
+ for(let it=0;it<10*D+50;it++){
+  let G=0;for(let j=0;j<D;j++){grp[j]=G;if(j<D-1&&!act[j])G++}G++;  /* held days share one level: G levels to find */
+  R0.fill(0,0,G);R1.fill(0,0,G);R2.fill(0,0,G);b.fill(0,0,G);
+  for(let j=0;j<D;j++){const a=grp[j];R0[a]+=h0[j];b[a]+=g[j];
+   if(j+1<D){if(grp[j+1]===a)R0[a]+=2*h1[j];else R1[a]+=h1[j]}
+   if(j+2<D){const c=grp[j+2];if(c===a)R0[a]+=2*h2[j];else if(c===a+1)R1[a]+=h2[j];else R2[a]+=h2[j]}}
+  for(let i=0;i<G;i++){let v=R0[i];if(i>0)v-=l1[i]*l1[i]*dd[i-1];if(i>1)v-=l2[i]*l2[i]*dd[i-2];dd[i]=v;
+   if(i+1<G)l1[i+1]=(R1[i]-(i>0?l2[i+1]*dd[i-1]*l1[i]:0))/v;if(i+2<G)l2[i+2]=R2[i]/v;
+   z[i]=b[i]-(i>0?l1[i]*z[i-1]:0)-(i>1?l2[i]*z[i-2]:0)}
+  for(let i=G-1;i>=0;i--)x[i]=z[i]/dd[i]-(i+1<G?l1[i+1]*x[i+1]:0)-(i+2<G?l2[i+2]*x[i+2]:0);
+  for(let j=0;j<D;j++)k[j]=x[grp[j]];
+  /* wrong so far: a free day that rises, or a held day that holding no longer helps (its multiplier below 0) */
+  const chg=[];let s=0;for(let j=0;j<D-1;j++){s+=h0[j]*k[j]+h1[j]*k[j+1]+(j>0?h1[j-1]*k[j-1]:0)+(j>1?h2[j-2]*k[j-2]:0)+(j+2<D?h2[j]*k[j+2]:0)-g[j];
+   if(act[j]){if(s<-1e-7)chg.push(j)}else{s=0;if(k[j+1]-k[j]>1e-9)chg.push(j)}}
+  if(!chg.length)break;
+  if(chg.length<best){best=chg.length;p=3}else if(p>0)p--;else chg.splice(0,chg.length-1);
+  for(const j of chg)act[j]^=1}
+ for(let j=0;j<D;j++){k[j]+=y0;if(j&&k[j]>k[j-1])k[j]=k[j-1]}  /* (the last 1e-9 of a rise, and a fit cut short, if ever: still never rising) */
+ const kk=Array.from(k);
+ return{m,k:kk,at:t=>{if(t<=m[0])return kk[0];if(t>=m[D-1])return kk[D-1];let lo=0,hi=D-1;while(hi-lo>1){const md=(lo+hi)>>1;if(m[md]<=t)lo=md;else hi=md}return kk[lo]+(kk[hi]-kk[lo])*(t-m[lo])/(m[hi]-m[lo])}}}
 function analyse(pts,o){
  o=o||{};const tnow=o.now||Date.now()/1000,reserve=o.reserve??200;
  const n=pts.length,out={fills:[],days:{},months:{},n,span:n?(pts[n-1][0]-pts[0][0])/DAY:0};
@@ -131,19 +173,40 @@ function analyse(pts,o){
     out.fills.push({t:pts[i][0],add:amt,from:before,to:before+amt});off-=amt;
     const skip=Math.max(1,after.length);for(let j=i;j<Math.min(n,i+skip);j++)adj[j]=L[j]+off;i+=skip;continue}}
   i++}
- // adj = oil that would be left if nothing had been delivered. Smoothed in two steps, then read at each midnight:
- // a ±3 h median (a single misread can't move it), then the nearest level that only falls (falls()): readings
- // flicker a 5 mm step up and down as the oil cools and warms, and that fit cancels it out instead of booking a step
- // to whichever day the flicker happened to cross midnight (Stu's 22-24 Nov 2026: 12.3, 1.4, 6.8 L a day became
- // 11.1, 2.6, 6.8; over 9 days the day-to-day spread fell from 3.4 to 2.6 L). Every daily figure, average, month and
- // forecast comes from this one level; out.fit is it with the deliveries put back (the level chart's second line).
- const sm=falls(adj.map((_,k)=>{const a=[];for(let j=k;j>=0&&pts[k][0]-pts[j][0]<=3*H;j--)a.push(adj[j]);for(let j=k+1;j<n&&pts[j][0]-pts[k][0]<=3*H;j++)a.push(adj[j]);return med(a)}));
+ // adj = oil that would be left if nothing had been delivered. The level through it: one straight line a day, joined
+ // at the midnights, never rising (dayFit(), which says why), so a day's figure is the fall of that day's line: every
+ // reading of the day counts toward it. First a reading more than a delivery's worth (REFILL_L) from the middle of the
+ // readings within 3 hours of it goes by that middle instead: a single misread (or one taken while the tanker was
+ // pumping) can't move a day. Every daily figure, average, month and forecast comes from this one level; out.fit is it
+ // with the deliveries put back (the level chart's second line). out.hrs is the level hour by hour as it was until
+ // v1.3.48 (the +-3 h middle, then the nearest level that only falls): only the time-of-day chart goes by it, since a
+ // straight line a day has no shape within the day.
+ /* A sudden fall (DROP_L) is taken out before the fit and put back as a step at its reading (dOff: litres taken out so
+    far, reading by reading; out.drops), as a delivery is: a straight line through a step overshoots both sides of it
+    (100 L gone at a midnight read as 79 and 68 L on days that truly lost 100 and 0). Found as a delivery is: against the
+    middle of the readings before, and only once a second reading agrees (the newest reading alone is a misread until then) */
+ const dOff=new Array(n).fill(0);out.drops=[];
+ /* (each reading is judged with the falls before it already taken out, so a second fall hours later is still found;
+    EVERY one of the next readings, 4 at most, must be down by more than DROP_L, so wild readings after a delivery, a
+    tanker still pumping, or two linked tanks' flicker together are none; and the step is only as big as the least of
+    them says: oil running out over two readings is two steps, the second found from a smaller fall) */
+ {let ds=0;const nr=(c,from,dir,off)=>{const o=[];for(let j=from;j>=0&&j<n&&o.length<4&&Math.abs(pts[j][0]-pts[c][0])<=6*H;j+=dir)o.push(adj[j]+(off==null?dOff[j]:off));return o};
+  for(let c=1,last=-9;c<n;c++){dOff[c]=ds;
+   const thr=c-last<=3&&pts[c][0]-pts[last][0]<=3*H?REFILL_L:DROP_L;  /* (in the 3 hours after one: the rest of it, still running out, counts from a delivery's worth) */
+   if(adj[c-1]+dOff[c-1]-adj[c]-ds>thr&&pts[c][0]-pts[c-1][0]<=3*H&&!out.fills.some(f=>pts[c][0]>=f.t&&pts[c][0]-f.t<=6*H)){  /* (not in the 6 hours a delivery is sized over: oil gone then is in its figure already) */const before=med(nr(c,c-1,-1).slice(0,3)),after=nr(c,c,1,ds);
+    const amt=before-Math.max(...after);  /* (what every one of them agrees has gone: never more, so a second fall an hour or two on is its own and nothing is counted twice) */
+    if(after.length>=2&&amt>thr){out.drops.push({t:pts[c][0],amt});ds+=amt;dOff[c]=ds;last=c}}}}
+ const yf=adj.map((v,k)=>v+dOff[k]),md=yf.map((_,k)=>{const a=[];for(let j=k;j>=0&&pts[k][0]-pts[j][0]<=3*H;j--)a.push(yf[j]);for(let j=k+1;j<n&&pts[j][0]-pts[k][0]<=3*H;j++)a.push(yf[j]);return med(a)});
+ const hr=falls(md);out.hrs=pts.map((p,k)=>[p[0],hr[k]-dOff[k]]);
+ /* (lv: the fitted level at t, k the last reading at or before it; never the line run on before the first reading or past the last) */
+ const DF=dayFit(pts.map(p=>p[0]),yf.map((v,k)=>Math.abs(v-md[k])>REFILL_L?md[k]:v),0.2),lv=(t,k)=>DF.at(Math.min(pts[n-1][0],Math.max(pts[0][0],t)))-dOff[Math.max(0,k)],sm=pts.map((p,k)=>lv(p[0],k));
  out.adj=pts.map((p,k)=>[p[0],sm[k]]);out.fit=pts.map((p,k)=>[p[0],sm[k]-(adj[k]-L[k])]);
  const at=t=>{let lo=0,hi=n-1;while(lo<hi){const m=(lo+hi)>>1;if(pts[m][0]<t)lo=m+1;else hi=m}
   if(pts[lo][0]<t)lo=n;  // t is after the last reading
   const a=lo-1,b=lo;
-  if(a>=0&&b<n&&pts[b][0]-pts[a][0]<=3*DAY){if(pts[b][0]===pts[a][0])return sm[b];return sm[a]+(sm[b]-sm[a])*(t-pts[a][0])/(pts[b][0]-pts[a][0])}
-  for(const k of[a,b])if(k>=0&&k<n&&Math.abs(pts[k][0]-t)<=4*H)return sm[k];
+  const at0=b<n&&pts[b][0]===t?b:a;
+  if(a>=0&&b<n&&pts[b][0]-pts[a][0]<=3*DAY)return lv(t,at0);  /* (the line itself, so a midnight reads the level the lines meet at) */
+  for(const k of[a,b])if(k>=0&&k<n&&Math.abs(pts[k][0]-t)<=4*H)return lv(t,at0);
   return null};
  out.at=at;
  const mids=[];for(let t=midnight(pts[0][0]);t<=pts[n-1][0];t=addDays(t,1)){const v=at(t);if(v!=null)mids.push([t,v])}

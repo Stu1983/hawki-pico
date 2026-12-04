@@ -363,9 +363,10 @@ function drawMonths(){
   cell(tr,(q.o?usedTxt(q.o,q.y,q.m):'')+(q.fc>0?(q.o?' + ':'')+'≈'+Math.round(q.fc)+' L':'')||'–');if(hasAvg)cell(tr,q.avg!=null?Math.round(q.avg)+' L':'–');$('tbl').appendChild(tr)})}
 // Average L/hour for each hour of the day over the last 30 days, from consecutive hourly readings (deliveries
 // skipped). Readings move in 5 mm steps (3-5 L, by the tank and its level) and flicker a step up and down as the oil
-// cools and warms, so this goes by the same smoothed level as every other figure (analyse(): A.adj, the level that
-// only falls, deliveries taken out), index for index with P.
-function smoothed(P,fills,t0){const J=(A&&A.adj)||[],Q=[],F=[];if(J.length===P.length)P.forEach((p,i)=>{if(p[0]>=t0){Q.push(p);F.push(J[i][1])}});
+// cools and warms, so this goes by a smoothed level (analyse(): A.hrs, the level hour by hour that only falls,
+// deliveries taken out), index for index with P. (The daily figures go by one straight line a day, A.adj, since
+// v1.3.49: that has no shape within a day, so not this chart.)
+function smoothed(P,fills,t0,daily){const J=(A&&(daily?A.adj:A.hrs||A.adj))||[],Q=[],F=[];if(J.length===P.length)P.forEach((p,i)=>{if(p[0]>=t0){Q.push(p);F.push(J[i][1])}});
  const brk=(a,c)=>fills.some(f=>f.t>a[0]-6*H&&f.t<=c[0]+6*H);return{Q,F,brk}}
 const isWE=t=>{const d=new Date(t*1000).getDay();return d===0||d===6};
 function hourly(P,fills,tnow){const mk=()=>Array.from({length:24},()=>({l:0,h:0,n:0})),B={wd:mk(),we:mk()},days={wd:new Set(),we:new Set()};
@@ -392,21 +393,21 @@ function drawHours(){const svg=$('c3');svg.textContent='';const Hh=200,W=fit(svg
    const lines=[nm+': '+x.lph.toFixed(1)+' L an hour',hh(k)+'–'+hh((k+1)%24)+' · '+x.n+' hours of readings'];
    const e=el('path',{d:h>0.5?bar(bx2,top,bw,h):`M${bx2},${mt+ph-1}h${bw}v1h${-bw}Z`,fill:c,class:'bar',tabindex:0},svg);
    e.addEventListener('pointermove',ev=>showTip(ev,lines));e.addEventListener('pointerdown',ev=>showTip(ev,lines));e.addEventListener('pointerleave',hideTip)})}}
-/* Each day of the week's use, allowing for the weather: each whole day's litres (the smoothed level at one midnight
-   less the next; no delivery, no gap over 3 hours) over the last 12 weeks, against what the weather that day would
+/* Each day of the week's use, allowing for the weather: each whole day's litres (the fitted level at one midnight
+   less the next, analyse()'s A.days; no delivery, no gap over 3 hours) over the last 12 weeks, against what the weather that day would
    suggest (a straight line fitted to litres against degree days: base use plus so much per degree of cold), so a
    cold Monday doesn't read as a busy Monday. Each day's figure: its litres over its expected, times the average
    expected (litres on a day of average weather for those weeks). A day of use is only 2-3 sensor steps, so it means
    little until each day of the week has DOW_MIN of them; until then the bars are drawn faint. */
 const DOW_MIN=5,DOW_N=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
-function dayTotals(P,fills,tnow){const m0=addDays(midnight(tnow),-84),{Q,F,brk}=smoothed(P,fills,m0-3*H),ts=Q.map(q=>q[0]),out=[];  /* (from a midnight: across a clock change too) */
+function dayTotals(P,fills,tnow){const m0=addDays(midnight(tnow),-84),{Q,F,brk}=smoothed(P,fills,m0-3*H,true),ts=Q.map(q=>q[0]),out=[];  /* (from a midnight: across a clock change too) */
  /* the smoothed level at t, and the readings around it (s..e: the pairs from there on to check); null across a gap or a delivery */
  const at=t=>{let lo=0,hi=ts.length;while(lo<hi){const m=lo+hi>>1;if(ts[m]<t)lo=m+1;else hi=m}const i=lo;
   if(i<ts.length&&ts[i]===t)return{l:F[i],s:i+1,e:i};
   if(i<1||i>=ts.length||ts[i]-ts[i-1]>3*H||brk(Q[i-1],Q[i]))return null;const f=(t-ts[i-1])/(ts[i]-ts[i-1]);return{l:F[i-1]+(F[i]-F[i-1])*f,s:i,e:i}};
  for(let m=m0;m<midnight(tnow);m=addDays(m,1)){const n=addDays(m,1),a=at(m),b=at(n);if(!a||!b)continue;
   let ok=true;for(let k=Math.max(1,a.s);k<=b.e&&ok;k++)if(ts[k]-ts[k-1]>3*H||brk(Q[k-1],Q[k]))ok=false;
-  if(ok)out.push({t:m,l:Math.max(0,a.l-b.l),dow:(new Date(m*1000).getDay()+6)%7})}
+  if(ok)out.push({t:m,l:Math.max(0,A&&A.days&&A.days[m]!=null?A.days[m]:a.l-b.l)/* (the day's own figure, as on the bars: the level where that day's line ends, not one read off between two readings) */,dow:(new Date(m*1000).getDay()+6)%7})}
  return out}
 function drawDow(){const svg=$('cdow');if(!svg)return;svg.textContent='';const Hh=200,W=fit(svg,Hh),ml=46,mr=8,mt=10,mb=24,pw=W-ml-mr,ph=Hh-mt-mb;
  const wh=A&&A.wxh,D=dayTotals(P,(A&&A.fills)||[],now),dd=d=>{const m=d.t+DAY/2;if(wh)return wh.has(m)?wh(m)*wh.yr:null;  /* (degree days: wh is per average day) */const w=WX&&WX[ymdL(m)];return w?Math.max(0,WX_BASE-(w[0]+w[1])/2):null};  /* (the forecast's weather, wind and all; on any scale: only the fit's line uses it) */
