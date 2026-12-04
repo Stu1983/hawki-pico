@@ -26,7 +26,7 @@ def report(calls, temps=None, settings=None, day0=DAY0, hours=24):
         iv.append({'from': Z(day0 + s), 'to': Z(day0 + e), 'value': v})
         t = day0 + e
     iv.append({'from': Z(t), 'to': Z(b), 'value': 'NONE'})
-    temps = temps if temps is not None else [(k * 900, 18.0) for k in range(-1, hours * 4 + 1)]
+    temps = temps if temps is not None else [(k * 900, 18.0 + (k % 2) * 0.02 - 0.01) for k in range(-1, hours * 4 + 1)]  # (a real sensor wobbles)
     settings = settings or [(-900, hours * 3600 + 900, 'ON', 18.0)]
     return {'interval': {'from': Z(a), 'to': Z(b)}, 'hoursInDay': hours, 'zoneType': 'HEATING',
             'callForHeat': {'dataIntervals': iv},
@@ -40,7 +40,7 @@ a, b, calls, lows, hrs = T.parse(r)
 ok((a, b) == (DAY0, DAY0 + 86400), 'the day is the report\'s, less the 15 minutes either side')
 h6 = DAY0 // 3600 + 6
 ok(hrs[h6][0] == 1800 and hrs[h6 + 1][0] == 1800 and hrs[h6 + 7][1] == 3600 and hrs[h6 + 7][0] == 0, 'HIGH asks the boiler; LOW is kept apart')
-ok(len(hrs) == 24 and abs(hrs[h6][2] - 18.0) < 1e-9 and hrs[h6][3] == 18.0, 'every hour, with its temperature and target')
+ok(len(hrs) == 24 and abs(hrs[h6][2] - 18.0) < 0.011 and hrs[h6][3] == 18.0, 'every hour, with its temperature and target')
 r2 = report([(-600, 1800, 'MEDIUM'), (86000, 86400 + 600, 'HIGH')])
 a2, b2, c2, l2, h2 = T.parse(r2)
 ok(sum(v[0] for v in h2.values()) == 1800 + 400, 'calls running over the day\'s edges: only the part within the day')
@@ -55,6 +55,12 @@ spring = report([], day0=calendar.timegm((2026, 3, 29, 0, 0, 0)), hours=23)
 asp, bsp, _, _, hsp = T.parse(spring)
 ok(bsp - asp == 23 * 3600 and len(hsp) == 23, 'the day the clocks go forward: 23 hours')
 
+flat = report([], temps=[(k * 900, 20.0) for k in range(-1, 97)])
+ok(T.parse(flat) is None, 'a room that did not exist yet (tado\'s flat 20.00 C, no calls): no report, not a cold quiet day')
+for tt, what in (([], 'no readings at all'), ([(0, 18.0)], 'one reading'), ([(k * 900, 18.0) for k in range(97)], 'a flat 18.0')):
+    ok(T.parse(report([], temps=tt)) is not None, 'a quiet day with %s: kept (a gap in the readings, not a room that did not exist)' % what)
+real_quiet = report([], temps=[(k * 900, 17.0 + (k % 3) * 0.01) for k in range(-1, 97)])
+ok(T.parse(real_quiet) is not None, 'a real room that never called for heat: kept (its temperature moves)')
 nocall = report([]);
 del nocall['callForHeat']
 ok(T.parse(nocall) is None, 'a report without its calls: unknown (left out), not "no heat"')

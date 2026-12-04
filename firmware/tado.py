@@ -103,6 +103,21 @@ def day_bounds(rep):
     return a, b
 
 
+def filler(rep):
+    """A report for a day the room didn't exist yet: tado sends one anyway, the temperature a flat 20.00 C all day
+    and no call for heat. A real sensor never reads the same to a hundredth of a degree for 24 hours."""
+    if any(i.get('value') in ('LOW', 'MEDIUM', 'HIGH') for i in rep['callForHeat']['dataIntervals']):
+        return False
+    ts, n = set(), 0
+    for p in ((((rep.get('measuredData') or {}).get('insideTemperature') or {}).get('dataPoints')) or ()):
+        try:
+            ts.add(float(p['value']['celsius']))
+            n += 1
+        except (KeyError, TypeError, ValueError):
+            pass
+    return n >= 80 and ts == {20.0}  # (tado's own signature, nearly every quarter hour of the day: missing readings are a gap)
+
+
 def parse(rep):
     """One room's day report -> (a, b, calls, lows, hours) where calls/lows are [(start, end)] (asking the boiler;
     LOW) within the day, and hours {hour: [boiler s, low s, temperature or None, target or None, seconds on]};
@@ -110,6 +125,8 @@ def parse(rep):
     a, b = day_bounds(rep)
     if not (rep.get('callForHeat') or {}).get('dataIntervals'):
         return None  # (no calls at all is NONE all day: a report without them is unknown, not "no heat")
+    if filler(rep):
+        return None  # (see filler: the caller decides from several such days whether the room existed)
     calls, lows = [], []
     for i in ((rep.get('callForHeat') or {}).get('dataIntervals') or ()):
         v = i.get('value')

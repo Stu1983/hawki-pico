@@ -3817,6 +3817,9 @@ async def tado_fetch():
         zs = tado_get(tado.API, '/api/v2/homes/%d/zones' % s['home'], s, today)  # (V3+: zones)
         s['names'] = dict((str(z['id']), str(z.get('name') or z['id'])[:40]) for z in zs if z.get('type') == 'HEATING')
     rooms = None
+    for k in ('none', 'fill'):  # (rooms removed since: what's kept about them goes)
+        if isinstance(s.get(k), dict):
+            s[k] = dict((r, v) for r, v in s[k].items() if r in s['names'])
     tado.save_state(s)
     for day in tado.plan(s, today, len(s['names'])):
         got, hc, ha, ab = {}, [], [], None
@@ -3829,11 +3832,18 @@ async def tado_fetch():
                 rep = tado_get(tado.API, '/api/v2/homes/%d/zones/%s/dayReport?date=%s' % (s['home'], rid, tado.ymd(day)), s, today)
             except tado.NoReport:
                 rep = None
+            fill = bool(rep) and bool((rep.get('callForHeat') or {}).get('dataIntervals')) and tado.filler(rep)
             pr = tado.parse(rep) if rep else None
             rep = None
-            if pr is None:
-                nb[rid] = max(nb.get(rid, -1), day)  # (no report, or one without its calls: that room left out of this
-                tado.save_state(s)                   # day and the days before it - a room added since; the rest saved)
+            if pr is None:  # that room left out of this day (the rest saved)
+                if fill:  # tado's stand-in for a room that didn't exist yet: three days in a row and it's taken as
+                    fd = s.setdefault('fill', {})  # not existing before them (one such day alone: just that day)
+                    fd[rid] = sorted(set(fd.get(rid, [])) | {day})[-10:]
+                    if day + 1 in fd[rid] and day + 2 in fd[rid]:
+                        nb[rid] = max(nb.get(rid, -1), day + 2)
+                else:  # no report at all, or one without its calls: not there that day, nor before it
+                    nb[rid] = max(nb.get(rid, -1), day)
+                tado.save_state(s)
                 continue
             a, b, calls, lows, hrs = pr
             got[int(rid)] = hrs

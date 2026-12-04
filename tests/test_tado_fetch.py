@@ -37,11 +37,16 @@ def tado_get(host, path, s, today):
     if path == '/api/v2/me':
         return {'homes': [{'id': 77}]}
     if path.endswith('/rooms'):
-        return [{'id': 2, 'name': 'A'}, {'id': 9, 'name': 'New'}]
+        return [{'id': 2, 'name': 'A'}, {'id': 9, 'name': 'New'}, {'id': 11, 'name': 'Newer'}]
     rid = int(path.split('/zones/')[1].split('/')[0])
     day = TD.iso_t(path.split('date=')[1] + 'T00:00:00Z') // 86400 - 10957
     if rid == 9 and day < ADDED:
         raise TD.NoReport('no report (404)')
+    if rid == 11 and day < ADDED:  # tado's stand-in for a room not there yet: a flat 20.00 all day, no calls
+        r = report(day)
+        r['callForHeat']['dataIntervals'] = [{'from': r['interval']['from'], 'to': r['interval']['to'], 'value': 'NONE'}]
+        r['measuredData']['insideTemperature']['dataPoints'] = [{'timestamp': Z(D2000 + day * 86400 + k * 900), 'value': {'celsius': 20.0}} for k in range(96)]
+        return r
     return report(day)
 
 
@@ -68,11 +73,15 @@ reps = [p for p in asked if 'dayReport' in p]
 ok(len(reps) == len(set(reps)), 'no report asked for twice')
 r9 = sorted(TD.iso_t(p.split('date=')[1] + 'T00:00:00Z') // 86400 - 10957 for p in reps if '/zones/9/' in p)
 ok(r9[0] == ADDED - 1 and len([d for d in r9 if d < ADDED]) == 1, 'the room added part-way: asked once for the day before it existed, never further back')
-ok(s['none'] == {'9': ADDED - 1}, 'remembered: no reports for it on or before %d' % (ADDED - 1))
+ok(s['none'].get('9') == ADDED - 1, 'remembered: no reports for it on or before %d' % (ADDED - 1))
+r11 = sorted(TD.iso_t(p.split('date=')[1] + 'T00:00:00Z') // 86400 - 10957 for p in reps if '/zones/11/' in p)
+ok(len([d for d in r11 if d < ADDED]) == 3 and s['none'].get('11') == ADDED - 1, "a room tado fills with flat 20.00 days before it existed: three of them asked for, then no further back")
+ok(not [r for r in [struct.unpack_from(TD.RREC, open(TD.RFILE, 'rb').read(), i) for i in range(0, len(open(TD.RFILE, 'rb').read()), 12)] if r[1] == 11 and r[0] < ADDED],
+   '...and none of those stand-in days saved')
 rb = open(TD.RFILE, 'rb').read()
 rr = [struct.unpack_from(TD.RREC, rb, i) for i in range(0, len(rb), 12)]
 old = [r for r in rr if r[0] < ADDED]
-ok(old and all(r[1] == 2 for r in old) and all(r[2] == 60 for r in rr), 'the days before it: the other room saved as normal (an hour each)')
+ok(old and all(r[1] == 2 for r in old) and all(r[2] == 60 for r in rr), 'the days before them: the other room saved as normal (an hour each)')
 hb = open(TD.HFILE, 'rb').read()
 ok(len(hb) // 8 == 24 * len(s['done']), 'the house: every hour of every day saved')
 used = s['used']
