@@ -151,6 +151,7 @@ export function api(u, path, q) {
       return !q.get('tank_l') && u.curves && u.curves[mac] ? json(u.curves[mac]) : err(q.get('tank_l') ? 'not in a shared view' : 'unknown tank', 404);
     case '/api/battlog': return json((u.battlog || {})[mac] || []);
     case '/api/weather': return bin(unb64((u.files || {})[({'1': 'wxf', w: 'wxw', fw: 'wxfw'})[q.get('f')] || 'wx']));
+    case '/api/tado': return q.get('f') === 'h' ? bin(unb64((u.files || {}).tadoh)) : null;  // (the house's hours only)
     case '/api/boiler': return bin(unb64((u.files || {})[q.get('f') === 'h' ? 'boilh' : 'boil']));
     case '/api/prices': return q.get('h') === '1' ? null : bin(unb64((u.files || {}).prices));  // (h=1: the older prices, the same for every Pico: from GitHub)
     case '/api/hist': {
@@ -190,6 +191,7 @@ export function bundle(u, priceh) {
   B['/api/prices'] = ['b', String(f.prices || '')];
   B['/api/boiler'] = ['b', String(f.boil || '')];
   B['/api/boiler?f=h'] = ['b', String(f.boilh || '')];
+  B['/api/tado?f=h'] = ['b', String(f.tadoh || '')];
   if (priceh) B['/api/prices?h=1'] = ['b', priceh];
   for (const k of Object.keys(B)) if (B[k][0] === 'b') { const v = B[k][1].replace(/\s+/g, ''); if (/^[A-Za-z0-9+/=]*$/.test(v)) B[k][1] = v; else delete B[k]; }
   return B;

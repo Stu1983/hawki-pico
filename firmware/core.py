@@ -10,7 +10,7 @@
 #   GET  /                    web page (ui.html)
 #   GET  /api/state           tanks + nearby unadded sensors + wifi status
 #   GET  /api/battlog?mac=    each monitor's battery once a day (battlog.py): [[day since 2000, volts, temp C]]
-#   GET  /api/boiler[?f=h]    boiler hours (boiler.py); POST /api/boiler, /api/boiler/sensors
+#   /api/boiler[?f=h], /api/tado?f=  boiler hours, tado heating (boiler.py, tado.py)
 #   POST /api/tank            add/update a tank (JSON body)       POST /api/tank/delete {"mac"}
 #   GET  /api/wifi/scan       nearby networks                     POST /api/wifi {"ssid","pw"} -> restart
 #   GET  /hawki               decoded readings (+ litres/percent for configured tanks)
@@ -55,6 +55,7 @@ import mqtt
 import drops
 import share
 import boiler
+import tado
 
 # HAWKi service UUID 00001923-1322-ffdd-3533-886fdadce133, as it appears in the advert (LE)
 HAWKI_UUID = bytes(reversed(binascii.unhexlify('000019231322ffdd3533886fdadce133')))
@@ -336,7 +337,7 @@ ICON_PATHS = ('/apple-touch-icon.png', '/apple-touch-icon-precomposed.png', '/ic
 WEB_MANIFEST = json.dumps({'name': 'Oil Tanks', 'short_name': 'Oil Tanks', 'start_url': '/', 'display': 'standalone',
                            'background_color': '#f4f5f7', 'theme_color': '#2f6fdb',
                            'icons': [{'src': '/icon.png', 'sizes': '180x180', 'type': 'image/png'}]})
-LOADS = ('/', '/index.html', '/history', '/common.js', '/api/hist', '/api/curve', '/api/deliveries', '/api/weather', '/api/prices', '/api/boiler')
+LOADS = ('/', '/index.html', '/history', '/common.js', '/api/hist', '/api/curve', '/api/deliveries', '/api/weather', '/api/prices', '/api/boiler', '/api/tado')
 page_s = [None]  # mono_s() of the last page / chart data served
 
 
@@ -1426,7 +1427,7 @@ def rm(name):
 
 
 MUTATING = ('/api/tank', '/api/tank/delete', '/api/tank/offset', '/api/wifi', '/api/delivery', '/api/restore', '/api/hist',
-            '/api/update/install', '/api/restart', '/api/maint', '/api/primary', '/api/hostname', '/api/notify', '/api/notify/test', '/api/location', '/api/price', '/api/year', '/api/net', '/api/mqtt', '/api/boiler', '/api/boiler/sensors',
+            '/api/update/install', '/api/restart', '/api/maint', '/api/primary', '/api/hostname', '/api/notify', '/api/notify/test', '/api/location', '/api/price', '/api/year', '/api/net', '/api/mqtt', '/api/boiler', '/api/boiler/sensors', '/api/tado', '/api/tado/connect',
             '/api/wifi/try', '/api/setup/done', '/api/share')
 
 
@@ -2266,7 +2267,7 @@ def state(peer=''):
             'pin_set': bool(cfg.get('pin')), 'maint': bool(cfg.get('maint')),
             'primary': cfg.get('primary') if cfg.get('primary') in cfg['tanks'] or cfg.get('primary') == 'all' and len(tanks) > 1
                        else (tanks[0]['mac'] if tanks else None),
-            'hostname': HOSTNAME, 'net': net_view(), 'scan': scan_mode[0], 'notify': notify_view(), 'wx': wx_view(), 'price': price_view(), 'year_l': cfg.get('year_l'), 'mqtt': mqtt_view(), 'boiler': boiler_view(), 'share': share_view(), 'mac': ':'.join('%02x' % c for c in wlan.config('mac')),
+            'hostname': HOSTNAME, 'net': net_view(), 'scan': scan_mode[0], 'notify': notify_view(), 'wx': wx_view(), 'price': price_view(), 'year_l': cfg.get('year_l'), 'mqtt': mqtt_view(), 'boiler': boiler_view(), 'tado': tado_view(), 'share': share_view(), 'mac': ':'.join('%02x' % c for c in wlan.config('mac')),
             'via_ap': on_ap(peer), 'wifi_saved': cfg.get('ssid') or None, 'join': join_view()}
 
 
@@ -2882,6 +2883,29 @@ async def handle(r, w):
                 return await send(w, 200, json.dumps(await boiler_sensors(bb)))
             except Exception as ex:
                 return await send(w, 400, json.dumps(boiler_err(ex, bb.get('token'))))
+        if path == '/api/tado/connect' and method == 'POST':  # start tado's login: the page shows the link and code
+            try:
+                tado_st['pending'] = tado_call(tado.start)
+                tado_st['err'] = None
+                return await send(w, 200, json.dumps(tado_view()))
+            except Exception as ex:
+                return await send(w, 400, json.dumps(str(ex) or repr(ex)))
+        if path == '/api/tado' and method == 'POST':
+            if jb(body).get('off'):
+                cfg.pop('tado', None)  # (what's been fetched stays, for the charts)
+                tado_st.update(pending=None, err=None, tok=None)
+                save_cfg(cfg)
+            return await send(w, 200, json.dumps(tado_view()))
+        if path == '/api/tado':  # f=h the house's hours, r each room's days, n room names, d&day= each room's hours that day, i the days kept
+            f = q.get('f')
+            if f == 'n':
+                return await send(w, 200, json.dumps(tado.load_state().get('names') or {}))
+            if f == 'i':
+                return await send(w, 200, json.dumps(sorted(int(n[3:-4]) for n in os.listdir() if n.startswith('td_') and n.endswith('.bin') and n[3:-4].isdigit())))
+            try:
+                return await send_file(w, {'h': tado.HFILE, 'r': tado.RFILE}.get(f) or 'td_%d.bin' % int(q.get('day') or 0), 'application/octet-stream')
+            except (OSError, ValueError):
+                return await send(w, 200, b'', 'application/octet-stream')
         if path == '/api/boiler':  # the boiler's hours (boiler.py): f=h the older ones, estimated from hourly averages
             try:
                 return await send_file(w, boiler.HFILE if q.get('f') == 'h' else boiler.FILE, 'application/octet-stream')
@@ -3403,13 +3427,13 @@ def share_due(sh, now):
 def share_files():
     return {'deliv': 'deliv.json', 'hist': {m: hist_name(m) for m in cfg['tanks']},
             'wx': weather.FILE, 'wxf': weather.FFILE, 'wxw': weather.WFILE, 'wxfw': weather.FWFILE, 'prices': price.FILE,
-            'boil': boiler.FILE, 'boilh': boiler.HFILE}
+            'boil': boiler.FILE, 'boilh': boiler.HFILE, 'tadoh': tado.HFILE}  # (tado: the house's hours only: room names stay here)
 
 
 def share_size_guess():
     n = 0
     f = share_files()
-    for p in [f['deliv'], f['wx'], f['wxf'], f['wxw'], f['wxfw'], f['prices'], f['boil'], f['boilh']] + list(f['hist'].values()):
+    for p in [f['deliv'], f['wx'], f['wxf'], f['wxw'], f['wxfw'], f['prices'], f['boil'], f['boilh'], f['tadoh']] + list(f['hist'].values()):
         try:
             n += os.stat(p)[6]
         except OSError:
@@ -3711,6 +3735,158 @@ async def boiler_task():
             if boiler_st['gen'] != gen:
                 break
             await asyncio.sleep(1)
+
+
+# ---------- tado's heating from tado's cloud (tado.py) ----------
+# cfg['tado'] = {'rt': the refresh token (tado hands out a new one each use: saved straight away)}. Logged in once
+# through a link and code the page shows (tado's device code login); each night yesterday's report for every room,
+# and earlier days a few at a time, within tado's daily allowance.
+tado_st = {'pending': None, 'err': None, 'at': None, 'tok': None, 'busy': False, 'ran': None}
+
+
+def tado_view():
+    c = cfg.get('tado') or {}
+    p = tado_st['pending']
+    s = tado.load_state()
+    today = weather.day_of(time.time())
+    return {'on': bool(c.get('rt')), 'pending': p and {'code': p['code'], 'link': p['link'], 'until': p['until']},
+            'err': tado_st['err'], 'at': tado_st['at'], 'busy': tado_st['busy'], 'rooms': len(s.get('names') or {}),
+            'days': len(s.get('done') or ()), 'used': s['used'][1] if s['used'][0] == today else 0, 'budget': tado.BUDGET,
+            'filling': bool(c.get('rt')) and bool(tado.plan(dict(s, used=[today, 0]), today, len(s.get('names') or {}) or 1)[1:])}
+
+
+def tado_call(fn, *a):
+    # never with_room's retry: a request tado has already answered (a login renewed, a request counted) must never be
+    # sent again because the reply then didn't fit in memory (the old refresh token would be gone with it)
+    make_room()
+    ph_on(6)
+    try:
+        return fn(*a)
+    finally:
+        ph_off(6)
+
+
+def tado_token():
+    """An access token, renewed from the refresh token when it's old (the new refresh token saved at once)."""
+    t = tado_st['tok']
+    if t and time.time() < t[1]:
+        return t[0]
+    j = tado_call(tado.refresh, cfg['tado']['rt'])
+    cfg['tado'] = dict(cfg['tado'], rt=j['refresh_token'])
+    save_cfg(cfg)
+    tado_st['tok'] = (j['access_token'], time.time() + int(j.get('expires_in') or 600) - 60)
+    return tado_st['tok'][0]
+
+
+def tado_get(host, path, s, today):
+    tado.spend(s, today)
+    tado.save_state(s)  # (counted before it's sent: a restart part-way never forgets requests made)
+    try:
+        return tado_call(tado.api, host, path, tado_token())
+    except tado.Expired:
+        tado_st['tok'] = None  # (renewed once, then asked again)
+        tado.spend(s, today)
+        tado.save_state(s)
+        return tado_call(tado.api, host, path, tado_token())
+
+
+async def tado_fetch():
+    now = time.time()
+    today = weather.day_of(now)
+    s = tado.load_state()
+    if not s.get('home') or s.get('fresh'):  # (a new login: which home, again; another home starts afresh)
+        await web_quiet()
+        hid = tado_get(tado.API, '/api/v2/me', s, today)['homes'][0]['id']
+        if s.get('home') and s['home'] != hid:
+            used = s['used']
+            tado.forget()
+            s = tado.load_state()
+            s['used'] = used
+        s['home'] = hid
+        s['fresh'] = False
+        tado.save_state(s)
+    if s.get('first') is None:
+        s['first'] = today
+    await web_quiet()
+    try:
+        rooms = tado_get(tado.HOPS, '/homes/%d/rooms' % s['home'], s, today)  # tado X
+        s['names'] = dict((str(r['id']), str(r.get('name') or r['id'])[:40]) for r in rooms)
+    except tado.Limit:
+        raise
+    except Exception:
+        zs = tado_get(tado.API, '/api/v2/homes/%d/zones' % s['home'], s, today)  # (V3+: zones)
+        s['names'] = dict((str(z['id']), str(z.get('name') or z['id'])[:40]) for z in zs if z.get('type') == 'HEATING')
+    rooms = None
+    tado.save_state(s)
+    for day in tado.plan(s, today, len(s['names'])):
+        got, hc, ha, ab = {}, [], [], None
+        for rid in sorted(s['names'], key=int):
+            await web_quiet()
+            rep = tado_get(tado.API, '/api/v2/homes/%d/zones/%s/dayReport?date=%s' % (s['home'], rid, tado.ymd(day)), s, today)
+            pr = tado.parse(rep)
+            rep = None
+            if pr is None:
+                continue  # (a report without its calls: that room left out, not counted as no heat)
+            a, b, calls, lows, hrs = pr
+            got[int(rid)] = hrs
+            hc += calls
+            ha += calls + lows
+            ab = (a, b)
+            gc.collect()
+            await asyncio.sleep(0)
+        if ab:
+            tado.save_day(day, got, hc, ha, ab[0], ab[1])
+        s['done'] = sorted(set(s.get('done') or ()) | {day})  # (all of them: tado.plan looks back to the first day)
+        tado.save_state(s)
+    tado.tidy(today)
+
+
+async def tado_task():
+    await asyncio.sleep(60)
+    while True:
+        try:
+            p = tado_st['pending']
+            if p and wlan.isconnected():
+                if time.time() > p['until']:
+                    tado_st.update(pending=None, err='the tado login ran out of time: connect again')
+                elif time.time() >= p.get('next', 0):
+                    p['next'] = time.time() + p['every']
+                    try:
+                        j = tado_call(tado.poll, p['device'])
+                    except tado.Expired as ex:
+                        tado_st.update(pending=None, err=str(ex))
+                        j = None
+                    if j:
+                        cfg['tado'] = {'rt': j['refresh_token']}
+                        save_cfg(cfg)
+                        s = tado.load_state()
+                        s['fresh'] = True  # (kept on file: a restart before the first read still looks the home up again)
+                        tado.save_state(s)
+                        tado_st.update(pending=None, err=None, ran=None,
+                                       tok=(j['access_token'], time.time() + int(j.get('expires_in') or 600) - 60))
+            c = cfg.get('tado') or {}
+            now = time.time()
+            today = weather.day_of(now)
+            if (c.get('rt') and not tado_st['pending'] and wlan.isconnected() and now > 1.7e9 and tado_st['ran'] != today
+                    and (time.gmtime(now)[3] >= 2 or tado_st['ran'] is None)):
+                tado_st['ran'] = today  # (once a day, from 2 am; and straight after connecting)
+                tado_st['busy'] = True  # (its fetches are marked 'internet fetch': with_room)
+                try:
+                    await tado_fetch()
+                    tado_st.update(err=None, at=time.time())
+                except tado.Expired as ex:
+                    cfg['tado'] = {}
+                    save_cfg(cfg)
+                    tado_st['err'] = str(ex)
+                except Exception as ex:
+                    tado_st['err'] = str(ex) or repr(ex)
+                    print('tado', repr(ex))
+                finally:
+                    tado_st['busy'] = False
+                    gc.collect()
+        except Exception as ex:
+            print('tado task', repr(ex))
+        await asyncio.sleep(2 if tado_st['pending'] else 60)
 
 
 async def price_task():
@@ -4035,7 +4211,7 @@ async def main():
         print('fix', repr(ex))
     want = None  # (an update asked for is installed by app.py, the front door, before this module is even loaded)
     tasks = ((recorder, 'recorder'), (scan_scheduler, 'scan'), (alerts, 'alerts'),
-                     (weather_task, 'weather'), (price_task, 'price'), (mqtt_task, 'mqtt'), (boiler_task, 'boiler'),
+                     (weather_task, 'weather'), (price_task, 'price'), (mqtt_task, 'mqtt'), (boiler_task, 'boiler'), (tado_task, 'tado'),
                      (net_trial_guard, 'net trial'), (update_guard, 'update guard'), (bootsel_reset, 'bootsel'), (dns_task, 'setup dns'),
                      (poke_task, 'measure now'), (share_task, 'share'))
     asyncio.create_task(keep(wifi_keeper, 'wifi'))

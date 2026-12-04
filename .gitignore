@@ -3,3 +3,7 @@ __pycache__/
 node_modules/
 .token
 config.json
+# a Pico's own files (settings, tokens, home details): never in the repo
+config.tmp
+tado.json
+boil.json

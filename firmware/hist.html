@@ -121,6 +121,21 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);co
  <div class="mut" id="blN" style="min-height:3em;margin-top:6px">&nbsp;</div>
 </div>
 </div>
+<div id="tadoSec" hidden>
+<h2>The heating (tado°)</h2>
+<div class="card">
+ <div class="mut" id="tdS" style="min-height:3em;margin-bottom:6px">&nbsp;</div>
+ <div class="mut" style="margin-bottom:4px">Each day, last 30 days: tado asking the boiler for heat, the heating on, the burner firing</div>
+ <svg id="ct1" viewBox="0 0 640 170" role="img" aria-label="Hours each day that tado asked the boiler for heat, the heating was on and the burner fired, last 30 days"></svg>
+ <div class="legend" id="tdL1"></div>
+ <div class="mut" style="margin:12px 0 4px">Through the day: average minutes in each hour, last 14 days</div>
+ <svg id="ct2" viewBox="0 0 640 170" role="img" aria-label="Average minutes in each hour of the day that tado asked for heat, the heating was on and the burner fired, last 14 days"></svg>
+ <div class="legend" id="tdL2"></div>
+ <div class="mut" style="margin:12px 0 4px">Rooms, last 7 days</div>
+ <div style="overflow-x:auto"><table id="tdRooms"></table></div>
+ <div class="mut" id="tdN" style="min-height:3em;margin-top:6px">&nbsp;</div>
+</div>
+</div>
 </div>
 <div class="pg pg_del">
 <h2>Deliveries</h2>
@@ -219,14 +234,55 @@ function niceStep(max,n){const raw=max/n,p=Math.pow(10,Math.floor(Math.log10(raw
 // ---------- chart 1: litres over time ----------
 // charts are drawn at the size they're shown, so the text stays readable on a phone
 function fit(svg,Hh){const W=Math.max(300,Math.round(svg.getBoundingClientRect().width)||640);svg.setAttribute('viewBox','0 0 '+W+' '+Hh);return W}
-let rsT=null,rsW=innerWidth;addEventListener('resize',()=>{if(innerWidth===rsW)return;rsW=innerWidth;clearTimeout(rsT);rsT=setTimeout(()=>{if(typeof A!=='undefined'&&A){drawLevel();drawMonths();drawHours();drawWeather();drawPrices();drawBoil()}},200)});
+let rsT=null,rsW=innerWidth;addEventListener('resize',()=>{if(innerWidth===rsW)return;rsW=innerWidth;clearTimeout(rsT);rsT=setTimeout(()=>{if(typeof A!=='undefined'&&A){drawLevel();drawMonths();drawHours();drawWeather();drawPrices();drawBoil();drawTado()}},200)});
 // ---------- the boiler (from Home Assistant, boiler.py) ----------
+let TD=null;  /* tado (tado.py): {h: {hour: [asked the boiler s, any call s]}, r: [[day, room, asked s, low s, temp, target]], n: {room: name}} */
+async function loadTado(g){const get=u=>fetch(u).then(r=>r.ok?r.arrayBuffer():new ArrayBuffer(0)).catch(()=>new ArrayBuffer(0));
+ const[b,br,nm]=await Promise.all([get('/api/tado?f=h'),get('/api/tado?f=r'),fetch('/api/tado?f=n').then(r=>r.ok?r.json():{}).catch(()=>({}))]);if(g!==LG)return;
+ const h={},r=[],rk={};{const v=new DataView(b);for(let i=0;i+8<=b.byteLength;i+=8)h[v.getUint32(i,true)]=[v.getUint16(i+4,true),v.getUint16(i+6,true)]}
+ {const v=new DataView(br);for(let i=0;i+12<=br.byteLength;i+=12){const t=v.getInt16(i+8,true),q=v.getInt16(i+10,true);r.push([v.getUint16(i,true),v.getUint16(i+2,true),v.getUint16(i+4,true),v.getUint16(i+6,true),t===-32768?null:t/100,q===-32768?null:q/100]);rk[v.getUint16(i,true)+'/'+v.getUint16(i+2,true)]=r.length-1}}
+ TD={h,r:Object.values(rk).map(k=>r[k]),n:nm&&typeof nm==='object'?nm:{}};drawTado()}  /* (one record per room and day: the last, if a day was read twice) */
+function drawTado(){const sec=$('tadoSec');if(!TD)return;const st=S&&S.tado||{},has=Object.keys(TD.h).length>0;sec.hidden=!has&&!st.on;if(sec.hidden)return;
+ const c1=$('ct1'),c2=$('ct2');c1.textContent='';c2.textContent='';const H1=170,W=fit(c1,H1);fit(c2,H1);const ml=46,mr=8,mt=10,mb=24,pw=W-ml-mr,ph=H1-mt-mb;
+ if(!has){[c1,c2].forEach(x=>el('text',{x:W/2,y:70,'text-anchor':'middle'},x,st.err?'Could not read tado':'The first days come in a few minutes after connecting'));$('tdS').textContent=st.err?'tado: '+st.err:'';$('tdRooms').textContent='';$('tdL1').textContent='';$('tdL2').textContent='';$('tdN').textContent='';return}
+ const t1=midnight(now),a0=addDays(t1,-29),days=[];for(let t=a0;t<=t1;t=addDays(t,1))days.push(t);
+ const bo=!!BL&&(Object.keys(BL.d).length>0),tday=t=>{let s=0,n=0;for(let h=Math.floor(t/3600);h<Math.floor(addDays(t,1)/3600);h++){const x=TD.h[h];if(x){s+=x[0];n++}}return n?{h:s/3600,n}:null};
+ const lg=bo?'<span><i style="background:var(--s1)"></i>tado asking for heat</span><span><i style="background:var(--s3);opacity:.45"></i>Heating on</span><span><i style="background:var(--s3)"></i>Burner firing</span>':'<span><i style="background:var(--s1)"></i>tado asking for heat</span>';
+ $('tdL1').innerHTML=lg;$('tdL2').innerHTML=lg;const hm=v=>Math.floor(v)+' h '+String(Math.round(v%1*60)).padStart(2,'0')+' min',tip=(r,lines)=>{r.addEventListener('pointermove',e=>showTip(e,lines));r.addEventListener('pointerdown',e=>showTip(e,lines));r.addEventListener('pointerleave',hideTip)};
+ /* each day: three bars side by side */
+ {const vals=days.map(t=>{const a=tday(t),b=bo?boilDay(t):null;return{t,a:a&&a.h,on:b&&!b.est&&b.cov?b.h+b.p:null,f:b&&!b.est&&b.cov?b.h:null}});
+  const um=Math.max(1,...vals.map(v=>Math.max(v.a||0,v.on||0))),sp=niceStep(um,3),top=Math.ceil(um/sp)*sp,y=v=>mt+ph-v/top*ph,x=t=>ml+(t-a0)/(addDays(t1,1)-a0)*pw,slot=pw/30,bw=Math.max(1,(slot-3)/(bo?3:1));
+  for(let v=0;v<=top+1e-9;v+=sp){el('line',{x1:ml,x2:W-mr,y1:y(v),y2:y(v),class:'gl'},c1);el('text',{x:ml-6,y:y(v)+4,'text-anchor':'end'},c1,+v.toFixed(2)+(v+sp>top+1e-9?' h':''))}
+  for(const v of vals){const lines=[(v.a!=null?'tado asked for heat '+hm(v.a):'tado: not read')+(v.on!=null?' · heating on '+hm(v.on)+' · burner firing '+hm(v.f):''),fmtD(v.t)];
+   [[v.a,'var(--s1)',1],[v.on,'var(--s3)',.45],[v.f,'var(--s3)',1]].slice(0,bo?3:1).forEach(([val,col,op],k)=>{if(val==null)return;const hh=Math.max(1,mt+ph-y(val));tip(el('path',{d:bar(x(v.t)+1+k*bw,mt+ph-hh,bw,hh),fill:col,opacity:op,class:'bar',tabindex:0},c1),lines)})}
+  el('line',{x1:ml,x2:W-mr,y1:mt+ph,y2:mt+ph,class:'ax'},c1);let lx=-1e9;for(let t=a0;t<=t1;t=addDays(t,7)){const xx=x(t);if(xx-lx<54)continue;lx=xx;el('text',{x:xx,y:H1-6,'text-anchor':'middle'},c1,fmtD(t))}}
+ /* through the day: average minutes each hour, last 14 days */
+ {const A1=new Array(24).fill(0),N1=new Array(24).fill(0),P=new Array(24).fill(0),F=new Array(24).fill(0),NB=new Array(24).fill(0),s0=addDays(t1,-14);
+  for(let h=Math.floor(s0/3600);h<Math.floor(t1/3600);h++){const k=new Date(h*3600000).getHours(),x=TD.h[h],r=bo&&BL.d[h],rb=r&&r[3]>=50;if(bo&&!(x&&rb))continue;  /* (with the boiler: only hours both have) */if(x){A1[k]+=x[0]/60;N1[k]++}if(rb){P[k]+=(r[0]+r[1])/60;F[k]+=r[0]/60;NB[k]++}}
+  const av=(s,n,k)=>n[k]?s[k]/n[k]:null,um=Math.max(5,...A1.map((_,k)=>Math.max(av(A1,N1,k)||0,av(P,NB,k)||0))),sp=niceStep(um,3),top=Math.ceil(um/sp)*sp,y=v=>mt+ph-v/top*ph,bx=k=>ml+k*pw/24,bw=Math.max(1,(pw/24-3)/(bo?3:1));
+  for(let v=0;v<=top+1e-9;v+=sp){el('line',{x1:ml,x2:W-mr,y1:y(v),y2:y(v),class:'gl'},c2);el('text',{x:ml-6,y:y(v)+4,'text-anchor':'end'},c2,v+(v+sp>top+1e-9?' min':''))}
+  for(let k=0;k<24;k++){const a=av(A1,N1,k),on=av(P,NB,k),f=av(F,NB,k),lines=[(a!=null?'tado asked '+Math.round(a)+' min':'')+(on!=null?' · heating on '+Math.round(on)+' min · firing '+Math.round(f)+' min':''),'on average, '+String(k).padStart(2,'0')+':00 to '+String((k+1)%24).padStart(2,'0')+':00'];
+   [[a,'var(--s1)',1],[on,'var(--s3)',.45],[f,'var(--s3)',1]].slice(0,bo?3:1).forEach(([val,col,op],j)=>{if(!val||val<0.3)return;const hh=mt+ph-y(val);tip(el('path',{d:bar(bx(k)+1.5+j*bw,mt+ph-hh,bw,hh),fill:col,opacity:op,class:'bar',tabindex:0},c2),lines)})}
+  el('line',{x1:ml,x2:W-mr,y1:mt+ph,y2:mt+ph,class:'ax'},c2);for(let k=0;k<24;k+=3)el('text',{x:bx(k)+pw/48,y:H1-6,'text-anchor':'middle'},c2,String(k).padStart(2,'0'))}
+ /* rooms, last 7 days */
+ {const td=new Date(t1*1000),d1=Math.round(Date.UTC(td.getFullYear(),td.getMonth(),td.getDate())/86400000)-10957,t=$('tdRooms');t.textContent='';const by={};
+  for(const [d,rm,a,lw,tp,tg] of TD.r){if(d<d1-7||d>=d1)continue;const o=by[rm]||(by[rm]={a:0,l:0,t:[],g:[]});o.a+=a*60;o.l+=lw*60;  /* (minutes) */if(tp!=null)o.t.push(tp);if(tg!=null)o.g.push(tg)}
+  const rows=Object.entries(by).sort((x,y)=>y[1].a-x[1].a),avg=l=>l.length?l.reduce((s,v)=>s+v,0)/l.length:null,mx=Math.max(1,...rows.map(r=>r[1].a));
+  if(rows.length){const hd=t.insertRow();['Room','Asked for heat','Valve just open','Average temperature','Average target'].forEach(x=>{const th=document.createElement('th');th.textContent=x;hd.appendChild(th)});
+   for(const [rm,o] of rows){const tr=t.insertRow(),at=avg(o.t),ag=avg(o.g);tr.insertCell().textContent=TD.n[rm]||'Room '+rm;
+    const c=tr.insertCell();c.innerHTML='<span style="display:inline-block;height:8px;border-radius:2px;background:var(--s1);vertical-align:middle;margin-right:6px;width:'+Math.round(60*o.a/mx)+'px"></span>'+hm(o.a/3600);
+    tr.insertCell().textContent=hm(o.l/3600);tr.insertCell().textContent=at!=null?at.toFixed(1)+' °C':'–';tr.insertCell().textContent=ag!=null?ag.toFixed(1)+' °C':'–'}}}
+ /* the words */
+ {let a=0,on=0,f=0,n=0;for(let t=addDays(t1,-7);t<t1;t=addDays(t,1)){const x=tday(t),b=bo?boilDay(t):null;if(!x||!b||b.est||b.cov<b.n-1||x.n<b.n-1)continue;  /* (whole days both have) */a+=x.h;on+=b.h+b.p;f+=b.h;n++}
+  let a7=0;for(let t=addDays(t1,-7);t<t1;t=addDays(t,1)){const x=tday(t);if(x)a7+=x.h}
+  $('tdS').textContent='Last 7 days: tado asked the boiler for heat for '+hm(a7)+(n?' · on the '+(n===1?'day':n+' days')+' with the boiler\'s readings too: asked '+hm(a)+', heating on '+hm(on)+', burner firing '+hm(f)+' ('+(a?Math.round(100*f/a):0)+'% of the time tado asked)':'')+(st.err?' · tado: '+st.err:'');
+  $('tdN').textContent='"Asking for heat" is tado\'s own word for a room wanting the boiler (its medium and high calls). A room calling only "low" has its valve just open and the boiler is left off, shown here as "valve just open". The heating can be on a little less than tado asks (rooms share the same hours) or a little more (hot water, and the pump running on after a burn).'}}
 let BL=null;  /* {d: {hour: [firing s, pump s, starts, covered %]} worked out from every reading, e: {hour: firing s} estimated from hourly averages (older hours)} */
 async function loadBoil(g){const get=u=>fetch(u).then(r=>r.ok?r.arrayBuffer():new ArrayBuffer(0)).catch(()=>new ArrayBuffer(0));
  const[b,bh]=await Promise.all([get('/api/boiler'),get('/api/boiler?f=h')]);if(g!==LG)return;const d={},e={};
  {const v=new DataView(b);for(let i=0;i+10<=b.byteLength;i+=10)d[v.getUint32(i,true)]=[v.getUint16(i+4,true),v.getUint16(i+6,true),v.getUint8(i+8),v.getUint8(i+9)]}
  {const v=new DataView(bh);for(let i=0;i+6<=bh.byteLength;i+=6)e[v.getUint32(i,true)]=v.getUint16(i+4,true)}
- BL={d,e};drawBoil()}
+ BL={d,e};drawBoil();drawTado()}  /* (tado's charts compare with the boiler: drawn again once it's in) */
 /* a day's firing: {h hours, st starts (detail only), est: some hours only estimated, cov: hours with readings} */
 /* (cov: hours' worth read, a part-read hour counting its part; n: the day's hours, 23 or 25 when the clocks change) */
 function boilDay(t){const h0=Math.floor(t/3600),h1=Math.floor(addDays(t,1)/3600),r={h:0,p:0,st:0,est:false,cov:0,n:h1-h0};
@@ -712,7 +768,7 @@ async function load(){const g=++LG;FITGEN++;
  $('ttl').textContent=T.name;
  $('sub').textContent=(P.length?'Readings since '+fmtDY(P[0][0])+' · '+(A.span<1?Math.round(A.span*24)+' hours':Math.round(A.span)+' days'):'No readings saved yet')+(late.length?' · readings for '+late.join(', ')+' (held level before then)':'');
  const rg=$('rng');rg.textContent='';[['7','7 days'],['30','30 days'],['365','1 year'],['all','All']].forEach(([k,n])=>{const b=document.createElement('button');b.textContent=n;b.setAttribute('aria-pressed',k===R);b.onclick=()=>{R=k;try{localStorage.hawkiRange=k}catch(e){}[...rg.children].forEach(c=>c.setAttribute('aria-pressed',c===b));drawLevel()};rg.appendChild(b)});
- tiles();drawLevel();drawMonths();drawHours();loadWx(g);loadPrices(g);loadBoil(g)}
+ tiles();drawLevel();drawMonths();drawHours();loadWx(g);loadPrices(g);loadBoil(g);loadTado(g)}
 function run(){const p=load(),g=LG;p.catch(e=>{if(g===LG)$('sub').textContent='Could not load: '+e})}  /* (an older load's error never overwrites a newer one's page) */
 try{R=localStorage.hawkiRange||'30'}catch(e){}
 /* Usage | Costs | Deliveries: sub-pages, the choice remembered; charts are drawn when their page shows */
@@ -720,7 +776,7 @@ const PGS={use:'',cost:'#costs',del:'#deliveries'};let PG='use';try{const v=loca
 function page(k,quiet){PG=k;try{localStorage.hawkiPage=k}catch(e){}history.replaceState(null,'',location.pathname+location.search+PGS[k]);document.querySelectorAll('.pg').forEach(d=>d.hidden=!d.classList.contains('pg_'+k));
  document.querySelectorAll('#pgs button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.pg===k));
  if(k==='del'&&FITPEND&&!quiet)fitCap();
- if(quiet||typeof A==='undefined'||!A)return;if(k==='use'){drawLevel();drawMonths();drawHours();drawWeather();drawBoil()}else if(k==='cost')drawPrices()}
+ if(quiet||typeof A==='undefined'||!A)return;if(k==='use'){drawLevel();drawMonths();drawHours();drawWeather();drawBoil();drawTado()}else if(k==='cost')drawPrices()}
 page(PG,true);
 run();
 </script></body></html>

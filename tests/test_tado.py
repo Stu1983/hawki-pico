@@ -1,0 +1,147 @@
+"""python3 tests/test_tado.py - tado's heating (firmware/tado.py): day reports -> hours, files, the daily allowance,
+and the login / API answers (tado's servers stood in for)."""
+import os, sys, json, struct, tempfile, calendar
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'firmware'))
+import tado as T
+fails = 0
+
+
+def ok(c, m):
+    global fails
+    print(('ok   ' if c else 'FAIL ') + m)
+    fails += 0 if c else 1
+
+
+Z = lambda t: '%04d-%02d-%02dT%02d:%02d:%02d.000Z' % __import__('time').gmtime(t)[:6]
+DAY0 = calendar.timegm((2026, 12, 3, 0, 0, 0))
+
+
+def report(calls, temps=None, settings=None, day0=DAY0, hours=24):
+    """A day report shaped as tado's: calls [(from, to, 'HIGH'|'MEDIUM'|'LOW')] in seconds after midnight."""
+    a, b = day0 - 900, day0 + hours * 3600 + 900
+    iv, t = [], a
+    for s, e, v in sorted(calls):
+        if day0 + s > t:
+            iv.append({'from': Z(t), 'to': Z(day0 + s), 'value': 'NONE'})
+        iv.append({'from': Z(day0 + s), 'to': Z(day0 + e), 'value': v})
+        t = day0 + e
+    iv.append({'from': Z(t), 'to': Z(b), 'value': 'NONE'})
+    temps = temps if temps is not None else [(k * 900, 18.0) for k in range(-1, hours * 4 + 1)]
+    settings = settings or [(-900, hours * 3600 + 900, 'ON', 18.0)]
+    return {'interval': {'from': Z(a), 'to': Z(b)}, 'hoursInDay': hours, 'zoneType': 'HEATING',
+            'callForHeat': {'dataIntervals': iv},
+            'measuredData': {'insideTemperature': {'dataPoints': [{'timestamp': Z(day0 + s), 'value': {'celsius': c}} for s, c in temps]}},
+            'settings': {'dataIntervals': [{'from': Z(day0 + s), 'to': Z(day0 + e), 'value': {'type': 'HEATING', 'power': p, 'temperature': {'celsius': g}} if p == 'ON' else {'type': 'HEATING', 'power': 'OFF'}} for s, e, p, g in settings]}}
+
+
+ok(T.iso_t('2026-12-03T06:29:56.000Z') == DAY0 + 6 * 3600 + 29 * 60 + 56 and isinstance(T.iso_t('2026-12-03T06:29:56.600Z'), int), 'tado times: whole seconds')
+r = report([(6 * 3600 + 1800, 7 * 3600 + 1800, 'HIGH'), (13 * 3600, 14 * 3600, 'LOW')])
+a, b, calls, lows, hrs = T.parse(r)
+ok((a, b) == (DAY0, DAY0 + 86400), 'the day is the report\'s, less the 15 minutes either side')
+h6 = DAY0 // 3600 + 6
+ok(hrs[h6][0] == 1800 and hrs[h6 + 1][0] == 1800 and hrs[h6 + 7][1] == 3600 and hrs[h6 + 7][0] == 0, 'HIGH asks the boiler; LOW is kept apart')
+ok(len(hrs) == 24 and abs(hrs[h6][2] - 18.0) < 1e-9 and hrs[h6][3] == 18.0, 'every hour, with its temperature and target')
+r2 = report([(-600, 1800, 'MEDIUM'), (86000, 86400 + 600, 'HIGH')])
+a2, b2, c2, l2, h2 = T.parse(r2)
+ok(sum(v[0] for v in h2.values()) == 1800 + 400, 'calls running over the day\'s edges: only the part within the day')
+ok(T.per_hour([(0, 7200), (3600, 5400), (100, 200)], 0, 10800) == {0: 3600, 1: 3600}, 'overlapping calls (two rooms at once) count once')
+off = report([], settings=[(-900, 12 * 3600, 'ON', 20.0), (12 * 3600, 86400 + 900, 'OFF', 0)])
+ao, bo, co, lo, ho = T.parse(off)
+ok(ho[DAY0 // 3600 + 3][3] == 20.0 and ho[DAY0 // 3600 + 15][3] is None, 'a room switched off has no target')
+gap = report([], temps=[(k * 900, 15.0 + (k % 2)) for k in range(0, 8)])
+ag, bg, cg, lg, hg = T.parse(gap)
+ok(abs(hg[DAY0 // 3600][2] - 15.5) < 1e-9 and hg[DAY0 // 3600 + 5][2] is None, 'temperature: the hour\'s average; none where there were no readings')
+spring = report([], day0=calendar.timegm((2026, 3, 29, 0, 0, 0)), hours=23)
+asp, bsp, _, _, hsp = T.parse(spring)
+ok(bsp - asp == 23 * 3600 and len(hsp) == 23, 'the day the clocks go forward: 23 hours')
+
+nocall = report([]);
+del nocall['callForHeat']
+ok(T.parse(nocall) is None, 'a report without its calls: unknown (left out), not "no heat"')
+w = report([], settings=[(-900, 60, 'ON', 10.0), (60, 3600, 'OFF', 0), (3600, 7200, 'ON', 30.0), (7200, 86400 + 900, 'OFF', 0)])
+sw = T.summary(T.parse(w)[4])
+ok(abs(sw[3] - (10 * 60 + 30 * 3600) / 3660) < 1e-6, 'the day\'s target: weighted by the time the room was on (%.2f)' % sw[3])
+d = tempfile.mkdtemp()
+rooms = {2: hrs, 7: T.parse(report([(6 * 3600, 7 * 3600, 'HIGH'), (20 * 3600, 21 * 3600, 'MEDIUM')]))[4]}
+hc = calls + T.parse(report([(6 * 3600, 7 * 3600, 'HIGH'), (20 * 3600, 21 * 3600, 'MEDIUM')]))[2]
+T.save_day(9467, rooms, hc, hc + lows, a, b, d)
+hb = open(os.path.join(d, T.HFILE), 'rb').read()
+n = struct.calcsize(T.HREC)
+hh = [struct.unpack_from(T.HREC, hb, i) for i in range(0, len(hb), n)]
+ok(len(hh) == 24 and sum(x[1] for x in hh) == 3600 + 1800 + 3600 and sum(x[2] for x in hh) == sum(x[1] for x in hh) + 3600,
+   'the house: asked the boiler 2.5 h (06:00-07:30 once, though both rooms called), 1 h more counting LOW')
+rb = open(os.path.join(d, T.RFILE), 'rb').read()
+rr = [struct.unpack_from(T.RREC, rb, i) for i in range(0, len(rb), struct.calcsize(T.RREC))]
+ok([(x[0], x[1], x[2], x[3]) for x in rr] == [(9467, 2, 60, 60), (9467, 7, 120, 0)] and rr[0][4] == 1800 and rr[0][5] == 1800,
+   'each room\'s day: boiler and LOW minutes, temperature and target x100')
+r24 = T.summary(T.parse(report([(-900, 86400 + 900, 'HIGH')]))[4])
+T.save_day(9468, {3: T.parse(report([(-900, 86400 + 900, 'HIGH')]))[4]}, [], [], DAY0, DAY0 + 86400, d)
+rb2 = open(os.path.join(d, T.RFILE), 'rb').read()
+ok(struct.unpack_from(T.RREC, rb2, len(rb2) - 12)[2] == 1440, 'a room calling all day: 24 hours, not cut short')
+db = open(os.path.join(d, 'td_9467.bin'), 'rb').read()
+ok(len(db) == 48 * struct.calcsize(T.DREC) and struct.unpack_from(T.DREC, db, 6 * 7) == (2, 6, 30, 0, 90, 90), 'each room\'s hours (7 bytes each)')
+with open(os.path.join(d, T.RFILE), 'ab') as f:
+    f.write(b'xyz')  # (a record cut short by a power cut)
+T.save_day(9469, {3: T.parse(report([]))[4]}, [], [], DAY0, DAY0 + 86400, d)
+rb3 = open(os.path.join(d, T.RFILE), 'rb').read()
+ok(len(rb3) % 12 == 0 and struct.unpack_from(T.RREC, rb3, len(rb3) - 12)[:2] == (9469, 3), 'a record cut short is mended before the next day is added')
+open(os.path.join(d, 'td_9000.bin'), 'w').close()
+T.tidy(9470, d)
+ok(not os.path.exists(os.path.join(d, 'td_9000.bin')) and os.path.exists(os.path.join(d, 'td_9467.bin')), 'rooms\' hours older than 31 days go')
+
+s = {'used': [0, 0], 'done': [], 'first': 9500}
+ok(T.plan(s, 9500, 18) == [9499, 9498, 9497], 'with 18 rooms: yesterday and two days before (3 x 18 + 1 within 60)')
+s['done'] = [9499, 9498, 9497]
+ok(T.plan(s, 9500, 18) == [9496, 9495, 9494], 'next: the next days back')
+s['done'] = list(range(9500 - 31, 9500))
+ok(T.plan(s, 9501, 18) == [9500], 'all filled in: only yesterday')
+s2 = {'used': [9500, 50], 'done': [], 'first': 9500}
+ok(T.plan(s2, 9500, 18) == [], 'requests already used today: nothing more')
+try:
+    T.spend({'used': [9500, T.BUDGET]}, 9500)
+    ok(False, 'never past the day\'s allowance')
+except T.Limit:
+    ok(True, 'never past the day\'s allowance')
+s3 = {'used': [9499, T.BUDGET]}
+T.spend(s3, 9500)
+ok(s3['used'] == [9500, 1], 'a new day: the count starts again')
+
+# the login and the API, tado's servers stood in for
+answers = []
+T.req = lambda host, method, path, body=None, token=None, **k: answers.pop(0)
+answers.append((200, json.dumps({'device_code': 'DEV', 'user_code': 'ABC123', 'verification_uri_complete': 'https://login.tado.com/oauth2/device?user_code=ABC123', 'interval': 5, 'expires_in': 300}).encode()))
+st = T.start()
+ok(st['code'] == 'ABC123' and st['device'] == 'DEV' and st['every'] == 5 and st['link'].endswith('ABC123'), 'a login started: link and code')
+answers.append((400, b'{"error":"authorization_pending"}'))
+ok(T.poll('DEV') is None, 'not approved yet: waits')
+answers.append((400, b'{"error":"expired_token"}'))
+try:
+    T.poll('DEV')
+    ok(False, 'ran out of time: said')
+except T.Expired as ex:
+    ok('ran out of time' in str(ex), 'ran out of time: said')
+answers.append((200, b'{"access_token":"A","refresh_token":"R2","expires_in":599}'))
+ok(T.poll('DEV')['refresh_token'] == 'R2', 'approved: the tokens')
+answers.append((400, b'{"error":"invalid_grant"}'))
+try:
+    T.refresh('R')
+    ok(False, 'a refresh token no longer valid: connect again')
+except T.Expired:
+    ok(True, 'a refresh token no longer valid: connect again')
+answers.append((429, b'{}'))
+try:
+    T.api(T.API, '/x', 'A')
+    ok(False, 'tado says too many: stops for the day')
+except T.Limit:
+    ok(True, 'tado says too many: stops for the day')
+answers.append((200, b'[{"id": 2, "name": "Room"}]'))
+ok(T.api(T.HOPS, '/homes/1/rooms', 'A') == [{'id': 2, 'name': 'Room'}], 'an answer read')
+ok(T._form({'a': 'x y&z', 'b': 1}) == 'a=x%20y%26z&b=1', 'form fields escaped')
+answers.append((400, b'{"error":"invalid_request for someone@example.com"}'))
+try:
+    T.poll('DEV')
+except T.Expired as ex:
+    ok('@' not in str(ex) and 'example' not in str(ex), 'an error from tado shows its code word only: %s' % ex)
+
+print('\n%d failed' % fails if fails else '\nall passed')
+sys.exit(1 if fails else 0)
