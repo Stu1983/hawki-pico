@@ -2590,6 +2590,21 @@ async def send(w, code, body, ctype='application/json'):
     await asyncio.wait_for(w.drain(), 20)  # a client that stops reading can't hold a slot forever
 
 
+SEND_CHUNK = 4096  # bytes of a file handed to the connection at a time. Each goes through wait_for (a browser that
+# stops reading can't hold a connection for ever), which costs ~20 ms a time on the Pico: at 1024 that capped every
+# file at ~50 KB/s where the link does ~150 (measured, v1.3.104: a server with no wait_for sent the same file 3x faster,
+# whatever its chunk size)
+
+
+def _rd(f, left):
+    # the next piece of a file being sent: SEND_CHUNK, or 1 KB at a time if the heap has no room in one piece for that
+    try:
+        return f.read(min(SEND_CHUNK, left))
+    except MemoryError:
+        gc.collect()
+        return f.read(min(1024, left))
+
+
 async def send_parts(w, name, segs, ctype):
     """Parts of a file as one answer: segs [(offset, length)] (tado.room_segs), exactly their total."""
     total = 0
@@ -2602,7 +2617,7 @@ async def send_parts(w, name, segs, ctype):
             for off, left in segs:
                 f.seek(off)
                 while left > 0:
-                    chunk = f.read(min(1024, left))
+                    chunk = _rd(f, left)
                     if not chunk:
                         w.ka = False  # (the file changed under it: short of the length said, so closed)
                         return
@@ -2623,7 +2638,7 @@ async def send_file(w, name, ctype, cache='no-store', etag=None, more=''):
     try:         # sent, and on a kept connection anything past the length would be read as the next answer's start)
         with open(name, 'rb') as f:
             while left > 0:
-                chunk = f.read(min(1024, left))
+                chunk = _rd(f, left)
                 if not chunk:
                     break
                 left -= len(chunk)

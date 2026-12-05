@@ -14,8 +14,8 @@ def ok(c, m):
 
 
 src = open(os.path.join(ROOT, 'firmware', 'core.py')).read()
-keep = [x for x in ast.parse(src).body if isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef)) and x.name in ('gz_of', 'send_page', 'send_file', 'takes_gzip', '_conn')]
-g = {'os': os, 'asyncio': asyncio, 'VERSION': '9.9.9'}
+keep = [x for x in ast.parse(src).body if isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef)) and x.name in ('gz_of', 'send_page', 'send_file', 'takes_gzip', '_conn', '_rd')]
+g = {'os': os, 'asyncio': asyncio, 'VERSION': '9.9.9', 'SEND_CHUNK': 4096, 'gc': __import__('gc')}
 exec(compile(ast.Module(keep, []), 'core.py', 'exec'), g)
 
 

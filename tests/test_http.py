@@ -19,7 +19,7 @@ def ok(c, m):
 
 ms = [0]
 T = types.SimpleNamespace(ticks_ms=lambda: ms[0], ticks_add=lambda a, b: a + b, ticks_diff=lambda a, b: a - b, time=lambda: 1795400000)
-names = ('handle', 'serve1', '_conn', 'KA_IDLE_MS', 'KA_MOST', 'KA_REQS', 'send', 'parse_q', 'jb', 'BadRequest', '_Req', '_Resp', 'LOADS', 'ICON_PATHS', 'WEB_MANIFEST', 'MUTATING', 'read_body_to')
+names = ('handle', 'serve1', '_conn', 'KA_IDLE_MS', 'KA_MOST', 'KA_REQS', 'SEND_CHUNK', '_rd', 'send', 'parse_q', 'jb', 'BadRequest', '_Req', '_Resp', 'LOADS', 'ICON_PATHS', 'WEB_MANIFEST', 'MUTATING', 'read_body_to')
 saved = []
 g = {**__import__('_phstub').STUB, 'time': T, 'asyncio': asyncio, 'json': json, 'os': os, 'gc': __import__('gc'), 'conns': [0], 'on_ap': lambda p: False,
      'net_proof': lambda: None, 'page_s': [None], 'mono_s': lambda: 0, 'cfg': {'tanks': {}, 'pin': 'x'}, 'TOKEN': 'tok',
@@ -155,11 +155,11 @@ class GW(KW):
 
 
 for how in ('grow', 'shrink'):
-    open(fn, 'wb').write(b'x' * 8192)
+    open(fn, 'wb').write(b'x' * 20000)
     gw = GW(how)
     asyncio.run(g['send_file'](gw, fn, 'application/octet-stream'))
     bodylen = len(gw.out.split(b'\r\n\r\n', 1)[1])
-    ok((bodylen == 8192 and gw.ka and b'APPEND' not in gw.out) if how == 'grow' else (bodylen < 8192 and not gw.ka),
+    ok((bodylen == 20000 and gw.ka and b'APPEND' not in gw.out) if how == 'grow' else (bodylen < 20000 and not gw.ka),
        'a file that %ss while it is sent: %s (%d bytes)' % (how, 'exactly the length said, still kept' if how == 'grow' else 'short, so the connection is not kept', bodylen))
 for hd in (b'Content-Length: 5\r\nContent-Length: 0', b'Content-Length : 19', b'Transfer-Encoding : chunked', b'Content-Length: 0'):
     w, hs = conn([b'GET /nope HTTP/1.1\r\n' + hd + b'\r\n\r\n', b'GET /nope HTTP/1.1\r\n\r\n'])
@@ -174,6 +174,19 @@ ok(bd == allb[:4] + allb[1000:4000] + allb[9000:10240] and b'Content-Length: 424
 gw = KW(); gw.ka = True; gw.done = False
 asyncio.run(g['send_parts'](gw, fn, [[0, 4], [10000, 5000]], 'application/octet-stream'))
 ok(not gw.ka, '...parts past the end of the file (it changed): short, so not kept')
+class TightFile:  # a heap with no 4 KB in one piece: reads over 1 KB fail
+    def __init__(self):
+        self.asked = []
+
+    def read(self, n):
+        self.asked.append(n)
+        if n > 1024:
+            raise MemoryError()
+        return b'y' * n
+
+
+tf = TightFile()
+ok(g['_rd'](tf, 9000) == b'y' * 1024 and tf.asked == [4096, 1024] and g['_rd'](TightFile(), 300) == b'y' * 300, 'no room for a 4 KB piece: 1 KB at a time instead, never a failed page')
 g['KA_IDLE_MS'] = 60
 T.ticks_ms = lambda: int(__import__('time').monotonic() * 1000)
 w, hs = conn([G1], hang=True)
