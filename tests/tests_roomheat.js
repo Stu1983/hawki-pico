@@ -4,7 +4,7 @@ process.env.TZ = 'UTC';
 const fs = require('fs'), path = require('path');
 const s = fs.readFileSync(path.join(__dirname, '..', 'firmware', 'hist.html'), 'utf8');
 const grab = n => { const i = s.indexOf('function ' + n + '('); if (i < 0) throw new Error('no ' + n); let d = 0; const j = s.indexOf('{', i); for (let k = j; k < s.length; k++) { if (s[k] === '{') d++; else if (s[k] === '}') { d--; if (!d) return s.slice(i, k + 1) } } };
-eval(['rqBlock', 'rqDecode', 'rqaDecode', 'outsideAt', 'roomHeat'].map(grab).join('\n'));
+eval(['rqBlock', 'rqDecode', 'rqaDecode', 'outsideAt', 'roomHeat', 'roomOil'].map(grab).join('\n'));
 let fails = 0;
 const ok = (c, what) => { console.log((c ? 'ok   ' : 'FAIL ') + what); if (!c) fails++ };
 const q4 = c => c == null ? 255 : Math.round((c + 10) * 4);
@@ -58,6 +58,33 @@ ok(outsideAt(wx, T0 + 6 * 3600) === 2 && outsideAt(wx, T0 + 15 * 3600) === 10 &&
   ok(h.k != null && h.k > 0.005 && h.k < 0.04 && h.kH > 24, 'cooling with no heat: ' + (h.k || 0).toFixed(3) + ' an hour (' + h.kH.toFixed(0) + ' h)');
   const none = roomHeat({ T, G: [], C: [] }, wx);
   ok(none.upN === 0 && none.kN === 0, 'quarter hours without their target or call recorded: used for neither');
+}
+// the burner's firing shared among the rooms with their heating on (roomOil)
+{ const H = 3600, a = T0;  // four hours: both rooms on, A alone, none on, both again (B for half)
+  const qA = { T: [], G: [], C: [[a, 1, a + H], [a + H, 2, a + 2 * H], [a + 2 * H, 0, a + 3 * H], [a + 3 * H, 3, a + 4 * H]] },
+        qB = { T: [], G: [], C: [[a, 2, a + H], [a + H, 0, a + 3 * H], [a + 3 * H, 1, a + 3.5 * H], [a + 3.5 * H, 0, a + 4 * H]] };
+  for (const q of [qA, qB]) for (let t = a; t < a + 4 * H; t += 900) q.T.push([t, 18]);
+  const h0 = a / H, BLx = { d: { [h0]: [600, 0, 1, 100], [h0 + 1]: [900, 0, 1, 100], [h0 + 2]: [300, 0, 1, 100], [h0 + 3]: [10, 0, 0, 20] }, e: { [h0 + 3]: 1200 } };
+  const o = roomOil({ 3: qA, 7: qB }, BLx);
+  ok(Math.abs(o.s[3] - (300 + 900 + 800)) < 1e-6 && Math.abs(o.s[7] - (300 + 400)) < 1e-6 && o.none === 300 && o.tot === 600 + 900 + 300 + 1200,
+    'the burner shared: equally while both are on (a low call counts as on), all to the one on alone, firing with none on kept apart, a part-read hour from its estimate (' + JSON.stringify(o.s) + ', none ' + o.none + ')');
+  ok(Math.abs(o.s[3] + o.s[7] + o.none - o.tot) < 1e-6, '...every second of firing accounted for once');
+  // a day tado's reports are missing for: its firing not known, never "no room calling"
+  const gapA = { T: [[a, 18], [a + 2 * H, 18]], G: [], C: [[a, 2, a + H], [a + 2 * H, 2, a + 3 * H]] };
+  const og = roomOil({ 3: gapA }, { d: { [h0]: [600, 0, 1, 100], [h0 + 1]: [600, 0, 1, 100], [h0 + 2]: [300, 0, 1, 100] }, e: {} });
+  ok(og.unk === 600 && og.none === 0 && og.tot === 900 && og.s[3] === 900, 'an hour no room was read for: its firing kept apart as not known, not as "no room calling" (' + JSON.stringify(og) + ')');
+  // Codex's cases: a room there whose calls are missing for the hour; an hour with only its first quarter's calls
+  const mB = { T: [[a, 18], [a + 900, 18]], G: [], C: [] };
+  const o1 = roomOil({ 3: { T: [[a, 18]], G: [], C: [[a, 2, a + H]] }, 7: mB }, { d: { [h0]: [600, 0, 1, 100] }, e: {} });
+  const o2 = roomOil({ 3: { T: [[a, 18]], G: [], C: [[a, 0, a + 900]] } }, { d: { [h0]: [600, 0, 1, 100] }, e: {} });
+  ok(o1.unk === 600 && o1.s[3] === 0 && o2.unk === 600 && o2.none === 0, "a room there with its calls missing, or only one quarter's calls: the hour not known (" + o1.unk + ', ' + o2.unk + ')');
+  // ...a room's whole report missing between days it has (it existed): not known; a room added part-way: not expected before
+  const full = h => ({ T: [[a + h * H, 18]], C: [[a + h * H, 2, a + (h + 1) * H]] });
+  const A3 = { T: [0, 1, 2].map(h => [a + h * H, 18]), G: [], C: [[a, 2, a + 3 * H]] }, B2 = { T: [[a, 18], [a + 2 * H, 18]], G: [], C: [[a, 2, a + H], [a + 2 * H, 2, a + 3 * H]] };
+  const o3 = roomOil({ 3: A3, 7: B2 }, { d: { [h0 + 1]: [600, 0, 1, 100] }, e: {} });
+  const Bnew = { T: [[a + 2 * H, 18]], G: [], C: [[a + 2 * H, 2, a + 3 * H]] };
+  const o4 = roomOil({ 3: A3, 7: Bnew }, { d: { [h0 + 1]: [600, 0, 1, 100] }, e: {} });
+  ok(o3.unk === 600 && o3.s[3] === 0 && o4.unk === 0 && o4.s[3] === 600, "a room's report missing between its others: not known (" + o3.unk + "); a room added later: not expected before it (" + o4.s[3] + ')');
 }
 console.log(fails ? '\n' + fails + ' failed' : '\nall passed');
 process.exit(fails ? 1 : 0);
