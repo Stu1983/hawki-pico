@@ -36,6 +36,12 @@ class _Reader:
         return c  # (an int: bytes indexing)
 
     def nb(self, end_ok=False):  # the next character that isn't white space
+        i = self.i
+        if i < len(self.b):  # (the usual case, straight from the piece in hand: no call to ch())
+            c = self.b[i]
+            if c > 32:
+                self.i = i + 1
+                return c
         c = self.ch(end_ok)
         while c in (32, 9, 10, 13):
             c = self.ch(end_ok)
@@ -112,6 +118,20 @@ class _Str:
 
 
 def _string(r, keep):
+    # the usual string, whole in the piece in hand, plain ASCII with no escapes: found and checked in one go (v1.3.109:
+    # a character at a time through _Str, a day report took 6.4 s to read on the Pico and the room list 3.7 s, the Pico
+    # answering nobody meanwhile). Anything else (an escape, a control character, not ASCII, or running past the piece)
+    # goes the careful way, exactly as before.
+    b, i = r.b, r.i
+    j = b.find(b'"', i)
+    if j >= 0:
+        if j == i:
+            r.i = j + 1
+            return '' if keep else None
+        seg = b[i:j]
+        if b'\\' not in seg and min(seg) >= 32 and max(seg) < 128:
+            r.i = j + 1
+            return seg.decode() if keep else None
     s = _Str(r)
     if not keep:
         while s.read(512):
@@ -213,7 +233,15 @@ def _value(r, c, path, mode, keep, drop, hooks=None):
     if c in (44, 58, 93, 125, -1):
         raise ValueError('bad JSON: a value expected')
     s = bytearray([c])  # a number, true, false or null: up to the next , } ] or space
-    while True:
+    b, i, n = r.b, r.i, len(r.b)
+    while i < n:  # (from the piece in hand, no call a character)
+        c = b[i]
+        if c == 44 or c == 125 or c == 93 or c == 32 or c == 9 or c == 10 or c == 13:
+            break
+        s.append(c)
+        i += 1
+    r.i = i
+    while True:  # (the terminator, or on into the next piece)
         c = r.ch(True)
         if c in (44, 125, 93, 32, 9, 10, 13, -1):
             break

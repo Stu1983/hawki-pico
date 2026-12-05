@@ -209,5 +209,48 @@ try:
     ok(False, 'a trickling server: given up')
 except OSError as ex:
     ok(clock[0] - 1000 <= 28 and 'took too long' in str(ex), 'a server trickling a byte at a time: given up at the deadline (%d s)' % (clock[0] - 1000))
+# the fast paths (v1.3.109: plain strings, numbers and the next character straight from the piece in hand) against
+# json.loads, the reply arriving in pieces of every size, so every string and number is also met split across pieces
+import io
+rndF = random.Random(11)
+
+
+def _val(d=0):
+    k = rndF.random()
+    if d > 4 or k < 0.25:
+        return rndF.choice([0, -1, 3.5, 1e10, -2.5e-3, 123456, True, False, None, '', 'abc', 'with "quote"', 'back\\slash', 'tab\tnew\nline',
+                            '\u00e9 \u00fcn\u00ef', 'emoji \U0001F600', 'x' * rndF.randint(0, 700)])
+    if k < 0.6:
+        return dict((rndF.choice(['a', 'b', 'id', 'name', 'k \u00e9', 'q"k']) + str(rndF.randint(0, 3)), _val(d + 1)) for _ in range(rndF.randint(0, 5)))
+    return [_val(d + 1) for _ in range(rndF.randint(0, 5))]
+
+
+def _run(data, chunk, whole=True):
+    f = io.BytesIO(data)
+    try:
+        return J.load(lambda n: f.read(min(n, chunk)), b'', None, (), whole)
+    except ValueError as ex:
+        return 'ERR'
+
+
+bad = 0
+for it in range(600):
+    v = _val()
+    data = json.dumps(v, ensure_ascii=rndF.random() < 0.5, separators=rndF.choice([(',', ':'), (', ', ': ')])).encode()
+    for chunk in (1, 2, 5, 61, 512):
+        if _run(data, chunk) != v:
+            bad += 1
+    if len(data) > 3:  # ...and broken: refused whatever the pieces, as json.loads refuses it
+        k = rndF.randrange(len(data))
+        brk = data[:k] + bytes([rndF.choice([0, 9, 34, 92, 44, 125, 93, 128, 255])]) + data[k + 1:]
+        try:
+            want = json.loads(brk.decode())
+        except (ValueError, UnicodeDecodeError):
+            want = 'ERR'
+        got = set(repr(_run(brk, c)) for c in (1, 7, 512))
+        if len(got) != 1 or (want == 'ERR') != (got == {repr('ERR')}):
+            bad += 1
+ok(bad == 0, '600 random documents in pieces of 1, 2, 5, 61 and 512 bytes read as json.loads reads them; broken ones refused alike (%d wrong)' % bad)
+
 print('\n%d failed' % fails if fails else '\nall passed')
 sys.exit(1 if fails else 0)
