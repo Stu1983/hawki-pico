@@ -45,7 +45,7 @@ svg text{font:11px system-ui,sans-serif;fill:var(--mut)}
 #tdRooms{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:10px;margin-top:8px}
 .rmt{border:1px solid var(--line);border-radius:10px;padding:9px 12px;cursor:pointer;background:var(--card);display:grid;grid-template-columns:5.6em 1fr;column-gap:16px;row-gap:4px}
 .rmh,.rmd{grid-column:1/3}.rmz2{min-width:0}.key div{margin:2px 0}.rmh>div:first-child{min-width:0}.rmh b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.rmd div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.45}
-#r1H .n{min-height:4.2em}
+#r1H .n{min-height:4.2em}#r1S .n,#r1H .n{white-space:pre-line}#r1S .n{min-height:4.2em}
 .sed{border-top:1px solid var(--line);margin-top:10px;padding-top:8px}.sedd{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}.sedd button{min-width:3.2em}.sedd button.on{background:var(--acc);color:#fff;border-color:var(--acc)}.sedd label{font-size:14px;white-space:nowrap}
 .sedr{display:grid;grid-template-columns:6em 5em 1fr auto;gap:8px;align-items:center;margin:4px 0}.sedr select{font:inherit;font-size:16px;padding:6px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);max-width:8em}
 .sedd input{width:auto;margin:0 2px 0 0;vertical-align:middle}.sed .bar3{position:relative;height:22px;border-radius:4px;background:var(--grid);overflow:hidden}.sed .blk{position:absolute;top:0;bottom:0;display:flex;align-items:center;justify-content:center;color:#fff;font-size:11px;white-space:nowrap;overflow:hidden;border-right:1px solid var(--card)}
@@ -180,15 +180,20 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);co
 </div>
 <h2>Oil by room</h2>
 <div class="card">
- <div class="stc" id="rmOilT">The burner's firing over the last month shared among the rooms that had their heating on at the time, in litres: the most first.</div>
+ <div class="stc" id="rmOilT">Oil each room took. Most first.</div>
  <div id="rmOil" style="min-height:120px"><div class="empty">Working it out…</div></div>
  <div class="mut" id="rmOilN" style="margin-top:10px;min-height:2.8em"></div>
 </div>
 <h2>Losing heat</h2>
 <div class="card">
- <div class="stc">How fast each room cools with its heating off, for every 10 °C it is warmer than outside: the fastest first. Faster means more heat lost, through its walls, windows and roof or to the rooms around it. "Warms": how fast it rises while heating, in °C an hour.</div>
+ <div class="stc">How fast each room cools with its heating off, per 10 °C warmer than outside. Fastest first.</div>
  <div id="rmLoss" style="min-height:120px"><div class="empty">Working it out…</div></div>
- <div class="mut" style="margin-top:10px">From the last month's quarter hours: every spell of four hours or more without heat, less its first hour (the radiators and walls still warm), against the outside temperature for your location. A room inside the house (a hall, say) loses its heat to the rooms around it, so it reads slow.</div>
+ <div class="mut key" style="margin-top:10px">
+  <div>· Faster = more heat lost: walls, windows, roof, or to other rooms</div>
+  <div>· "Warms": °C an hour while heating</div>
+  <div>· From last month's spells of 4 hours or more without heat</div>
+  <div>· A room inside the house (a hall) reads slow</div>
+ </div>
 </div>
 </div>
 <div id="roomOne" hidden>
@@ -199,7 +204,7 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);co
  <div class="mut" style="margin-bottom:4px">Temperature against its target</div>
  <svg id="cr1" viewBox="0 0 640 200" role="img" aria-label="The room's temperature and its target over the days chosen"></svg>
  <svg id="cr2" viewBox="0 0 640 60" role="img" aria-label="When the room asked the boiler for heat, or kept its temperature with its valve slightly open"></svg>
- <div class="legend"><span><i class="l" style="border-color:var(--s2)"></i>Temperature</span><span><i class="l" style="border-color:var(--s1)"></i>Target</span><span><i style="background:var(--s1)"></i>Asking the boiler</span><span><i style="background:var(--s1);opacity:.3"></i>Keeping temperature (valve slightly open)</span></div>
+ <div class="legend"><span><i class="l" style="border-color:var(--s2)"></i>Temperature</span><span><i class="l" style="border-color:var(--s1)"></i>Target</span><span><i style="background:var(--s1)"></i>Asking the boiler</span><span><i style="background:var(--s1);opacity:.3"></i>Keeping temperature</span></div>
 </div>
 <h2>Schedule</h2>
 <div class="card"><div id="r1Sch"><div class="empty">Loading…</div></div><div class="mut" id="r1SchN" style="margin-top:6px"></div><div id="r1SchE"></div></div>
@@ -553,14 +558,19 @@ function roomHeat(q,wx){const n=q.T.length,ts=[],Tv=[],Gv=[],Cv=[];let gi=0,ci=0
  return {up:dur?rise/dur:null,upN,k:den?num/den:null,kH:den,kN}}
 async function drawOil(){const box=$('rmOil');if(!box)return;if(!box.dataset.n){box.style.minHeight=Math.max(120,30*new Set(Object.keys(TD.n).concat(TD.r.map(r=>String(r[1])))).size)+'px';box.dataset.n=1}
  const nd=+rangeRow('rmOil',['7','30','90','365'],'30',drawOil),OH=await roomsHours();if(!BL){return}
- if(!Object.keys(OH).length){box.innerHTML='<div class="empty">Needs each room\'s hours from tado (read each night) and the burner\'s hours (Config → Forecast → Boiler).</div>';$('rmOilN').textContent='';return}
+ if(!Object.keys(OH).length){box.innerHTML='<div class="empty">Needs tado\'s room hours (read each night) and the burner\'s hours (Config → Forecast → Boiler).</div>';lines('rmOilN',[]);return}
  const d1=dayNow()-1,o=roomOilH(OH,BL,d1-nd+1,d1),R=boilRate(),k=R?R.r/3600:null,rk=Object.keys(o.s).filter(x=>o.s[x]>0).sort((x,y)=>o.s[y]-o.s[x]);box.textContent='';
- $('rmOilT').textContent='The burner\'s firing over the '+(nd===365?'last year':'last '+nd+' days')+' shared among the rooms that had their heating on at the time, in litres: the most first.';
- if(!o.tot||!rk.length){box.innerHTML='<div class="empty">The burner didn\'t fire on the days read in this range.</div>';$('rmOilN').textContent=o.unk>0?'The burner fired '+hmS(o.unk/3600)+' on days tado\'s reports are missing for (left out).':'';return}
+ $('rmOilT').textContent='Oil each room took, '+(nd===365?'last year':'last '+nd+' days')+'. Most first.';
+ if(!o.tot||!rk.length){box.innerHTML='<div class="empty">The burner didn\'t fire on the days read in this range.</div>';lines('rmOilN',[o.unk>0?hmS(o.unk/3600)+' on days tado has no report for: left out':null]);return}
  const mx=o.s[rk[0]];
  for(const id of rk){const r=document.createElement('div');r.className='lsr';const nm=document.createElement('span');nm.textContent=TD.n[id]||'Room '+id;const tr=document.createElement('div');tr.className='rmtr';const b=document.createElement('i');b.style.width=(100*o.s[id]/mx).toFixed(1)+'%';tr.appendChild(b);
   const vv=document.createElement('span');vv.className='lsv';vv.textContent=(k?(o.s[id]*k).toFixed(k*o.s[id]>=100?0:1)+' L':hmS(o.s[id]/3600))+' · '+Math.round(100*o.s[id]/o.tot)+'%';r.appendChild(nm);r.appendChild(tr);r.appendChild(vv);r.onclick=()=>roomOpen(id);box.appendChild(r)}
- $('rmOilN').textContent=(o.days<nd?o.days+' of the '+nd+' days read':'The '+nd+' days')+': the burner fired '+hmS(o.tot/3600)+(k?', '+(o.tot*k).toFixed(0)+' L at '+R.r.toFixed(1)+' L an hour (its rate from the tank)':'')+(o.unk>0?' (and '+hmS(o.unk/3600)+' on days a room\'s report is missing for, left out)':'')+'. Each hour\'s firing is shared among the rooms by their minutes with the heating on (asking the boiler or keeping temperature), as tado\'s own heating activity counts them; hot water heated while rooms call is shared with them'+(o.none>0?', and '+(k?(o.none*k).toFixed(1)+' L':hmS(o.none/3600))+' fired with no room on (hot water alone, say) is left out':'')+'.'}
+ /* the note: a fact a line (message review, v1.3.110) */
+ lines('rmOilN',['Burner fired '+hmS(o.tot/3600)+(k?': '+(o.tot*k).toFixed(0)+' L at '+R.r.toFixed(1)+' L an hour':''),
+  o.days<nd?o.days+' of the '+nd+' days read so far':null,
+  'Shared by each room\'s minutes of heating',
+  o.none>0?'No room on (hot water, say): '+(k?(o.none*k).toFixed(1)+' L':hmS(o.none/3600))+' left out':null,
+  o.unk>0?hmS(o.unk/3600)+' on days tado has no report for: left out':null])}
 /* each room's heating on, hour by hour, every day read (/api/tado?f=o, v1.3.96: blocks <H day><I start><B hours>
    <B rooms> then each room <H room><I hours its calls cover, a bit each> and a nibble an hour, minutes on / 4) ->
    {day: {a: start, n: hours, r: {room: [minutes on, or null where not known]}}}, a day's last block winning */
@@ -600,12 +610,14 @@ const lossOK=h=>h&&h.k!=null&&h.kH>=24;  /* (a day's worth of spells with no hea
 async function roomHeatShow(id){const all=await roomsHeat();if(ROOM!==id)return;if(!all[id]&&RQ[id])all[id]=roomHeat(RQ[id],await roomWx());if(ROOM!==id)return;const h=all[id],rk=Object.keys(all).filter(k=>lossOK(all[k])).sort((x,y)=>all[y].k-all[x].k),pos=rk.indexOf(String(id));
  const nth=p=>nthOf(p+1);
  const OH=await roomsHours();if(ROOM!==id)return;
- tiles2('r1H',[['Warms up',h&&h.up!=null?h.up.toFixed(1)+' °C an hour':'–',h&&h.up!=null?'while heating below its target · '+h.upN+' spells, last month':'no heat-up of 45 minutes or more in the last month'],
-  ['Loses heat',lossOK(h)?(10*h.k).toFixed(2)+' °C an hour':'–',lossOK(h)?'for every 10 °C warmer than outside'+(pos>=0&&rk.length>1?' · '+(pos===0?'the fastest':nth(pos)+' fastest')+' of '+rk.length+' rooms':''):'not enough spells without heat in the last month yet'],oilTile(id,OH)])}
+ tiles2('r1H',[['Warms up',h&&h.up!=null?h.up.toFixed(1)+' °C/h':'–',h&&h.up!=null?'while heating\n'+h.upN+' spells, last month':'no heat-up of 45 min\nin the last month'],
+  ['Loses heat',lossOK(h)?(10*h.k).toFixed(2)+' °C/h':'–',lossOK(h)?'per 10 °C over outside'+(pos>=0&&rk.length>1?'\n'+(pos===0?'fastest':nth(pos)+' fastest')+' of '+rk.length+' rooms':''):'too few spells without\nheat yet'],oilTile(id,OH)])}
 function nthOf(n){const s=['th','st','nd','rd'],v=n%100;return n+(s[(v-20)%10]||s[v]||s[0])}  /* (1st, 2nd, 3rd, 4th ... 11th, 12th, 13th, 21st) */
+/* a note as lines: each fact on its own line with a leading dot (nulls left out) */
+function lines(id,L){const e=$(id);e.textContent='';for(const t of L){if(!t)continue;const d=document.createElement('div');d.textContent='· '+t;e.appendChild(d)}}
 function oilTile(id,OH){if(!BL||!OH||!Object.keys(OH).length)return['Oil, last 30 days','–','needs the burner\'s hours'];const d1=dayNow()-1,o=roomOilH(OH,BL,d1-29,d1),R=boilRate();  /* (as the list's 30 days) */
  if(!o.tot)return['Oil, last 30 days','–','the burner didn\'t fire on the days read'];const s=o.s[id]||0,rk=Object.keys(o.s).filter(x=>o.s[x]>0).sort((x,y)=>o.s[y]-o.s[x]),p=rk.indexOf(String(id));
- return['Oil, last 30 days',R?(s*R.r/3600).toFixed(1)+' L':hmS(s/3600),Math.round(100*s/o.tot)+'% of the burner\'s firing'+(p>=0?' · '+(p===0?'the most':'the '+nthOf(p+1)+' most')+' of '+rk.length+' rooms':'')+(o.days<30?' · '+o.days+' of the 30 days read so far':'')+' (shared among the rooms with heating on)']}
+ return['Oil, last 30 days',R?(s*R.r/3600).toFixed(1)+' L':hmS(s/3600),Math.round(100*s/o.tot)+'% of the burner'+(p>=0?'\n'+(p===0?'most':nthOf(p+1)+' most')+' of '+rk.length+' rooms':'')+(o.days<30?'\n'+o.days+' of 30 days read':'')]}
 function lossRoom(box){if(!box.dataset.n){box.style.minHeight=Math.max(120,30*new Set(Object.keys(TD.n).concat(TD.r.map(r=>String(r[1])))).size)+'px';box.dataset.n=1}}  /* (every room the list has, named or not: its rows' space kept from the start, so nothing below moves when they come) */
 async function drawLoss(){const box=$('rmLoss');if(!box)return;lossRoom(box);const all=await roomsHeat(),rk=Object.keys(all).filter(k=>lossOK(all[k])).sort((x,y)=>all[y].k-all[x].k);box.textContent='';
  if(!rk.length){box.innerHTML='<div class="empty">Not enough spells without heat yet (it needs a month of quarter hours and the weather for your location).</div>';return}
@@ -619,10 +631,10 @@ async function roomPage(){const id=ROOM;$('r1Name').textContent=TD.n[id]||'Room 
  const nw=RN&&RN.rooms[id],td=new Date(midnight(now)*1000),d1=Math.round(Date.UTC(td.getFullYear(),td.getMonth(),td.getDate())/86400000)-10957;
  /* the days chosen on the Rooms list (its range buttons): the same figures as its tile */
  let nd=7;{const r=RGS.tdRooms;let k=r&&r.k;if(!k)try{k=localStorage.getItem('hawkiR_tdRooms')}catch(e){}if(['1','7','14','30','90','365'].includes(k))nd=+k}
- const per=(nd===1?'yesterday':nd===365?'last year':'last '+nd+' days')+(TD.rFrom&&dayNow()-nd<TD.rFrom?' (only the last '+RDAYS+' could be read)':'');
+ const per=(nd===1?'yesterday':nd===365?'last year':'last '+nd+' days')+(TD.rFrom&&dayNow()-nd<TD.rFrom?'\n(last '+RDAYS+' days only)':'');  /* (the older days couldn't be read: said on its own line) */
  let a=0,l=0,tt=[],gg=[];for(const [d,rm,x,lw,tp,tg] of TD.r){if(String(rm)!==id||d<d1-nd||d>=d1)continue;a+=x/60;l+=lw/60;if(tp!=null)tt.push(tp);if(tg!=null)gg.push(tg)}
  const avg=L=>L.length?L.reduce((s,v)=>s+v,0)/L.length:null;
- tiles2('r1S',[['Now',nw&&nw[0]!=null?nw[0].toFixed(1)+' °C':'–',nw?(nw[1]!=null?'set to '+nw[1]+' °C':'off')+(nw[2]?' · heating '+nw[2]+'%':''):''],['Asking the boiler',hmS(a),per],['Keeping temperature',hmS(l),'valve slightly open · '+per],['Average temperature',avg(tt)!=null?avg(tt).toFixed(1)+' °C':'–',(avg(gg)!=null?'against '+avg(gg).toFixed(1)+' °C set · ':'')+per]]);
+ tiles2('r1S',[['Now',nw&&nw[0]!=null?nw[0].toFixed(1)+' °C':'–',nw?(nw[1]!=null?'set to '+nw[1]+' °C':'off')+(nw[2]?'\nheating '+nw[2]+'%':''):''],['Asking the boiler',hmS(a),per],['Keeping temperature',hmS(l),per],['Average temperature',avg(tt)!=null?avg(tt).toFixed(1)+' °C':'–',(avg(gg)!=null?'set '+avg(gg).toFixed(1)+' °C\n':'')+per]]);  /* (each note a fact a line: \n, shown by .st .n's pre-line) */
  const lm=d=>{const x=new Date((946684800+d*86400)*1000);return new Date(x.getUTCFullYear(),x.getUTCMonth(),x.getUTCDate())/1000};  /* (the day's local midnight: what midnight() snaps to, summer time too) */
  const first15=q.T.length?q.T[0][0]:now,daily=TD.r.filter(r=>String(r[1])===id).map(r=>[lm(r[0]),r[4],r[5]]).sort((x,y)=>x[0]-y[0]);
  const first=Math.min(first15,daily.length?daily[0][0]:now),fine=span=>span<=32*DAY;
