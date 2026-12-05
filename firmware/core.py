@@ -2798,9 +2798,13 @@ async def handle(r, w):
             w.ka = w.done = False
             w.last = n == KA_REQS - 1  # (the last one down this connection says so: answered with Connection: close)
             w.mut = False
+            w.gch = False  # (serve1 turns the collect-every-8-KB rule off once a request has arrived: tlsres.hold)
             try:
                 await serve1(r, w, me, buf, n > 0)
             finally:
+                if w.gch:  # (the request answered, however it ended: the rule back on, and one collection)
+                    w.gch = False
+                    tlsres.release(False)  # (collected just below, kept or closing: not twice)
                 if w.mut:
                     _stamps[1] = None  # (after the change, however it ended: a state asked for while it ran may have
                     # kept stamps from before it)

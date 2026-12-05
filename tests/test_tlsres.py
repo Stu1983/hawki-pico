@@ -58,33 +58,77 @@ class _T:
 
 
 real_gc = tlsres.gc
-g = tlsres.gc = _GC(8192)
+
+
+def fresh(th):
+    tlsres._rule[0], tlsres._rule[1] = 0, None
+    g = tlsres.gc = _GC(th)
+    return g
+
+
+g = fresh(8192)
 c = tlsres.Conn(_T(g), _T(g))
 c.write(b'GET')
 c.read(1)
 c.write(b'more')
-ok(c.t.seen == [('write', -1), ('read', 8192), ('write', 8192)], 'the first write (the handshake) with the rule off; everything after with it on (%s)' % c.t.seen)
-ok(g.log == [('collect', 8192), ('threshold', -1), ('threshold', 8192), ('collect', 8192)], 'collected before, the rule put back and collected after (%s)' % g.log)
-g = tlsres.gc = _GC(8192)
+ok(c.t.seen == [('write', -1), ('read', -1), ('write', -1)], 'from the first write (the handshake) the rule is off for the whole fetch (%s)' % c.t.seen)
+ok(g.log == [('collect', 8192), ('threshold', -1)], 'collected once before, then the rule off (%s)' % g.log)
+c.close()
+ok(g.th == 8192 and g.log[2:] == [('threshold', 8192), ('collect', 8192)], 'closed: the rule back as it was, and collected (%s)' % g.log[2:])
+c.close()
+ok(g.th == 8192 and len(g.log) == 4 and tlsres._rule == [0, None], 'closed twice: nothing more')
+g = fresh(8192)
 c = tlsres.Conn(_T(g), _T(g))
 c.recv(1)
 c.sendall(b'x')
-ok(c.t.seen == [('read', -1), ('write', 8192)], 'a connection read first: the same (%s)' % c.t.seen)
-g = tlsres.gc = _GC(8192)
+c.close()
+ok(c.t.seen == [('read', -1), ('write', -1)] and g.th == 8192, 'a connection read first: the same (%s)' % c.t.seen)
+g = fresh(8192)
 c = tlsres.Conn(_T(g, fail=True), _T(g))
 try:
     c.write(b'GET')
     ok(False, 'a handshake that fails: the error comes through')
 except OSError:
-    ok(g.th == 8192 and g.log[-1] == ('collect', 8192), 'a handshake that fails (a certificate refused): the rule is back all the same')
-g = tlsres.gc = _GC(-1)
+    ok(g.th == 8192 and g.log[-1] == ('collect', 8192) and tlsres._rule == [0, None], 'a handshake that fails (a certificate refused): the rule is back at once')
+c.close()
+ok(g.th == 8192 and tlsres._rule == [0, None], '...and its close changes nothing more')
+g = fresh(8192)
+c = tlsres.Conn(_T(g), _T(g))
+c.brief = True  # (tado.Session: kept open across other work)
+c.write(b'GET')
+c.read(1)
+ok(c.t.seen == [('write', -1), ('read', 8192)] and tlsres._rule == [0, None], 'a kept-open connection (.brief): off for its handshake only (%s)' % c.t.seen)
+c.close()
+g = fresh(8192)
+a, b = tlsres.Conn(_T(g), _T(g)), tlsres.Conn(_T(g), _T(g))
+a.write(b'1')
+b.write(b'2')
+a.close()
+ok(g.th == -1, 'two at once: still off while the second is open')
+b.close()
+ok(g.th == 8192 and tlsres._rule == [0, None], '...and back when the last one closes')
+g = fresh(8192)
+tlsres.hold()
+tlsres.hold()
+tlsres.release()
+ok(g.th == -1, 'hold() twice, release() once: still off')
+tlsres.release(collect=False)
+ok(g.th == 8192 and ('collect', 8192) not in g.log, 'the last release puts it back (collect=False: no collection of its own)')
+tlsres.release()
+ok(g.th == 8192 and tlsres._rule == [0, None], 'a release too many: nothing')
+g = fresh(-1)
 c = tlsres.Conn(_T(g), _T(g))
 c.write(b'GET')
-ok(g.log == [] and g.th == -1, 'no rule set (off already): nothing touched')
+c.close()
+ok(g.th == -1 and not [x for x in g.log if x[0] == 'threshold'], 'no rule set (off already): never turned on by a connection')
 tlsres.gc = real_gc
+tlsres._rule[0], tlsres._rule[1] = 0, None
 c = tlsres.Conn(_T(_GC(0)), _T(_GC(0)))
 ok(c.write(b'GET') == 3, "where there is no such rule (CPython's gc): just the write")
 c.close()
+ok(tlsres._rule == [0, None], '...and nothing left held')
+src_t = open(os.path.join(os.path.dirname(__file__), '..', 'firmware', 'tado.py')).read()
+ok('self.s.brief = True' in src_t, "tado's kept-open session asks for the handshake only")
 import json, subprocess, tempfile
 d = tempfile.mkdtemp()
 with open(os.path.join(d, 'tlsres.json'), 'w') as f:

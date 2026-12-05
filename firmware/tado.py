@@ -1465,6 +1465,7 @@ class Session:
         try:
             s.connect(ai[-1])
             self.s = _tls(s, self.host)
+            self.s.brief = True  # (kept open across the night's other work: the collect rule off for its handshake only)
         except Exception:
             s.close()
             raise

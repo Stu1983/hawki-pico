@@ -66,22 +66,35 @@ def free():
     gc.collect()
 
 
-def _gc_rule(back):
-    """back None: collect, turn the collect-every-N-bytes rule off, -> what it was (None where there is no such rule:
-    CPython, or it was already off). Otherwise: put it back as it was and collect."""
-    try:
-        if back is None:
+_rule = [0, None]  # how many are holding the collect-every-N-bytes rule off, and what it was
+
+
+def hold():
+    """Turn the collect-every-8-KB rule (core.gc_every) off until release(): counted, so sections may overlap or nest.
+    Nothing to do where there is no such rule (CPython) or it is off already."""
+    if _rule[0] == 0:
+        try:
             old = gc.threshold()
-            if old is None or old < 0:
-                return None
+            if old is not None and old > 0:
+                gc.threshold(-1)
+                _rule[1] = old
+        except (AttributeError, TypeError, ValueError):
+            pass
+    _rule[0] += 1
+
+
+def release(collect=True):
+    """The last one out puts the rule back as it was, and collects (what the section dropped goes at once, as the rule
+    would have had it; collect=False where the caller collects anyway)."""
+    _rule[0] = max(0, _rule[0] - 1)
+    if _rule[0] == 0 and _rule[1] is not None:
+        old, _rule[1] = _rule[1], None
+        try:
+            gc.threshold(old)
+        except (AttributeError, TypeError, ValueError):
+            pass
+        if collect:
             gc.collect()
-            gc.threshold(-1)
-            return old
-        gc.threshold(back)
-        gc.collect()
-    except (AttributeError, TypeError, ValueError):
-        pass
-    return None
 
 
 def _oom(ex):
@@ -95,6 +108,7 @@ class Conn:
     def __init__(self, t, raw):
         self.t, self.raw = t, raw
         self.shook = False  # (the handshake is done by the first write, or read: see _first)
+        self.held = self.brief = False  # (held: this connection has the collect rule off; brief: only for its handshake)
 
     def read(self, n):
         t = self.t
@@ -107,18 +121,33 @@ class Conn:
         return f(b) if self.shook else self._first(f, b)
 
     def _first(self, f, x):
-        """The first write or read, which does the handshake, with the collect-every-8-KB rule (core.gc_every) off.
-        Measured on the Pico (v1.3.118): mbedtls allocates and drops some hundreds of KB of big numbers in a handshake,
-        so that rule collected ~40 times in one, each ~60 ms with every page waiting: tado's login 3.3 s with it,
-        0.95 s without; hops.tado.com 1.1 s -> 0.38 s. Memory is collected once before (all the room there is) and
-        once after (what the handshake dropped goes at once, as the rule would have had it); in between MicroPython
-        still collects by itself whenever an allocation doesn't fit."""
+        """The first write or read, which does the handshake: from here until the connection is closed (or rest()) the
+        collect-every-8-KB rule (core.gc_every) is off. Measured on the Pico: mbedtls allocates and drops some hundreds
+        of KB of big numbers in a handshake, so the rule collected ~40 times in one, each ~60 ms with every page
+        waiting (tado's login 3.3 s with it, 0.95 s without: v1.3.118); and the same went on while a reply was read and
+        decoded (a forecast fetched whole: 2.9-5.8 s with it, 1.5 s without: v1.3.120). Memory is collected once before
+        (all the room there is) and once when the rule goes back on; in between MicroPython still collects by itself
+        whenever an allocation doesn't fit. Every fetch here is one blocking call from this write to its close(), so
+        nothing else runs with the rule off; a connection kept open across other work (tado.Session) sets .brief and
+        has the rule back straight after the handshake."""
         self.shook = True
-        old = _gc_rule(None)
+        gc.collect()
+        hold()
+        self.held = True
         try:
-            return f(x)
-        finally:
-            _gc_rule(old)
+            r = f(x)
+        except BaseException:
+            self.rest()  # (a handshake that failed: back at once, whatever the caller does next)
+            raise
+        if self.brief:
+            self.rest()
+        return r
+
+    def rest(self):
+        """The rule back on now (no-op if this connection isn't holding it off)."""
+        if self.held:
+            self.held = False
+            release()
 
     recv = read
     sendall = write
@@ -132,6 +161,7 @@ class Conn:
             self.raw.close()
         except Exception:
             pass
+        self.rest()
         take()  # (held again the moment the connection is done, before its reply is decoded: measured on the Pico, the
         # tado login's tokens, decoded just after, settled in the hole and the blocks were never had back; not while
         # a kept-open connection is open: take() waits for that one's close)
