@@ -19,7 +19,7 @@ def ok(c, m):
 
 
 T = types.SimpleNamespace(ticks_ms=lambda: 0, ticks_add=lambda a, b: a + b, ticks_diff=lambda a, b: a - b, time=lambda: 1795400000)
-names = ('handle', 'serve1', '_conn', 'KA_IDLE_MS', 'KA_MOST', 'KA_REQS', 'SEND_CHUNK', '_rd', 'send', 'parse_q', 'jb', 'BadRequest', '_Req', '_Resp', 'LOADS', 'MUTATING', 'read_body_to', 'captive_to',
+names = ('handle', 'serve1', '_conn', 'KA_IDLE_MS', 'KA_MOST', 'KA_REQS', 'SEND_CHUNK', '_rd', 'CACHE_V', '_stamps', 'send', 'parse_q', 'jb', 'BadRequest', '_Req', '_Resp', 'LOADS', 'MUTATING', 'read_body_to', 'captive_to',
          'ICON_PATHS', 'WEB_MANIFEST')
 g = {**__import__('_phstub').STUB, 'time': T, 'asyncio': asyncio, 'json': json, 'os': os, 'binascii': binascii, 'gc': __import__('gc'), 'conns': [0],
      'on_ap': lambda p: False, 'net_proof': lambda: None, 'page_s': [None], 'mono_s': lambda: 0, 'cfg': {'tanks': {}, 'pin': 'x'},

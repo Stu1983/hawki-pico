@@ -19,7 +19,7 @@ def ok(c, m):
 
 ms = [0]
 T = types.SimpleNamespace(ticks_ms=lambda: ms[0], ticks_add=lambda a, b: a + b, ticks_diff=lambda a, b: a - b, time=lambda: 1795400000)
-names = ('handle', 'serve1', '_conn', 'KA_IDLE_MS', 'KA_MOST', 'KA_REQS', 'SEND_CHUNK', '_rd', 'send', 'parse_q', 'jb', 'BadRequest', '_Req', '_Resp', 'LOADS', 'ICON_PATHS', 'WEB_MANIFEST', 'MUTATING', 'read_body_to')
+names = ('handle', 'serve1', '_conn', 'KA_IDLE_MS', 'KA_MOST', 'KA_REQS', 'SEND_CHUNK', '_rd', 'CACHE_V', '_stamps', 'send', 'parse_q', 'jb', 'BadRequest', '_Req', '_Resp', 'LOADS', 'ICON_PATHS', 'WEB_MANIFEST', 'MUTATING', 'read_body_to')
 saved = []
 g = {**__import__('_phstub').STUB, 'time': T, 'asyncio': asyncio, 'json': json, 'os': os, 'gc': __import__('gc'), 'conns': [0], 'on_ap': lambda p: False,
      'net_proof': lambda: None, 'page_s': [None], 'mono_s': lambda: 0, 'cfg': {'tanks': {}, 'pin': 'x'}, 'TOKEN': 'tok',
@@ -196,6 +196,42 @@ ok(dw.out == b'abc' and dw.drains == 1, '...a short one still handed over')
 dw = DW()
 asyncio.run(g['send_stream'](dw, iter([])))
 ok(dw.out == b'' and dw.drains == 1, "...and with nothing to send, the caller's headers still go")
+
+
+# data answers asked for with their stamp (&v=): the browser may keep them; without: never (v1.3.106)
+exec(compile(ast.Module([n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in ('fstamp', 'data_stamps') or isinstance(n, ast.Assign) and getattr(n.targets[0], 'id', '') in ('CACHE_V', 'STAMP_S', '_stamps')], []), 'app.py', 'exec'), g)
+import types as _ty, binascii as _ba
+clockS = [100]
+g.update(mono_s=lambda: clockS[0], binascii=_ba, hist_name=lambda m: fn, weather=_ty.SimpleNamespace(FILE='w', FFILE='w1', WFILE='ww', FWFILE='wf'),
+         boiler=_ty.SimpleNamespace(FILE='b', HFILE='bh'), tado=_ty.SimpleNamespace(HFILE='th', RFILE='tr', OFILE='to', KFILE='tk', SCHED='ts'), price=_ty.SimpleNamespace(FILE='p', HFILE='ph'))
+g['cfg']['tanks'] = {'aa:bb:cc:dd:ee:ff': {'name': 'T'}}
+open(fn, 'wb').write(b'abc')
+d1 = g['data_stamps']()
+open(fn, 'ab').write(b'more')
+d2 = g['data_stamps']()
+clockS[0] += 61
+d3 = g['data_stamps']()
+ok(d1['h'] == d2['h'] and d3['h']['aa:bb:cc:dd:ee:ff'] != d1['h']['aa:bb:cc:dd:ee:ff'] and d1['w'] == '0' and set(d1) == {'h', 'c', 'w', 'w1', 'ww', 'wfw', 'b', 'bh', 'th', 'tr', 'to', 'tk', 'ts', 'p', 'ph'},
+   'the stamps: worked out at most once a minute (kept between), every answer the pages stamp is there')
+open(fn, 'ab').write(b'again')
+body = b'{"on": true}'
+req(b'POST /api/maint HTTP/1.0\r\nX-Auth: good\r\nContent-Length: %d\r\n\r\n' % len(body) + body)
+ok(g['data_stamps']()['h'] != d3['h'], '...and afresh straight after a change made from a page')
+g['cfg']['tanks'] = {}
+open(fn, 'wb').write(b'abc')
+s1 = g['fstamp'](fn)
+open(fn, 'ab').write(b'd')
+s2 = g['fstamp'](fn)
+os.utime(fn, (1, 1))
+ok(s1 != s2 and g['fstamp'](fn) != s2 and g['fstamp'](fn + '.none') == '0' and all(c in '0123456789abcdef' for c in s1), "a file's stamp changes when its size or its time does; '0' when it isn't there")
+g['cfg']['tanks'] = {'aa:bb:cc:dd:ee:ff': {'name': 'T'}}
+g['curve'] = lambda t: [[0, 0], [100, 500]]
+g['num'] = lambda v, lo, hi: float(v)
+w, hs = conn([b'GET /api/curve?mac=aa:bb:cc:dd:ee:ff&v=1f HTTP/1.1\r\n\r\n', b'GET /api/curve?mac=aa:bb:cc:dd:ee:ff HTTP/1.1\r\n\r\n', b'GET /nope?v=1 HTTP/1.1\r\n\r\n'])
+ok(len(hs) == 3 and 'Cache-Control: private, max-age=604800, immutable' in hs[0] and 'Cache-Control: no-store' in hs[1] and 'no-store' in hs[2],
+   'asked for with its stamp: kept by the browser; without: no-store; a stamp on anything else changes nothing')
+r = req(b'GET /api/curve?mac=aa:bb:cc:dd:ee:ff&v=1f HTTP/1.0\r\n\r\n')
+g['cfg']['tanks'] = {}
 
 
 class TightFile:  # a heap with no 4 KB in one piece: reads over 1 KB fail

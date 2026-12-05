@@ -2298,6 +2298,40 @@ def name_key(name):
     return out
 
 
+CACHE_V = 'private, max-age=604800, immutable'  # a data answer asked for with its stamp (&v=): kept by the browser
+
+
+STAMP_S = 60
+_stamps = [0, None]  # mono_s() they were worked out, and the stamps
+
+
+def fstamp(name):
+    # a file's stamp: changes whenever the file does (its size and modified time), '0' if it isn't there
+    try:
+        st = os.stat(name)
+        return '%x' % ((st[6] * 1000003 + st[8]) & 0xffffffff)
+    except OSError:
+        return '0'
+
+
+def data_stamps():
+    """A stamp for each data answer the pages fetch (v1.3.106), sent with every state: the page adds it to the request
+    (&v=...) and the browser keeps the answer until the stamp changes, so going back to a page pulls nothing again that
+    hasn't changed (most changes hourly or daily); a changed file is a new address, never a stale copy."""
+    if _stamps[1] is not None and 0 <= mono_s() - _stamps[0] < STAMP_S:
+        return _stamps[1]  # (worked out at most every STAMP_S: 15 file stats take ~100 ms on the Pico, measured, and a
+        # state is asked for every few seconds; a change made from a page clears it at once: serve1)
+    h, c = {}, {}
+    for m, t in cfg['tanks'].items():
+        h[m] = fstamp(hist_name(m))
+        c[m] = '%x' % (binascii.crc32(json.dumps(t).encode()) & 0xffffffff)  # (its curve: from the tank's own settings)
+    _stamps[0] = mono_s()
+    _stamps[1] = {'h': h, 'c': c, 'w': fstamp(weather.FILE), 'w1': fstamp(weather.FFILE), 'ww': fstamp(weather.WFILE), 'wfw': fstamp(weather.FWFILE),
+            'b': fstamp(boiler.FILE), 'bh': fstamp(boiler.HFILE), 'th': fstamp(tado.HFILE), 'tr': fstamp(tado.RFILE), 'to': fstamp(tado.OFILE),
+            'tk': fstamp(tado.KFILE), 'ts': fstamp(tado.SCHED), 'p': fstamp(price.FILE), 'ph': fstamp(price.HFILE)}
+    return _stamps[1]
+
+
 def state(peer=''):
     now = time.time()
     tanks = sorted((tank_view(m, t, now) for m, t in cfg['tanks'].items()), key=lambda v: name_key(v['name']))
@@ -2317,7 +2351,7 @@ def state(peer=''):
             'primary': cfg.get('primary') if cfg.get('primary') in cfg['tanks'] or cfg.get('primary') == 'all' and len(tanks) > 1
                        else (tanks[0]['mac'] if tanks else None),
             'hostname': HOSTNAME, 'net': net_view(), 'scan': scan_mode[0], 'notify': notify_view(), 'wx': wx_view(), 'price': price_view(), 'year_l': cfg.get('year_l'), 'mqtt': mqtt_view(), 'boiler': boiler_view(), 'tado': tado_view(), 'share': share_view(), 'mac': ':'.join('%02x' % c for c in wlan.config('mac')),
-            'via_ap': on_ap(peer), 'wifi_saved': cfg.get('ssid') or None, 'join': join_view()}
+            'via_ap': on_ap(peer), 'wifi_saved': cfg.get('ssid') or None, 'join': join_view(), 'st': data_stamps()}
 
 
 def num(v, lo, hi):
@@ -2581,11 +2615,11 @@ def parse_q(path):
     return path, q
 
 
-async def send(w, code, body, ctype='application/json'):
+async def send(w, code, body, ctype='application/json', cache='no-store'):
     b = body.encode() if isinstance(body, str) else body
     hv, hc = _conn(w)
-    w.write(('%s %d OK\r\nContent-Type: %s\r\nContent-Length: %d\r\nCache-Control: no-store\r\n%s\r\n'
-             % (hv, code, ctype, len(b), hc)).encode())
+    w.write(('%s %d OK\r\nContent-Type: %s\r\nContent-Length: %d\r\nCache-Control: %s\r\n%s\r\n'
+             % (hv, code, ctype, len(b), cache, hc)).encode())
     w.write(b)
     await asyncio.wait_for(w.drain(), 20)  # a client that stops reading can't hold a slot forever
 
@@ -2618,13 +2652,13 @@ def _rd(f, left):
         return f.read(min(1024, left))
 
 
-async def send_parts(w, name, segs, ctype):
+async def send_parts(w, name, segs, ctype, cache='no-store'):
     """Parts of a file as one answer: segs [(offset, length)] (tado.room_segs), exactly their total."""
     total = 0
     for _, n in segs:
         total += n
     hv, hc = _conn(w)
-    w.write(('%s 200 OK\r\nContent-Type: %s\r\nContent-Length: %d\r\nCache-Control: no-store\r\n%s\r\n' % (hv, ctype, total, hc)).encode())
+    w.write(('%s 200 OK\r\nContent-Type: %s\r\nContent-Length: %d\r\nCache-Control: %s\r\n%s\r\n' % (hv, ctype, total, cache, hc)).encode())
     try:
         with open(name, 'rb') as f:
             for off, left in segs:
@@ -2819,6 +2853,9 @@ async def serve1(r, w, me, buf, again):
                  % to).encode())
         return await asyncio.wait_for(w.drain(), 20)
     path, q = parse_q(path)
+    cc = CACHE_V if method == 'GET' and q.get('v') and not me else 'no-store'  # (asked for with its stamp: see data_stamps)
+    if method != 'GET':
+        w.mut = True  # (a change from a page: the stamps are worked out afresh once it is done: handle())
     if peer and not on_ap(peer) and not me:
         net_proof()
     if path in LOADS and not me:
@@ -3087,12 +3124,12 @@ async def serve1(r, w, me, buf, again):
             return await send(w, 200, json.dumps({'at': nw[0], 'rooms': nw[1]} if nw else {}))
         if f == 's':  # each room's weekly schedule
             try:
-                return await send_file(w, tado.SCHED, 'application/json')
+                return await send_file(w, tado.SCHED, 'application/json', cc)
             except OSError:
                 return await send(w, 200, '{}')
         if f == 'k':  # each room's kind (small: the Rooms list asks for it, not the schedules' whole file)
             try:
-                return await send_file(w, tado.KFILE, 'application/json')
+                return await send_file(w, tado.KFILE, 'application/json', cc)
             except OSError:
                 return await send(w, 200, '{}')
         if f == 'r' and q.get('from'):  # each room's days from that day on (the page's first load: tado.room_segs)
@@ -3101,30 +3138,30 @@ async def serve1(r, w, me, buf, again):
             except ValueError:
                 return await send(w, 400, '"bad day"')
             if segs:  # (else: no file, or one in the older format not yet converted: the whole file, as without 'from')
-                return await send_parts(w, tado.RFILE, segs, 'application/octet-stream')
+                return await send_parts(w, tado.RFILE, segs, 'application/octet-stream', cc)
         if f == 'qa':  # every room's 15 minutes over days from..to, a day at a time (tado.q_all)
             try:
                 d1 = int(q.get('to') or weather.day_of(time.time()))
                 d0 = max(int(q.get('from') or d1 - 7), d1 - tado.DAYS - 1)
             except ValueError:
                 return await send(w, 400, '"bad days"')
-            w.write(b'HTTP/1.0 200 OK\r\nContent-Type: application/octet-stream\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n')
+            w.write(('HTTP/1.0 200 OK\r\nContent-Type: application/octet-stream\r\nCache-Control: %s\r\nConnection: close\r\n\r\n' % cc).encode())
             await send_stream(w, tado.q_all(d0, d1))  # (no length first: each day's own says where it ends, and the close the whole)
             return
         if f == 'q':  # one room's 15 minutes over days from..to (tado.room_range)
             try:
                 d1 = int(q.get('to') or weather.day_of(time.time()))
                 d0 = max(int(q.get('from') or d1 - 7), d1 - tado.DAYS - 1)
-                return await send(w, 200, tado.room_range(int(q.get('room') or 0), d0, d1), 'application/octet-stream')
+                return await send(w, 200, tado.room_range(int(q.get('room') or 0), d0, d1), 'application/octet-stream', cc)
             except ValueError:
                 return await send(w, 400, '"bad days"')
         try:
-            return await send_file(w, {'h': tado.HFILE, 'r': tado.RFILE, 'o': tado.OFILE}[f], 'application/octet-stream')
+            return await send_file(w, {'h': tado.HFILE, 'r': tado.RFILE, 'o': tado.OFILE}[f], 'application/octet-stream', cc)
         except (OSError, KeyError):
             return await send(w, 200, b'', 'application/octet-stream')
     if path == '/api/boiler':  # the boiler's hours (boiler.py): f=h the older ones, estimated from hourly averages
         try:
-            return await send_file(w, boiler.HFILE if q.get('f') == 'h' else boiler.FILE, 'application/octet-stream')
+            return await send_file(w, boiler.HFILE if q.get('f') == 'h' else boiler.FILE, 'application/octet-stream', cc)
         except OSError:
             return await send(w, 200, b'', 'application/octet-stream')
     if path == '/api/battlog':  # each monitor's battery once a day: [[day since 2000, volts, temperature C]]
@@ -3132,12 +3169,12 @@ async def serve1(r, w, me, buf, again):
         return await send(w, 200, json.dumps([[d, round(2 + 1.2 * b / 100, 2), c] for d, b, c in battlog.read(bm)] if bm in cfg['tanks'] else []))
     if path == '/api/prices':
         try:
-            return await send_file(w, price.HFILE if q.get('h') == '1' else price.FILE, 'application/octet-stream')
+            return await send_file(w, price.HFILE if q.get('h') == '1' else price.FILE, 'application/octet-stream', cc)
         except OSError:
             return await send(w, 200, b'', 'application/octet-stream')
     if path == '/api/weather':
         try:
-            return await send_file(w, {'1': weather.FFILE, 'w': weather.WFILE, 'fw': weather.FWFILE}.get(q.get('f'), weather.FILE), 'application/octet-stream')
+            return await send_file(w, {'1': weather.FFILE, 'w': weather.WFILE, 'fw': weather.FWFILE}.get(q.get('f'), weather.FILE), 'application/octet-stream', cc)
         except OSError:
             return await send(w, 200, b'', 'application/octet-stream')
     if path == '/api/primary' and method == 'POST':
@@ -3324,7 +3361,7 @@ async def serve1(r, w, me, buf, again):
                     t = dict(t, tank_l=num(q['tank_l'], 1, 200000))
                 except ValueError:
                     return await send(w, 400, '"bad tank_l"')
-            return await send(w, 200, json.dumps(curve(t)))
+            return await send(w, 200, json.dumps(curve(t)), cache=cc)
         if q.get('since'):  # only the readings from then on (the Tanks page's "today's readings")
             try:
                 since = int(q['since'])
@@ -3346,7 +3383,7 @@ async def serve1(r, w, me, buf, again):
             except (OSError, ValueError):
                 return await send(w, 200, b'', 'application/octet-stream')
         try:
-            return await send_file(w, hist_name(mac), 'application/octet-stream')
+            return await send_file(w, hist_name(mac), 'application/octet-stream', cc)
         except OSError:
             return await send(w, 200, b'', 'application/octet-stream')
     if path == '/devices':  # (every Bluetooth device nearby, with raw adverts: signed in or maintenance only)
@@ -3415,7 +3452,13 @@ async def handle(r, w):
         for n in range(KA_REQS):
             w.ka = w.done = False
             w.last = n == KA_REQS - 1  # (the last one down this connection says so: answered with Connection: close)
-            await serve1(r, w, me, buf, n > 0)
+            w.mut = False
+            try:
+                await serve1(r, w, me, buf, n > 0)
+            finally:
+                if w.mut:
+                    _stamps[1] = None  # (after the change, however it ended: a state asked for while it ran may have
+                    # kept stamps from before it)
             if not (w.ka and w.done) or buf[0]:  # (answered whole by send/send_file/send_page, and asked to stay)
                 break
             gc.collect()

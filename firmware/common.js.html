@@ -1,3 +1,35 @@
+/* Data kept by the browser between pages (v1.3.106). Every state from the Pico carries a stamp for each data answer
+   (S.st: its file's size and time); a GET for one of those answers gets its stamp added (&v=...), and the Pico then
+   lets the browser keep the answer for that address: asked again with the same stamp it comes from the browser's own
+   copy, with no request at all, and a file that changed has a new stamp, so never a stale copy. Nothing is added
+   without a stamp (an older Pico, the shared view), for a request that says how to cache itself, or between a change
+   made from this page (any POST) and the next state (its stamps may be from before the change). A stamp is the
+   file's size and time: a file rewritten to the same size within the same second would keep its stamp (none are). */
+function dataKey(u,st){const m=/^\/api\/(hist|curve|weather|boiler|tado|prices)(?:\?(.*))?$/.exec(u);if(!m||!st)return null;
+ const q={};for(const kv of (m[2]||'').split('&')){if(!kv)continue;const i=kv.indexOf('=');q[i<0?kv:kv.slice(0,i)]=i<0?'':decodeURIComponent(kv.slice(i+1))}
+ if('v' in q||'since' in q)return null;
+ switch(m[1]){
+  case 'hist':return st.h&&q.mac?st.h[q.mac.toLowerCase()]:null;
+  case 'curve':return st.c&&q.mac?st.c[q.mac.toLowerCase()]:null;
+  case 'weather':return st[{'':'w','1':'w1',w:'ww',fw:'wfw'}[q.f||'']];
+  case 'boiler':return st[{'':'b',h:'bh'}[q.f||'']];
+  case 'prices':return st[q.h==='1'?'ph':'p'];
+  case 'tado':return st[{h:'th',r:'tr',o:'to',k:'tk',s:'ts'}[q.f||'']]}  /* (not the quarter hours, f=q/qa: their day files can be filled in later without any stamp here changing) */
+ return null}
+function dataV(u,st){const k=dataKey(u,st);return k&&k!=='0'?u+(u.indexOf('?')<0?'?':'&')+'v='+k:u}
+/* the wrapper keeps the stamps itself, from each /api/state answer as it arrives (not from a page's own copy of the
+   state, which a page may set only after fetching its data). A state's stamps are used only if no change (any request
+   that isn't a GET) was under way when it was asked for or has finished since: else none, until the next state */
+if(typeof window!=='undefined'&&window.fetch&&!window.fetch.hv){const F=window.fetch;let DST=null,busy=0,gen=0,sq=0,got=0;
+ const W=function(u,o){const get=!o||!o.method||String(o.method).toUpperCase()==='GET';
+  if(!get){DST=null;busy++;const done=()=>{busy--;gen++};let p;try{p=F.call(window,u,o)}catch(e){done();throw e}p.then(done,done);return p}
+  if(typeof u==='string'&&/^\/api\/state(\?|$)/.test(u)){const g0=gen,b0=busy,n=++sq;
+   return F.call(window,u,o).then(r=>{if(!(r&&r.ok&&r.clone)){DST=null;return r}  /* (the stamps are in place before the page gets the answer: its next requests carry them) */
+    let p;try{p=r.clone().json()}catch(e){DST=null;return r}
+    return p.then(j=>{if(n<got)return;got=n;DST=!b0&&!busy&&g0===gen&&j&&j.st?j.st:null},()=>{DST=null}).then(()=>r)})}  /* (a state asked for earlier that answers later never puts older stamps back) */
+  if(typeof u==='string'&&!(o&&o.cache)&&DST)u=dataV(u,DST);
+  return F.call(window,u,o)};
+ W.hv=1;window.fetch=W}
 // Shared by the dashboard (ui.html) and the history page (hist.html); served as /common.js.
 // (Saved as .html only because Picos on 1.1.x accept .py/.html/.pem files in an update.)
 // Pure analysis: no page elements are touched here.
