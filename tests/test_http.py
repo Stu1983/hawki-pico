@@ -174,6 +174,30 @@ ok(bd == allb[:4] + allb[1000:4000] + allb[9000:10240] and b'Content-Length: 424
 gw = KW(); gw.ka = True; gw.done = False
 asyncio.run(g['send_parts'](gw, fn, [[0, 4], [10000, 5000]], 'application/octet-stream'))
 ok(not gw.ka, '...parts past the end of the file (it changed): short, so not kept')
+exec(compile(ast.Module([n for n in tree.body if isinstance(n, ast.AsyncFunctionDef) and n.name == 'send_stream'], []), 'app.py', 'exec'), g)
+
+
+class DW(KW):
+    def __init__(self):
+        KW.__init__(self)
+        self.drains = 0
+
+    async def drain(self):
+        self.drains += 1
+
+
+dw = DW()
+parts = [bytes([k]) * 2000 for k in range(33)]
+asyncio.run(g['send_stream'](dw, iter(parts)))
+ok(dw.out == b''.join(parts) and dw.drains <= 12, 'a stream of parts: every byte in order, handed over ~4 KB at a time (%d hand-overs for 33 parts)' % dw.drains)
+dw = DW()
+asyncio.run(g['send_stream'](dw, iter([b'abc'])))
+ok(dw.out == b'abc' and dw.drains == 1, '...a short one still handed over')
+dw = DW()
+asyncio.run(g['send_stream'](dw, iter([])))
+ok(dw.out == b'' and dw.drains == 1, "...and with nothing to send, the caller's headers still go")
+
+
 class TightFile:  # a heap with no 4 KB in one piece: reads over 1 KB fail
     def __init__(self):
         self.asked = []

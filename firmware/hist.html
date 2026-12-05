@@ -491,7 +491,12 @@ function drawRooms(){if(!TD||PG!=='rooms')return;if(!drawRooms.asked){drawRooms.
   mk('div','',(tot?Math.round(100*(o.a+o.l)/tot):0)+'% of the heating',z2);z2.appendChild(tr);mk('i','',null,tr).style.width=(100*o.a/mx).toFixed(1)+'%';mk('i','lo',null,tr).style.width=(100*o.l/mx).toFixed(1)+'%';
   mk('div','mut rmd','Heating on '+hm2((o.a+o.l)/3600)+': asking the boiler '+hm2(o.a/3600)+(KN[rm]==='wall'?' (switches it for its zone)':'')+' · keeping temperature, valve slightly open '+hm2(o.l/3600)+' · '+(o.bn?'below its target '+hm2(o.b/3600)+(o.bn<o.n?' ('+o.bn+' of '+o.n+' days)':''):'below its target: not measured')+(at!=null?' · average '+at.toFixed(1)+' °C'+(ag!=null?' against '+ag.toFixed(1)+' °C set':''):''),d);
   t.appendChild(d)}
- drawOil();drawLoss()}
+ drawOil();lossWhenSeen()}
+/* the Losing heat card works from every room's quarter hours (67 KB, ~2 s from the Pico): fetched and drawn once the card
+   is near the screen, not with the tiles (straight away where the browser can't tell) */
+function lossWhenSeen(){const box=$('rmLoss');if(!box)return;lossRoom(box);if(lossWhenSeen.go)return drawLoss();if(lossWhenSeen.ob)return;
+ if(!('IntersectionObserver' in window)){lossWhenSeen.go=1;return drawLoss()}
+ lossWhenSeen.ob=new IntersectionObserver(es=>{if(es.some(e=>e.isIntersecting)){lossWhenSeen.ob.disconnect();lossWhenSeen.go=1;drawLoss()}},{rootMargin:'600px'});lossWhenSeen.ob.observe(box)}
 /* one room's page: its 15 minutes (the last month: /api/tado?f=q), then each day's averages (tador) further back; and its schedule */
 /* one room's day block at i (<H room><B n>, n temperatures, then the target's and the call's changes: <B count> then
    [quarter, value] each), its day starting at a, added to o {T,G,C} -> where the next block starts (-1: cut short) */
@@ -592,7 +597,8 @@ function nthOf(n){const s=['th','st','nd','rd'],v=n%100;return n+(s[(v-20)%10]||
 function oilTile(id,OH){if(!BL||!OH||!Object.keys(OH).length)return['Oil, last 30 days','–','needs the burner\'s hours'];const d1=dayNow()-1,o=roomOilH(OH,BL,d1-29,d1),R=boilRate();  /* (as the list's 30 days) */
  if(!o.tot)return['Oil, last 30 days','–','the burner didn\'t fire on the days read'];const s=o.s[id]||0,rk=Object.keys(o.s).filter(x=>o.s[x]>0).sort((x,y)=>o.s[y]-o.s[x]),p=rk.indexOf(String(id));
  return['Oil, last 30 days',R?(s*R.r/3600).toFixed(1)+' L':hmS(s/3600),Math.round(100*s/o.tot)+'% of the burner\'s firing'+(p>=0?' · '+(p===0?'the most':'the '+nthOf(p+1)+' most')+' of '+rk.length+' rooms':'')+(o.days<30?' · '+o.days+' of the 30 days read so far':'')+' (shared among the rooms with heating on)']}
-async function drawLoss(){const box=$('rmLoss');if(!box)return;if(!box.dataset.n){box.style.minHeight=Math.max(120,30*new Set(Object.keys(TD.n).concat(TD.r.map(r=>String(r[1])))).size)+'px';box.dataset.n=1}  /* (every room the list has, named or not: none moves when the rows come) */const all=await roomsHeat(),rk=Object.keys(all).filter(k=>lossOK(all[k])).sort((x,y)=>all[y].k-all[x].k);box.textContent='';
+function lossRoom(box){if(!box.dataset.n){box.style.minHeight=Math.max(120,30*new Set(Object.keys(TD.n).concat(TD.r.map(r=>String(r[1])))).size)+'px';box.dataset.n=1}}  /* (every room the list has, named or not: its rows' space kept from the start, so nothing below moves when they come) */
+async function drawLoss(){const box=$('rmLoss');if(!box)return;lossRoom(box);const all=await roomsHeat(),rk=Object.keys(all).filter(k=>lossOK(all[k])).sort((x,y)=>all[y].k-all[x].k);box.textContent='';
  if(!rk.length){box.innerHTML='<div class="empty">Not enough spells without heat yet (it needs a month of quarter hours and the weather for your location).</div>';return}
  const mx=Math.max(...rk.map(k=>all[k].k));
  for(const k of rk){const h=all[k],r=document.createElement('div');r.className='lsr';const nm=document.createElement('span');nm.textContent=TD.n[k]||'Room '+k;const tr=document.createElement('div');tr.className='rmtr';const b=document.createElement('i');b.style.width=(100*h.k/mx).toFixed(1)+'%';tr.appendChild(b);

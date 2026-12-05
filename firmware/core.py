@@ -2596,6 +2596,19 @@ SEND_CHUNK = 4096  # bytes of a file handed to the connection at a time. Each go
 # whatever its chunk size)
 
 
+async def send_stream(w, parts):
+    """Parts written as they come, handed to the connection SEND_CHUNK or so at a time (each hand-over costs ~20 ms:
+    a day at a time was 33 of them for a month of rooms)."""
+    n = 0
+    for part in parts:
+        w.write(part)
+        n += len(part)
+        if n >= SEND_CHUNK:
+            n = 0
+            await asyncio.wait_for(w.drain(), 20)
+    await asyncio.wait_for(w.drain(), 20)  # (the last of it, or just the headers the caller wrote if there was nothing)
+
+
 def _rd(f, left):
     # the next piece of a file being sent: SEND_CHUNK, or 1 KB at a time if the heap has no room in one piece for that
     try:
@@ -3096,9 +3109,7 @@ async def serve1(r, w, me, buf, again):
             except ValueError:
                 return await send(w, 400, '"bad days"')
             w.write(b'HTTP/1.0 200 OK\r\nContent-Type: application/octet-stream\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n')
-            for part in tado.q_all(d0, d1):  # (no length first: each day's own says where it ends, and the close the whole)
-                w.write(part)
-                await asyncio.wait_for(w.drain(), 20)
+            await send_stream(w, tado.q_all(d0, d1))  # (no length first: each day's own says where it ends, and the close the whole)
             return
         if f == 'q':  # one room's 15 minutes over days from..to (tado.room_range)
             try:
