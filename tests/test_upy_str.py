@@ -20,6 +20,18 @@ class UpyStr(unittest.TestCase):
                             bad.append('%s:%d .%s()' % (n, i, m))
         self.assertEqual(bad, [])
 
+    def test_no_base_exception_init_by_name(self):
+        # MicroPython's built-in exceptions have no __init__ to call by name: OSError.__init__(self, msg) raised
+        # AttributeError on the Pico (v1.3.93, caught before release); super().__init__(msg) works there
+        bad = []
+        for n in sorted(os.listdir(FW)):
+            if n.endswith('.py'):
+                with open(os.path.join(FW, n)) as f:
+                    for i, line in enumerate(f, 1):
+                        if re.search(r'\b(BaseException|Exception|\w+Error)\.__init__\(', line.split('#')[0]):
+                            bad.append('%s:%d' % (n, i))
+        self.assertEqual(bad, [])
+
 
 if __name__ == '__main__':
     unittest.main()

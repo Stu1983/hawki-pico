@@ -1456,7 +1456,7 @@ def rm(name):
 
 
 MUTATING = ('/api/tank', '/api/tank/delete', '/api/tank/offset', '/api/wifi', '/api/delivery', '/api/restore', '/api/hist',
-            '/api/update/install', '/api/restart', '/api/maint', '/api/primary', '/api/hostname', '/api/notify', '/api/notify/test', '/api/location', '/api/price', '/api/year', '/api/net', '/api/mqtt', '/api/boiler', '/api/boiler/sensors', '/api/tado', '/api/tado/connect',
+            '/api/update/install', '/api/restart', '/api/maint', '/api/primary', '/api/hostname', '/api/notify', '/api/notify/test', '/api/location', '/api/price', '/api/year', '/api/net', '/api/mqtt', '/api/boiler', '/api/boiler/sensors', '/api/tado', '/api/tado/connect', '/api/tado/schedule', '/api/tado/schedule/read',
             '/api/wifi/try', '/api/setup/done', '/api/share')
 
 
@@ -2920,6 +2920,20 @@ async def handle(r, w):
                 return await send(w, 200, json.dumps(tado_view()))
             except Exception as ex:
                 return await send(w, 400, json.dumps(str(ex) or repr(ex)))
+        if path == '/api/tado/schedule' and method == 'POST':  # a room's schedule changed: {room, days, blocks} (heat.tado_sched_set)
+            bb = jb(body)
+            try:
+                r = await tado_sched_set(bb.get('room'), bb.get('days'), bb.get('blocks'))
+                return await send(w, 200, json.dumps({'room': str(bb.get('room')), 'schedule': r['schedule']}))
+            except SchedError as ex:  # (part-way: what tado has now goes with the error, or null for "not known")
+                return await send(w, 400, json.dumps({'err': str(ex), 'room': str(bb.get('room')), 'schedule': ex.schedule}))
+            except Exception as ex:
+                return await send(w, 400, json.dumps(str(ex) or repr(ex)))
+        if path == '/api/tado/schedule/read' and method == 'POST':  # the rooms asked for read again now: {rooms: [id]} (heat.tado_sched_read)
+            try:
+                return await send(w, 200, json.dumps(await tado_sched_read(jb(body).get('rooms'))))
+            except Exception as ex:
+                return await send(w, 400, json.dumps(str(ex) or repr(ex)))
         if path == '/api/tado' and method == 'POST':
             if jb(body).get('off'):
                 cfg.pop('tado', None)  # (what's been fetched stays, for the charts)
@@ -3244,7 +3258,7 @@ async def handle(r, w):
 # ---------- the house's heating: the boiler (boiler.py) and tado (tado.py), in heat.py ----------
 import heat
 heat.bind(globals())
-from heat import boiler_err, boiler_sensors, boiler_task, boiler_view, set_boiler, tado_call, tado_st, tado_task, tado_view  # noqa: E402
+from heat import boiler_err, boiler_sensors, boiler_task, boiler_view, set_boiler, SchedError, tado_call, tado_sched_read, tado_sched_set, tado_st, tado_task, tado_view  # noqa: E402
 
 
 radio_busy = [False]  # a monitor connected over Bluetooth (poke_task): /run waits
