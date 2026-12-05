@@ -14,6 +14,7 @@ def ok(c, m):
 
 
 src = open(os.path.join(ROOT, 'firmware', 'core.py')).read()
+src += '\n' + open(os.path.join(ROOT, 'firmware', 'webreq.py')).read()  # (and the request handler: webreq.py since v1.3.107)
 keep = [x for x in ast.parse(src).body if isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef)) and x.name in ('gz_of', 'send_page', 'send_file', 'takes_gzip', '_conn', '_rd')]
 g = {'os': os, 'asyncio': asyncio, 'VERSION': '9.9.9', 'SEND_CHUNK': 4096, 'gc': __import__('gc')}
 exec(compile(ast.Module(keep, []), 'core.py', 'exec'), g)

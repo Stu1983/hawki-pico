@@ -117,6 +117,7 @@ finally:
     os.stat = real
 ok(n == 0 and p == ['', '/lib'], 'a flash error checking an old copy is gone: b/ never searched (only "no such file" says gone)')
 c = open(os.path.join(FW, 'core.py')).read()
+c += '\n' + open(os.path.join(FW, 'webreq.py')).read()  # (and the request handler: webreq.py since v1.3.107)
 i = c.index("path == '/file'")
 ok("rm('b/%s.mpy' % name[:-3])" in c[i:i + 1200] and "sys.path.remove('/b')" in c[i:i + 1400],
    'a module put on by hand: its built copy removed, and the rest of this run imports from source')

@@ -113,6 +113,7 @@ except OSError as ex:
 
 # ---- app.py: when it's read, and what's kept
 src = open(os.path.join(FW, 'core.py')).read()
+src += '\n' + open(os.path.join(FW, 'webreq.py')).read()  # (and the request handler: webreq.py since v1.3.107)
 keep = [n for n in ast.parse(src).body if isinstance(n, ast.FunctionDef) and n.name in ('moff_due', 'moff_set', 'moff_view')
         or isinstance(n, ast.Assign) and any(getattr(t, 'id', '') in ('MOFF_EVERY_S', 'MOFF_AGAIN_S') for t in n.targets)]
 saves = []

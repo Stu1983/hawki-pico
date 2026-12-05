@@ -35,6 +35,7 @@ class WDT:
 
 
 src = open(os.path.join(FW, 'core.py')).read()
+src += '\n' + open(os.path.join(FW, 'webreq.py')).read()  # (and the request handler: webreq.py since v1.3.107)
 names = ('ph_write', 'ph_on', 'ph_off', 'ph_planned', 'wd_read', 'wd_feed', 'freezes', 'freeze_note')
 consts = ('PH', 'WD_SCR', 'ph_n', 'ph_last', 'ph_armed', 'WD_HOLD_S', 'WD_MINUTES', 'wd_hw', 'wd_free', 'wh', 'FREEZE_FILE')
 keep = [n for n in ast.parse(src).body if isinstance(n, ast.FunctionDef) and n.name in names
@@ -129,6 +130,7 @@ ok('finally:' in src[j - 20:j + 200] and "wd_free[0] = True" in src[j:j + 200] a
    'the app stopping frees the watchdog for the rescue server, and is no freeze')
 ok('hard=True' in src and 'period=1000, callback=wd_feed' in src and 'WD_HW_MS = 8000' in src, 'a hard timer every second, 8 s watchdog')
 for k, f in (('gap_scan(0', 0), ('updater.install(m, VERSION)', 12), ('notify.send(', 7)):
-    a = src.index(f and k or k)
+    hits = [m.start() for m in __import__('re').finditer(__import__('re').escape(k), src)]
+    a = hits[-1] if k.startswith('updater.install') else hits[0]  # (the page's Install: in the request handler, webreq.py, read after core.py)
     ok('ph_on(%d)' % f in src[a - 200:a], 'step marked before %s' % k)
 sys.exit(1 if fails else 0)

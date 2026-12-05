@@ -11,6 +11,8 @@ import ast, asyncio, json, os, sys, tempfile, types
 FW = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'firmware')
 src = open(os.path.join(FW, 'core.py')).read()
 tree = ast.parse(src)
+tree.body = [n for n in tree.body if not (isinstance(n, ast.Assign) and getattr(n.targets[0], 'id', '') == 'serve1')]  # (core.py's own binding of it)
+tree.body += [n for n in ast.parse(open(os.path.join(os.path.dirname(__file__), '..', 'firmware', 'webreq.py')).read()).body if getattr(n, 'name', '') == 'serve1']  # (handle()'s one request: webreq.py since v1.3.107)
 fails = 0
 
 
