@@ -13,7 +13,7 @@ def ok(c, m):
 
 
 src = open(os.path.join(os.path.dirname(__file__), '..', 'firmware', 'heat.py')).read()  # (the tado tasks: moved out of core.py in v1.3.61)
-keep = [x for x in ast.parse(src).body if isinstance(x, ast.AsyncFunctionDef) and x.name in ('tado_fetch', '_days', 'tado_q_fill', 'tado_sched', 'tado_kinds', 'tado_hours_fill') or isinstance(x, ast.FunctionDef) and x.name in ('sched_every', 'now_every') or isinstance(x, ast.Assign) and getattr(x.targets[0], 'id', '') in ('HOURS_FILL_DAYS', 'HOURS_FILL_EVERY')]
+keep = [x for x in ast.parse(src).body if isinstance(x, ast.AsyncFunctionDef) and x.name in ('tado_fetch', '_days', 'tado_q_fill', 'tado_sched', 'tado_kinds', 'tado_hours_fill') or isinstance(x, ast.FunctionDef) and x.name in ('sched_every', 'now_every', 'fill_hour') or isinstance(x, ast.Assign) and getattr(x.targets[0], 'id', '') in ('HOURS_FILL_DAYS', 'HOURS_FILL_EVERY', 'HOURS_FILL_UTC')]
 Z = lambda t: '%04d-%02d-%02dT%02d:%02d:%02d.000Z' % time.gmtime(t)[:6]
 NOW = [calendar.timegm((2026, 12, 5, 3, 0, 0))]
 D2000 = 946684800
@@ -69,7 +69,7 @@ class _Aio:
         naps.append(t)
 
 
-g = {'tado': TD, 'time': type('t', (), {'time': staticmethod(lambda: NOW[0])}), 'weather': __import__('weather'),
+g = {'tado': TD, 'time': type('t', (), {'time': staticmethod(lambda: NOW[0]), 'gmtime': staticmethod(time.gmtime)}), 'weather': __import__('weather'),
      'web_quiet': quiet, 'tado_get': tado_get, 'tlsres': __import__('tlsres'), 'tado_st': {}, 'gc': __import__('gc'), 'asyncio': _Aio, 'json': json, 'os': os}
 exec(compile(ast.Module(keep, []), 'core.py', 'exec'), g)
 os.chdir(tempfile.mkdtemp())
@@ -173,6 +173,10 @@ _sleep = asyncio.sleep
 async def _nap(*a):
     pass
 asyncio.sleep = _nap  # (the gaps between requests: not waited for here)
+hour = time.gmtime(NOW[0])[3]
+NOW[0] += (14 - hour) * 3600  # (the afternoon: a day report holds the pages up for ~10 s, so older days wait for the night)
+ok(asyncio.run(g['tado_hours_fill'](TD.load_state(), t2)) == 'wait' and len(asked) == n0 and TD.hours_days() == set(), 'in the day: older days not read (nothing asked for)')
+NOW[0] -= (14 - hour) * 3600
 left = asyncio.run(g['tado_hours_fill'](TD.load_state(), t2))
 ok(left == 'more' and len(TD.hours_days()) == g['HOURS_FILL_DAYS'], 'a few days a time (%d), saying more are left' % len(TD.hours_days()))
 while asyncio.run(g['tado_hours_fill'](TD.load_state(), t2)) == 'more':

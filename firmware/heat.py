@@ -331,6 +331,15 @@ async def tado_q_fill(s, today, sess=None):
             tado.save_q(day, tado.D2000 + day * 86400, [])  # (nothing to keep that day: not asked again)
 
 
+HOURS_FILL_UTC = (0, 6)  # only in these hours (UTC): measured on the Pico (v1.3.98), a day report takes ~10 s to read
+# and holds everything up meanwhile, so through a fill the pages answer in 1-5 s and now and then not within 9: at
+# night nobody is looking (a night does ~100 days)
+
+
+def fill_hour(now):
+    return HOURS_FILL_UTC[0] <= time.gmtime(int(now))[3] < HOURS_FILL_UTC[1]
+
+
 HOURS_FILL_DAYS = 10  # days at most each time (a request a room each): the rest the next time
 HOURS_FILL_EVERY = 1200  # seconds between times, from tado_task, while any are left
 
@@ -342,8 +351,8 @@ async def tado_hours_fill(s, today, sess=None, most=HOURS_FILL_DAYS):
     # Gently (v1.3.97): v1.3.96 read every day left in one go, ~2000 requests back to back with only an instant between
     # them, and the Pico's pages stopped answering for the whole of it; now a few days a time, a second between requests
     # and five between days. -> 'more' (days left for next time), 'wait' (not now: the day's budget, a small allowance,
-    # no burner hours yet) or 'done' (none left)
-    if tado.budget(s) < 1000:
+    # no burner hours yet, not the night) or 'done' (none left)
+    if tado.budget(s) < 1000 or not fill_hour(time.time()):
         return 'wait'
     import boiler
     first = boiler.first_day()
@@ -358,6 +367,8 @@ async def tado_hours_fill(s, today, sess=None, most=HOURS_FILL_DAYS):
             continue
         if n >= most:
             return 'more'
+        if not fill_hour(time.time()):
+            return 'wait'  # (the night over: the rest tomorrow night)
         if tado.budget(s) - (s['used'][1] if s['used'][0] == today else 0) < per + 50:  # (some kept for the day's 'now' readings)
             return 'wait'
         n += 1
@@ -652,7 +663,7 @@ async def tado_task():
                     print('tado now', repr(ex))
                 if tado_st.get('hours_day') != today:
                     tado_st['hours_day'], tado_st['hours_left'] = today, True  # (a new day: a new budget, look again)
-                if tado_st['hours_left'] and now - (tado_st.get('hours_at') or 0) >= HOURS_FILL_EVERY:
+                if tado_st['hours_left'] and fill_hour(now) and now - (tado_st.get('hours_at') or 0) >= HOURS_FILL_EVERY:
                     tado_st['hours_at'] = now  # (each room's hours for older days, a few at a time while any are left)
                     hs = tado.load_state()
                     if hs.get('home') and hs.get('gen') and tado.budget(hs) >= 1000:  # (V3+ homes too: the same day reports)
@@ -660,7 +671,7 @@ async def tado_task():
                         sess = None
                         try:
                             sess = tado.Session(tado.API)
-                            tado_st['hours_left'] = await tado_hours_fill(hs, today, sess) == 'more'
+                            tado_st['hours_left'] = await tado_hours_fill(hs, today, sess) != 'done'  # ('wait': looked at again in 20 minutes, no requests made)
                         except tado.Limit:
                             tado_st['hours_left'] = False  # (the day's allowance gone: tomorrow, by the daily reset)
                         except Exception as ex:
