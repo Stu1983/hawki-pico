@@ -53,6 +53,11 @@ def _hex(b):
 
 def verify(body, sig_hex):
     """True if sig_hex is the release key's signature over body (bytes)."""
+    return verify_digest(hashlib.sha256(body).digest(), sig_hex)
+
+
+def verify_digest(h, sig_hex):
+    """True if sig_hex is the release key's signature over the bytes whose SHA-256 is h."""
     try:
         sig = bytes.fromhex(sig_hex)
     except (ValueError, TypeError):
@@ -64,7 +69,6 @@ def verify(body, sig_hex):
     if s >= PUB_N:
         return False
     em = pow(s, PUB_E, PUB_N)
-    h = hashlib.sha256(body).digest()
     want = b'\x00\x01' + b'\xff' * (k - 3 - len(_DI) - 32) + b'\x00' + _DI + h
     return em == int.from_bytes(want, 'big')
 
@@ -196,14 +200,27 @@ def ok_name(n):
     return all(c.isalpha() or c.isdigit() or c in '_.' for c in n)
 
 
+class _Hashed:
+    # the signed body read as it arrived (_load_signed): what it decoded to, and the SHA-256 of exactly those bytes
+    def __init__(self, value, digest):
+        self.value, self.digest = value, digest
+
+
 def parse(raw):
     """Signed manifest text (or the manifest already decoded: a dict) -> trusted body dict, or raise."""
     m = raw if isinstance(raw, dict) else json.loads(raw)
     s = m.get('signed') or {}
     body = s.get('body')
-    if not isinstance(body, str) or not verify(body.encode(), s.get('sig')):
+    if isinstance(body, _Hashed):  # (hashed and parsed as it arrived: never held whole)
+        if not verify_digest(body.digest, s.get('sig')):
+            raise ValueError('the release is not signed by the hawki-pico release key')
+        b = body.value
+        if not isinstance(b, dict):
+            raise ValueError('bad manifest')
+    elif not isinstance(body, str) or not verify(body.encode(), s.get('sig')):
         raise ValueError('the release is not signed by the hawki-pico release key')
-    b = json.loads(body)
+    else:
+        b = json.loads(body)
     vtuple(b['version'])
     for n, v in b['files'].items():
         if not ok_name(n):
@@ -215,8 +232,11 @@ def parse(raw):
 
 def _load_signed(rd):
     # the manifest read as it arrives, keeping only its signed part: the readable copy of the file list beside it (half
-    # the file) is never built, nor the reply joined into one block (v1.3.72). Without jsonstream.py (the updater must
-    # work whatever else is on the flash): read whole, as before.
+    # the file) is never built, nor the reply joined into one block (v1.3.72). The signed body (5 KB of escaped JSON)
+    # is hashed and parsed as it's decoded, never built as one string (v1.3.74: measured on the Pico, that string was
+    # the one allocation too big for its memory, and update checks failed). The signature is then checked against
+    # the hash of exactly the bytes that were parsed. Without jsonstream.py (the updater must work whatever else is
+    # on the flash): read whole, as before.
     try:
         import jsonstream
     except ImportError:
@@ -227,7 +247,17 @@ def _load_signed(rd):
                 break
             b.append(c)
         return json.loads(b''.join(b))
-    return jsonstream.load(rd, b'', (('signed',),), (), True)
+    def body(rd2):
+        h = hashlib.sha256()
+
+        def hrd(n):
+            b = rd2(n)
+            if b:
+                h.update(b)
+            return b
+        v = jsonstream.load(hrd, b'', None, (), True)  # (to the string's end: every byte of it hashed)
+        return _Hashed(v, h.digest())
+    return jsonstream.load(rd, b'', (('signed',),), (), True, {('signed', 'body'): body})
 
 
 def check(current):

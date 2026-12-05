@@ -624,6 +624,37 @@ def test_manifest_streamed():
     finally:
         builtins.__import__ = real_import
     print('ok   the manifest read as it arrives: the same trusted body, the readable copy ignored, tampering refused')
+    # v1.3.74: the signed body hashed and parsed as it's decoded (never one string): escapes of every kind in it,
+    # the same result as the whole-body path; any one character of it changed, anywhere: refused
+    mm = {'version': '1.0.1', 'ref': 'v1.0.1', 'notes': 'caf\u00e9 "q" \\ / \U0001f600 tab\t',
+          'files': {n: [hashlib.sha256(b).hexdigest(), len(b)] for n, b in NEW.items()}}
+    for ascii_only in (True, False):
+        body = json.dumps(mm, sort_keys=True, ensure_ascii=ascii_only)
+        sig = sign(body.encode())
+        raw2 = json.dumps({'signed': {'body': body, 'sig': sig}, 'version': '1.0.1'}, ensure_ascii=ascii_only).encode()
+        want = updater.parse(raw2)
+        for chunk in (1, 3, 512):
+            serve(raw2, served, chunk)
+            got = updater.check('1.0.0')['manifest']
+            assert got == want == json.loads(body), (chunk, got)
+    body = json.dumps(mm, sort_keys=True)
+    sig = sign(body.encode())
+    bad = 0
+    for i in range(0, len(body), 7):
+        ch = body[i]
+        alt = 'x' if ch != 'x' else 'y'
+        if ch in '"\\':
+            continue
+        b2 = body[:i] + alt + body[i + 1:]
+        serve(json.dumps({'signed': {'body': b2, 'sig': sig}}).encode(), served, 5)
+        try:
+            updater.check('1.0.0')
+        except ValueError:
+            bad += 1
+            continue
+        raise AssertionError('a changed signed body was accepted at %d' % i)
+    assert bad > 50, bad
+    print('ok   the signed body hashed and parsed as it arrives: escapes the same as whole, %d single changes all refused' % bad)
 
 
 def test_built_copy_counts_as_its_download():

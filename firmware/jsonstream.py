@@ -54,48 +54,75 @@ def _hex4(r):
     return int(b, 16)
 
 
-def _string(r, keep):
-    # as strict as json.loads (v1.3.72: the updater reads its manifest with this): only JSON's escapes, no control
-    # characters, no half of a surrogate pair alone, UTF-8 that is whole (checked even for strings skipped)
-    out = bytearray() if keep else None
-    more, lo, hi = 0, 0x80, 0xBF  # (UTF-8 continuation bytes still due, and the range the next one must be in)
-    while True:
-        c = r.ch()
-        if more:
-            if not lo <= c <= hi:
-                raise ValueError('bad JSON: not UTF-8')
-            more, lo, hi = more - 1, 0x80, 0xBF
-        elif c >= 0x80:
-            more = 1 if 0xC2 <= c < 0xE0 else 2 if 0xE0 <= c < 0xF0 else 3 if 0xF0 <= c < 0xF5 else -1
-            if more < 0:
-                raise ValueError('bad JSON: not UTF-8')
-            # (the second byte's own limits: no overlong forms, no surrogates, nothing past U+10FFFF)
-            lo, hi = {0xE0: (0xA0, 0xBF), 0xED: (0x80, 0x9F), 0xF0: (0x90, 0xBF), 0xF4: (0x80, 0x8F)}.get(c, (0x80, 0xBF))
-        elif c == 34:  # "
-            return out.decode() if keep else None
-        elif c < 32:
-            raise ValueError('bad JSON: a control character in a string')
-        elif c == 92:  # backslash
+class _Str:
+    """A JSON string's text as UTF-8 bytes, read as it's decoded (its opening quote already read): read(n) -> up to n
+    bytes, b'' after its closing quote. As strict as json.loads (v1.3.72: the updater reads its manifest with this):
+    only JSON's escapes, no control characters, no half of a surrogate pair alone, UTF-8 that is whole."""
+    def __init__(self, r):
+        self.r, self.done, self.left = r, False, b''
+        self.more, self.lo, self.hi = 0, 0x80, 0xBF  # (UTF-8 continuation bytes still due, and the next one's range)
+
+    def read(self, n):
+        if self.done and not self.left:
+            return b''
+        out = bytearray(self.left)
+        self.left = b''
+        r = self.r
+        while len(out) < n and not self.done:
             c = r.ch()
-            if c == 117:  # \uXXXX
-                h = _hex4(r)
-                if 0xD800 <= h < 0xDC00:  # (the first half of a pair: an emoji in a room's name, say)
-                    if r.ch() != 92 or r.ch() != 117:
+            if self.more:
+                if not self.lo <= c <= self.hi:
+                    raise ValueError('bad JSON: not UTF-8')
+                self.more, self.lo, self.hi = self.more - 1, 0x80, 0xBF
+            elif c >= 0x80:
+                m = 1 if 0xC2 <= c < 0xE0 else 2 if 0xE0 <= c < 0xF0 else 3 if 0xF0 <= c < 0xF5 else -1
+                if m < 0:
+                    raise ValueError('bad JSON: not UTF-8')
+                # (the second byte's own limits: no overlong forms, no surrogates, nothing past U+10FFFF)
+                self.more = m
+                self.lo, self.hi = {0xE0: (0xA0, 0xBF), 0xED: (0x80, 0x9F), 0xF0: (0x90, 0xBF), 0xF4: (0x80, 0x8F)}.get(c, (0x80, 0xBF))
+            elif c == 34:  # "
+                self.done = True
+                break
+            elif c < 32:
+                raise ValueError('bad JSON: a control character in a string')
+            elif c == 92:  # backslash
+                c = r.ch()
+                if c == 117:  # \uXXXX
+                    h = _hex4(r)
+                    if 0xD800 <= h < 0xDC00:  # (the first half of a pair: an emoji in a room's name, say)
+                        if r.ch() != 92 or r.ch() != 117:
+                            raise ValueError('bad JSON: half a surrogate pair')
+                        h2 = _hex4(r)
+                        if not 0xDC00 <= h2 < 0xE000:
+                            raise ValueError('bad JSON: half a surrogate pair')
+                        h = 0x10000 + ((h - 0xD800) << 10) + (h2 - 0xDC00)
+                    elif 0xDC00 <= h < 0xE000:
                         raise ValueError('bad JSON: half a surrogate pair')
-                    lo = _hex4(r)
-                    if not 0xDC00 <= lo < 0xE000:
-                        raise ValueError('bad JSON: half a surrogate pair')
-                    h = 0x10000 + ((h - 0xD800) << 10) + (lo - 0xDC00)
-                elif 0xDC00 <= h < 0xE000:
-                    raise ValueError('bad JSON: half a surrogate pair')
-                if keep:
                     out.extend(chr(h).encode())
-                continue
-            if c not in _ESC:
-                raise ValueError('bad JSON: an escape')
-            c = _ESC[c]
-        if keep:
+                    continue
+                if c not in _ESC:
+                    raise ValueError('bad JSON: an escape')
+                c = _ESC[c]
             out.append(c)
+        if len(out) > n:
+            self.left = bytes(out[n:])
+            out = out[:n]
+        return bytes(out)
+
+
+def _string(r, keep):
+    s = _Str(r)
+    if not keep:
+        while s.read(512):
+            pass
+        return None
+    out = bytearray()
+    while True:
+        b = s.read(512)
+        if not b:
+            return out.decode()
+        out.extend(b)
 
 
 def _number(t):
@@ -129,11 +156,17 @@ def _number(t):
     return i == n
 
 
-def _value(r, c, path, mode, keep, drop):
+def _value(r, c, path, mode, keep, drop, hooks=None):
     """The value starting with character c: built (mode 2), looked inside (1) or skipped (0); returns (value, the
     character after it if one had to be read to find its end, else None). Anything json.loads would refuse is an error,
     skipped parts too."""
     if c == 34:
+        if mode and hooks and path in hooks:  # (a string handed over as it's decoded, never built: hooks in load)
+            st = _Str(r)
+            v = hooks[path](st.read)
+            while st.read(512):
+                pass
+            return v, None
         return _string(r, mode), None
     if c == 123:  # {
         out = {} if mode else None
@@ -147,7 +180,7 @@ def _value(r, c, path, mode, keep, drop):
             if r.nb() != 58:
                 raise ValueError('bad JSON')
             m = 0 if k in drop else 2 if mode == 2 else _wanted(path + (k,), keep) if mode else 0
-            v, c = _value(r, r.nb(), path + (k,), m, keep, drop)
+            v, c = _value(r, r.nb(), path + (k,), m, keep, drop, hooks)
             if c == -1:
                 raise ValueError('the reply ended early')
             if m and out is not None:
@@ -165,7 +198,7 @@ def _value(r, c, path, mode, keep, drop):
         if c == 93:
             return out, None
         while True:
-            v, c = _value(r, c, path, mode, keep, drop)
+            v, c = _value(r, c, path, mode, keep, drop, hooks)
             if c == -1:
                 raise ValueError('the reply ended early')
             if mode:
@@ -197,12 +230,14 @@ def _value(r, c, path, mode, keep, drop):
     return (float(t) if '.' in t or 'e' in t or 'E' in t else int(t)), c
 
 
-def load(rd, first=b'', keep=None, drop=(), whole=False):
+def load(rd, first=b'', keep=None, drop=(), whole=False, hooks=None):
     """The JSON value read from rd (rd(n) -> bytes, b'' at the end; `first`: bytes already read), only what `keep`
     names (None: all of it). whole: read on to the end, and anything but white space after the value is an error (as
-    json.loads)."""
+    json.loads). hooks: {path: fn}: a string kept at that path is handed to fn as it's decoded (fn(read) -> what to keep
+    in its place; read(n) gives its UTF-8 bytes, b'' at its end), never built whole (the update manifest's signed body:
+    hashed and parsed as it goes, v1.3.74)."""
     r = _Reader(rd, first)
-    v, c = _value(r, r.nb(), (), 2 if keep is None else 1, keep or (), drop)
+    v, c = _value(r, r.nb(), (), 2 if keep is None else 1, keep or (), drop, hooks)
     if whole:
         if c is None:
             c = r.nb(True)
