@@ -116,7 +116,52 @@ def wrap(ctx, sock, host):
             raise
     free()
     stats['used'] += 1
-    return Conn(ctx.wrap_socket(sock, server_hostname=host, do_handshake_on_connect=False), sock)
+    stats['by'] = host  # (the last connection that needed them)
+    try:
+        return Conn(ctx.wrap_socket(sock, server_hostname=host, do_handshake_on_connect=False), sock)
+    except Exception as ex:
+        if _oom(ex):
+            _dump()  # (short even with the blocks let go: the heap as it is then, for a look)
+        raise
+
+
+_dumped = [False]
+
+
+def _dump():
+    """MicroPython's heap map (micropython.mem_info(1)) into tlsfail.txt, once per start: what the memory looked like
+    when a connection couldn't be set up even with the blocks let go (read by maintenance; nothing private in it)."""
+    if _dumped[0]:
+        return
+    _dumped[0] = True
+    try:
+        import io, os, micropython
+
+        class _Cap(io.IOBase):
+            def __init__(self, f):
+                self.f = f
+
+            def write(self, b):
+                self.f.write(b)
+                return len(b)
+
+            def readinto(self, b):
+                return None
+
+            def ioctl(self, op, arg):
+                return 0
+
+        if not hasattr(os, 'dupterm'):
+            return
+        gc.collect()
+        with open('tlsfail.txt', 'wb') as f:
+            old = os.dupterm(_Cap(f), 0)
+            try:
+                micropython.mem_info(1)
+            finally:
+                os.dupterm(old, 0)
+    except Exception:
+        pass
 
 
 def held():

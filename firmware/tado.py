@@ -830,9 +830,23 @@ KEEP = (('interval',), ('hoursInDay',), ('callForHeat', 'dataIntervals'), ('sett
         ('measuredData', 'insideTemperature', 'dataPoints'))
 
 
-def _wanted(path):
+RKEEP = (('id',), ('name',), ('sensorDataPoints', 'insideTemperature', 'value'), ('sensorDataPoints', 'humidity', 'percentage'),
+         ('setting', 'power'), ('setting', 'temperature', 'value'), ('heatingPower', 'percentage'))  # (hops /rooms: what
+# now_parse and the room names use, of a 9 KB reply for 18 rooms read every 15 minutes: never joined whole nor decoded)
+
+
+def keep_for(path):
+    """What to keep of a reply, by its path: a day report's KEEP, the hops room list's RKEEP, else None (all of it)."""
+    p = path.split('?')[0]
+    q = p.split('/')
+    if p.endswith('/dayReport'):
+        return KEEP
+    return RKEEP if len(q) == 4 and q[1] == 'homes' and q[2].isdigit() and q[3] == 'rooms' else None
+
+
+def _wanted(path, keep=KEEP):
     """2: keep this whole value; 1: look inside it; 0: skip it."""
-    for k in KEEP:
+    for k in keep:
         n = min(len(k), len(path))
         if path[:n] == k[:n]:
             if len(path) >= len(k):
@@ -871,15 +885,23 @@ def _string(r, keep):
             c = r.ch()
             if c == 117:  # \uXXXX
                 h = int(bytes([r.ch(), r.ch(), r.ch(), r.ch()]), 16)
+                if 0xD800 <= h < 0xDC00:  # (the first half of a pair: an emoji in a room's name, say)
+                    if r.ch() == 92 and r.ch() == 117:
+                        lo = int(bytes([r.ch(), r.ch(), r.ch(), r.ch()]), 16)
+                        h = 0x10000 + ((h - 0xD800) << 10) + (lo - 0xDC00) if 0xDC00 <= lo < 0xE000 else 0xFFFD
+                    else:
+                        raise ValueError('bad JSON')
+                elif 0xDC00 <= h < 0xE000:
+                    h = 0xFFFD  # (a second half alone)
                 if keep:
-                    out.extend(b'?' if 0xD800 <= h < 0xE000 else chr(h).encode())  # (half of a pair: nothing used is one)
+                    out.extend(chr(h).encode())
                 continue
             c = {98: 8, 102: 12, 110: 10, 114: 13, 116: 9}.get(c, c)
         if keep:
             out.append(c)
 
 
-def _value(r, c, path, mode):
+def _value(r, c, path, mode, keep=KEEP):
     """The value starting with character c: built (mode 2), looked inside (1) or skipped (0); returns (value, the
     character after it if one had to be read to find its end, else None)."""
     if c == 34:
@@ -893,8 +915,8 @@ def _value(r, c, path, mode):
             k = _string(r, True)
             if r.nb() != 58:
                 raise ValueError('bad JSON')
-            m = 2 if mode == 2 and k != 'fahrenheit' else _wanted(path + (k,)) if mode else 0
-            v, c = _value(r, r.nb(), path + (k,), m)
+            m = 2 if mode == 2 and k != 'fahrenheit' else _wanted(path + (k,), keep) if mode else 0
+            v, c = _value(r, r.nb(), path + (k,), m, keep)
             if m and out is not None:
                 out[k] = v
             if c is None:
@@ -906,7 +928,7 @@ def _value(r, c, path, mode):
         while c != 93:
             if c == 44:
                 c = r.nb()
-            v, c = _value(r, c, path, mode)
+            v, c = _value(r, c, path, mode, keep)
             if mode:
                 out.append(v)
             if c is None:
@@ -928,10 +950,11 @@ def _value(r, c, path, mode):
     return (float(t) if '.' in t or 'e' in t or 'E' in t else int(t)), c
 
 
-def load_report(rd, first=b''):
-    """A day report from a read function (rd(n) -> bytes, b'' at the end), only the parts parse() uses."""
+def load_report(rd, first=b'', keep=KEEP):
+    """A reply from a read function (rd(n) -> bytes, b'' at the end), only the parts `keep` names (a day report's
+    KEEP: what parse() uses)."""
     r = _Reader(rd, first)
-    v, _ = _value(r, r.nb(), (), 1)
+    v, _ = _value(r, r.nb(), (), 1, keep)
     return v
 
 
@@ -945,7 +968,7 @@ def _drain(rd, t0, deadline):
 
 
 def get_json(host, path, token, deadline=60):
-    """GET a day report, read straight from the connection keeping only what parse() uses: never held whole (24 KB),
+    """GET a day report (or the hops room list: keep_for), read straight from the connection keeping only what parse() uses: never held whole (24 KB),
     nor decoded into the thousands of small objects that left a Pico's memory full of holes. -> (status, report or None)"""
     import socket
     ai = socket.getaddrinfo(host, 443, 0, socket.SOCK_STREAM)[0]
@@ -976,7 +999,7 @@ def get_json(host, path, token, deadline=60):
             if time.time() - t0 > deadline:
                 raise OSError(host + ' took too long')
             return rd(n)
-        out = load_report(rd2)  # (only what parse() uses: see load_report)
+        out = load_report(rd2, b'', keep_for(path) or KEEP)  # (only what's used: see load_report)
         _drain(rd2, t0, deadline)
         return st, out
     finally:
@@ -1118,8 +1141,8 @@ class Session:
         try:
             out = None
             if st == 200:
-                if '/dayReport' in path:
-                    out = load_report(body.read)
+                if keep_for(path):
+                    out = load_report(body.read, b'', keep_for(path))
                 else:
                     b = []
                     while True:
@@ -1160,9 +1183,9 @@ def sget(sess, path, token):
 
 def api(host, path, token):
     """GET one of tado's API answers (JSON). Limit when tado says too many; Expired on 401 (the caller renews)."""
-    if '/dayReport' in path:
+    if keep_for(path):  # (a day report, the room list: read as they arrive, only what's used)
         st, b = get_json(host, path, token)
-    else:  # (the small answers: the home, the room list)
+    else:  # (the small answers: the home, the zones, a schedule)
         st, b = req(host, 'GET', path, token=token)
         b = json.loads(b) if st == 200 else None
     return check(st, b, path)
