@@ -34,9 +34,9 @@ dialog::backdrop{background:#0008}
 .ftabs{display:flex;margin:10px 0 12px;border-bottom:1px solid var(--line)}.ftabs button{flex:1;border:0;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--mut);padding:8px 4px;font-weight:600;font-size:14px}
 .ftabs button[aria-selected=true]{color:var(--fg);border-bottom-color:var(--acc)}.ftabs button:disabled{opacity:.4;cursor:default}#dlg{height:min(860px,calc(100dvh - 24px));max-height:none;padding:14px 16px}#dlg form{display:flex;flex-direction:column;height:100%;overflow-y:auto}#dlg #viz{flex:0 1 auto;min-height:0;margin-bottom:6px}#dlg .acts{flex:none;margin-top:10px}
 .fpg{flex:1 0 150px;min-height:150px;overflow-y:auto;overscroll-behavior:contain;padding:2px 2px 8px}.fpg[hidden]{display:none}.ftabs{flex:none}
-.dh{margin:0 0 8px;min-height:24px}.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.tile{margin:0 0 10px;min-height:118px}.tl{color:var(--mut);font-size:13px}
+.dh{margin:0 0 8px;min-height:24px}.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.tile{margin:0 0 10px;min-height:118px}.tile .mut{white-space:pre-line}.tl{color:var(--mut);font-size:13px}
 .tile .big{font-size:26px;margin:2px 0}.tile.warn{border-color:var(--warn)}.tile.bad{border-color:var(--bad)}
-@media (max-width:560px){.tiles{grid-template-columns:1fr 1fr}.tiles .tile:first-child{grid-column:1/-1}.tile .big{font-size:22px;white-space:nowrap}}
+@media (max-width:560px){.tiles{grid-template-columns:1fr 1fr}.tiles .tile:first-child{grid-column:1/-1}.tiles .tile:not(:first-child){min-height:150px}.tile .big{font-size:22px;white-space:nowrap}}
 .card .row button{white-space:nowrap}
 .ch{width:100%;height:auto;display:block;margin-top:6px;touch-action:pan-y}svg{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}.ch text{font:11px system-ui,sans-serif;fill:var(--mut)}
 .ch .gl{stroke:var(--line);stroke-width:1}.ch .ax{stroke:var(--mut);stroke-width:1}.ch .bx{fill:var(--acc2)}.ch .avg{fill:none;stroke:var(--acc);stroke-width:2}
@@ -126,7 +126,7 @@ dialog::backdrop{background:#0008}
 <div class="sub" role="tablist"><button type="button" data-s="sys" onclick="sub('sys')">Config</button><button type="button" data-s="fc" onclick="sub('fc')">Forecast</button><button type="button" data-s="ntf" onclick="sub('ntf')">Notifications</button></div>
 <div id="p_sys">
 <h2>Sensors nearby</h2>
-<div class="mut" style="margin:-4px 0 8px">HAWKi monitors the Pico can hear that aren't added yet. The strongest signal is usually yours; neighbours' monitors may show here too.</div>
+<div class="mut" style="margin:-4px 0 8px"><div>· HAWKi monitors the Pico can hear that aren't added yet</div><div>· The strongest signal is usually yours; neighbours' may show too</div></div>
 <div id="found"><div class="empty">Loading…</div></div>
 
 <h2>Software</h2>
@@ -202,7 +202,7 @@ dialog::backdrop{background:#0008}
 <label>Sensor on the boiler<input id="bl_ent" placeholder="e.g. sensor.boiler_power" autocapitalize="off" spellcheck="false"></label>
 <label>Sensors found<select id="bl_sel" onchange="if(this.value){$('bl_ent').value=this.value;$('bl_ent').dataset.typed=1}"><option value="">Tap Find sensors</option></select></label>
 </div>
-<div class="hint">Use the address with numbers: names like homeassistant.local can't be looked up by the monitor. Plain http on your own network only.</div>
+<div class="hint"><div>· Use the address with numbers: names like homeassistant.local can't be looked up by the monitor</div><div>· Plain http, on your own network only</div></div>
 <div class="acts"><button onclick="blFind()">Find sensors</button><button class="pri" onclick="blSave()">Save</button></div>
 <div class="mut" id="bl3" style="min-height:1.4em"></div></div>
 <h2>tado° heating</h2>
@@ -214,7 +214,7 @@ dialog::backdrop{background:#0008}
 </div>
 <div id="p_ntf" hidden>
 <h2>Notifications</h2>
-<div class="card"><div class="mut" style="margin-bottom:10px">Alerts go to your phone through <b>Pushover</b> (pushover.net) or <b>ntfy</b> (free, no account: install the ntfy app and subscribe to the topic below), or both.</div>
+<div class="card"><div class="mut" style="margin-bottom:10px"><div>· Alerts go to your phone through Pushover, ntfy, or both</div><div>· Pushover: pushover.net</div><div>· ntfy: free, no account. Install the ntfy app and subscribe to the topic below</div></div>
 <div class="grid">
 <label>Pushover user key<input id="n_pu" autocomplete="off" spellcheck="false"></label>
 <label>Pushover app token<input id="n_pt" autocomplete="off" spellcheck="false"></label>
@@ -226,7 +226,7 @@ dialog::backdrop{background:#0008}
 <label style="display:flex;gap:8px;align-items:center;margin-top:8px;color:var(--fg)"><input type="checkbox" id="n_bt" style="width:auto;margin:0"> Tell me when a monitor's battery is low (2.78 V or less; a new one settles at about 3.0 V)</label>
 <label style="display:flex;gap:8px;align-items:center;margin-top:8px;color:var(--fg)"><input type="checkbox" id="n_sl" style="width:auto;margin:0"> Tell me if a monitor goes quiet or stops measuring (nothing new for 6 hours)</label>
 <label style="display:flex;gap:8px;align-items:center;margin-top:8px;color:var(--fg)"><input type="checkbox" id="n_dr" style="width:auto;margin:0"> Warn me if oil drops faster than the burner can use it (leak or theft)</label>
-<label style="margin-top:8px">Burner's maximum, litres an hour<input style="max-width:160px;display:block" id="n_bl" type="number" min="1" max="30" step="0.5" placeholder="6"><div class="hint">On the boiler's data plate (kW ÷ 10 is close). 6 suits almost any home boiler. The warning comes within about 2 hours.</div></label>
+<label style="margin-top:8px">Burner's maximum, litres an hour<input style="max-width:160px;display:block" id="n_bl" type="number" min="1" max="30" step="0.5" placeholder="6"><div class="hint"><div>· On the boiler's data plate (kW ÷ 10 is close)</div><div>· 6 suits almost any home boiler</div><div>· The warning comes within about 2 hours</div></div></label>
 <div class="acts" style="justify-content:flex-start"><button class="pri" onclick="saveNotify()">Save</button><button onclick="testNotify()">Send a test</button></div>
 <div class="mut" id="n_st" style="min-height:18px;margin-top:6px"></div></div>
 
@@ -269,7 +269,7 @@ dialog::backdrop{background:#0008}
 <div class="fpg" data-t="det">
 <label style="margin:0 0 12px;display:block">Name<input id="f_name" required maxlength="24" placeholder="e.g. Back tank"></label>
 <div id="m_row"><label style="margin:0">Same tank as<select id="m_from" onchange="copyFrom()"></select></label><div class="hint" id="m_hint" style="min-height:2.6em"></div></div>
-<div style="margin:4px 0 12px"><button type="button" onclick="preset()">Fill in Titan R1225</button><div class="hint">A Titan R1225 as measured on one. Check the heights on yours (Measurements): they depend on how the outlet and monitor were fitted.</div></div>
+<div style="margin:4px 0 12px"><button type="button" onclick="preset()">Fill in Titan R1225</button><div class="hint"><div>· A Titan R1225, as measured on one</div><div>· Check the heights on yours (Measurements): they depend on how the outlet and monitor were fitted</div></div></div>
 <div class="grid">
 <label style="grid-column:1/-1">Reorder below, litres<input id="f_r" type="number" step="10" min="0" max="100000" placeholder="200"><div class="hint">Forecast warns before this.</div></label>
 <label id="f_isoL" style="grid-column:1/-1">Mode<select id="f_mode"><option value="use">In use: the tank you're drawing from</option><option value="standby">Standby: valve shut, oil waiting</option><option value="off">Off: empty, or not wanted</option></select><div class="hint"><div>· <b>In use</b>: counted; warns when it's time to order (or to switch to a standby tank that has oil)</div><div>· <b>Standby</b>: its oil counts in what you have and deliveries to it show; its readings never count as use</div><div>· <b>Off</b>: left out of the totals, forecasts and warnings; its readings are still saved</div></div></label>
@@ -307,7 +307,7 @@ dialog::backdrop{background:#0008}
 </form></dialog>
 
 <dialog id="wdlg"><form method="dialog" onsubmit="return saveWifi(event)">
-<b>Wi-Fi network</b><div class="hint" style="margin:4px 0 10px">2.4 GHz only. The Pico restarts and joins the new network; find it again from your router's device list.</div>
+<b>Wi-Fi network</b><div class="hint" style="margin:4px 0 10px"><div>· 2.4 GHz only</div><div>· The Pico restarts and joins the new network</div><div>· Find it again from your router's device list</div></div>
 <label>Network<select id="w_ssid"><option>Scanning…</option></select></label>
 <label style="margin-top:8px">Password<input id="w_pw" type="password" autocomplete="off"></label>
 <div class="acts"><button type="button" onclick="wdlg.close()">Cancel</button><button class="pri">Save &amp; restart</button></div>
@@ -317,7 +317,7 @@ dialog::backdrop{background:#0008}
 <b>Address on the network</b>
 <label style="margin-top:10px">How the Pico gets its address<select id="n_mode" onchange="netShow()"><option value="dhcp">Automatic: the router chooses</option><option value="static">Fixed: always the same</option></select></label>
 <div id="n_fix">
-<div class="hint" style="margin:8px 0">Filled in with what the Pico has now: Save to keep this address for good. For a different address, pick one the router doesn't give out to other devices.</div>
+<div class="hint" style="margin:8px 0"><div>· Filled in with what the Pico has now: Save to keep this address for good</div><div>· For a different address: pick one the router doesn't give out to other devices</div></div>
 <label>Address<input id="n_ip" inputmode="decimal" autocomplete="off" placeholder="192.168.1.50"></label>
 <label style="margin-top:8px">Subnet mask<input id="n_mask" inputmode="decimal" autocomplete="off" placeholder="255.255.255.0"></label>
 <label style="margin-top:8px">Router (gateway)<input id="n_gw" inputmode="decimal" autocomplete="off" placeholder="192.168.1.1"></label>
@@ -328,7 +328,7 @@ dialog::backdrop{background:#0008}
 </form></dialog>
 
 <dialog id="pdlg"><form method="dialog" onsubmit="return pinSubmit(event)">
-<b id="pT">Enter the PIN</b><div class="mut" id="pM" style="margin:4px 0 10px"></div>
+<b id="pT">Enter the PIN</b><div class="mut" id="pM" style="margin:4px 0 10px;white-space:pre-line"></div>
 <label>PIN<input id="p1" type="password" inputmode="numeric" autocomplete="current-password" maxlength="12"></label>
 <label id="p2l" style="margin-top:8px">Type it again<input id="p2" type="password" inputmode="numeric" autocomplete="new-password" maxlength="12"></label>
 <div class="hint" id="pErr" style="color:var(--bad)"></div>
@@ -343,7 +343,7 @@ const SK='hawkiSession';let SESS=null,PMODE='login',PWANT='login',pinRes=null;tr
 function saveSess(s){SESS=s;try{s?localStorage.setItem(SK,s):localStorage.removeItem(SK)}catch(e){}}
 function askPin(mode){return new Promise(res=>{pinRes=res;PMODE=PWANT=mode;const setup=mode!=='login';
  $('pT').textContent=mode==='setup'?'Choose a PIN':mode==='change'?'Choose a new PIN':'Enter the PIN';
- $('pM').textContent=mode==='setup'?'Protects this Pico: changes (tanks, Wi-Fi, deliveries, updates) will need it. 4 to 12 characters. Forgot it? Hold the Pico\'s BOOTSEL button for 5 seconds.':mode==='change'?'Everyone else will have to sign in again.':'Needed to change anything on this Pico. This browser stays signed in.';
+ $('pM').textContent=mode==='setup'?'· Protects this Pico: changes (tanks, Wi-Fi, deliveries, updates) will need it\n· 4 to 12 characters\n· Forgot it? Hold the Pico\'s BOOTSEL button for 5 seconds':mode==='change'?'Everyone else will have to sign in again.':'Needed to change anything on this Pico. This browser stays signed in.';
  $('p1').value='';$('p2').value='';$('pErr').textContent='';$('p2l').style.display=setup?'':'none';$('p1').autocomplete=setup?'new-password':'current-password';
  $('pdlg').showModal();setTimeout(()=>$('p1').focus(),50)})}
 async function pinSubmit(e){e.preventDefault();const p=$('p1').value;
@@ -381,7 +381,7 @@ async function rdLoad(m){const t=S.tanks.find(x=>x.mac===m);if(!t)return;const m
    for(let g=pt+3600;Date.now()/1000-g>1200;g+=3600){h+='<tr class="mut"><td>'+hm(g)+'</td><td colspan="3" style="text-align:left">missed: not heard this hour</td></tr>';miss++}  /* stopped since the last one */
    if(rows.length>1){const n=prev-first[0],dm=last[0]-first[1],sp=Math.round((last[1]-first[2])/60),sg=x=>(x>=0?'+':'')+x;h+='<tr style="border-top:2px solid var(--line)"><td style="text-align:left"><b>So far</b><br><span class="mut">'+Math.floor(sp/60)+' h '+String(sp%60).padStart(2,'0')+' min</span></td><td><b>'+sg(dm)+' mm</b></td><td><b>'+prev.toFixed(1)+'</b></td><td><b>'+sg(+n.toFixed(1))+'</b></td></tr>'}  /* (first reading to the last: how long, the distance and litres moved; the litres there now) */
    h+='</table>'}
-  h+='<div class="mut" style="margin-top:6px">'+(rows.length?rows.length+' saved today'+(miss?', '+miss+' missed (a weak signal, or a reading the Pico threw out as a misread)':'')+'. ':'None saved yet today. ')+(nx?'Next due about '+hm(nx)+'.':'Waiting to learn when this monitor reads (about an hour after a restart).')+' Readings come once an hour, in 5 mm steps; a step or two up and down is the oil warming and cooling.'+clockTxt(t)+'</div>';
+  h+='<div class="mut" style="margin-top:6px">'+[rows.length?rows.length+' saved today'+(miss?', '+miss+' missed (a weak signal, or a misread the Pico threw out)':''):'None saved yet today',nx?'Next due about '+hm(nx):'Waiting to learn when this monitor reads (about an hour after a restart)','Readings come once an hour, in 5 mm steps','A step or two up and down is the oil warming and cooling',clockTxt(t).trim().replace(/\.$/,'')].filter(Boolean).map(x=>'<div>· '+x+'</div>').join('')+'</div>';
   RD[m]={key,at:Date.now(),html:h}}catch(e){RD[m]={key:'',at:0,html:'Could not load them: '+e.message}}
  const el=document.querySelector('details.rd[data-mac="'+m+'"] .rdb');if(el)el.innerHTML=RD[m].html}
 /* the monitor's own clock: how far from the Pico's (NTP), or that it isn't set (the Pico sets it) */
@@ -412,7 +412,7 @@ function render(){
   <div class="row" style="margin-top:8px;min-height:40px"><a class="lnk" href="/history?mac=${okMac(t.mac)}">History &amp; forecast</a>${S.tanks.length>1?(t.mac===S.primary?'<span class="pill">On the dashboard</span>':`<button onclick="setPrimary('${okMac(t.mac)}')">Show on dashboard</button>`):'<span></span>'}</div>
   <div class="row" style="margin-top:6px"><span class="big">${big==null?'–':Math.round(big)+' L'}</span><span class="big">${pc==null?'':pc+'%'}</span></div>
   <div class="bar"><i style="width:${Math.max(0,Math.min(100,p))}%"></i></div>
-  <div class="mut" style="min-height:36px">${big==null?'&nbsp;':tot==null?'Usable oil only (set the whole-tank capacity under Edit to see all of it)':'All the oil: '+Math.round(t.litres)+' L usable + '+Math.round(tot-t.litres)+' L below the outlet'}${t.total_standard!=null?' · Magnus-style maths (which also counts all the oil): '+Math.round(t.total_standard)+' L':''}</div>
+  <div class="mut" style="min-height:54px">${big==null?'&nbsp;':tot==null?'<div>· Usable oil only</div><div>· For all of it: set the whole-tank capacity under Edit</div>':'<div>· '+Math.round(t.litres)+' L usable</div><div>· '+Math.round(tot-t.litres)+' L below the outlet</div>'}${t.total_standard!=null?'<div>· Magnus-style maths, all the oil: '+Math.round(t.total_standard)+' L</div>':''}</div>
   <div class="row mut" style="flex-wrap:wrap;gap:2px 12px"><span style="white-space:nowrap">${t.level==null||t.level===16383?'no reading yet':t.level===16382?'nearly empty':t.level+' mm to oil'} · battery ${battTxt(t)}</span>${t.misread!=null?'<span style="white-space:nowrap;color:var(--warn)">latest reading '+(t.misread<0||t.misread===16383?'had no level':'was a misread ('+t.misread+' mm)')+(t.level!=null&&t.level!==16383?': showing the last good reading':'')+'</span>':''}<span style="white-space:nowrap">${readAt(t)}${t.rssi?' · '+t.rssi+' dBm':''}</span></div>
   <details class="rd" data-mac="${okMac(t.mac)}"${RDO.has(t.mac)?' open':''} ontoggle="rdToggle(this)"><summary>Today's readings</summary><div class="rdb">${RD[t.mac]?RD[t.mac].html:'Loading…'}</div></details></div>`}).join('')
   :'');$('tk0').hidden=!!S.tanks.length;$('tk1').hidden=!S.tanks.length;
@@ -854,14 +854,14 @@ async function dash(){if(!S.update)return;await dlvLoad();swHint();const act=S.t
  const WV=await wxLoad(S);if(ANK!==vk)return;const BD=blendFor(S,[t])?await heatBlend(S):null;if(ANK!==vk)return;const reserve=t.cfg.reserve_l??200,A=anCached(vk,P,{now,reserve,heat:WV&&WV.heat,wxName:WV&&WV.name,yearL:yearFor(S,[t.mac]),blend:BD},WV);
  // oil left (+ unusable)
  $('d_l').textContent=t.litres==null?'–':L0(t.litres);
- const u=t.unusable;$('d_l2').textContent=(t.percent!=null?t.percent+'% · ':'')+(u?'(+ '+(u[1]==='estimate'?'about ':'')+L0(u[0])+' unusable below the outlet)':'(unusable amount not set: Tanks → Edit)');
+ const u=t.unusable;$('d_l2').textContent=(t.percent!=null?t.percent+'% full\n':'')+(u?'+ '+(u[1]==='estimate'?'about ':'')+L0(u[0])+' unusable, below the outlet':'Unusable amount not set: Tanks → Edit');
  $('d_bar').style.width=Math.max(0,Math.min(100,t.percent??0))+'%';
  const ok=A.recent!=null&&A.span>=2,fo=hasFc(A);if(modeOf(t.cfg)!=='off')fcSend(t.mac,A,fo,reserve);
  // shortest first: the 3-day average big (once there are 3 days), then 7-day and 14-day; the forecast uses the 14-day
  const av=d=>ok&&A.avgs&&A.avgs[d]!=null?A.avgs[d].toFixed(1):'–',big3=ok&&A.avgs&&A.avgs[3]!=null;
  $('d_r').textContent=!ok?'–':(big3?A.avgs[3]:A.recent).toFixed(1)+' L/day';
  $('d_r2').textContent=ok?(big3?'3':+A.recentDays.toFixed(1))+'-day average':(P.length?'needs 2 days of readings':HF?'could not load the readings':'no readings yet');
- {const bn=blendNote(ok?A:null);$('d_r3').textContent=ok?'7-day '+av(7)+' · '+(+A.recentDays.toFixed(1))+'-day '+A.recent.toFixed(1)+bn[0]:' ';$('d_r3').title=bn[1]}
+ {const bn=blendNote(ok?A:null);$('d_r3').textContent=ok?'7-day '+av(7)+'\n'+(+A.recentDays.toFixed(1))+'-day '+A.recent.toFixed(1)+bn[0].replace(' · ','\n'):' ';$('d_r3').title=bn[1]}
  todayCost(A,ok,t?t.mac:null);
  const wt=$('d_wt');wt.className='card tile';const off=modeOf(t.cfg)==='off';  /* off: no forecast, no order date */
  if(fo&&!off){const c=A.fc,wk=x=>(x-now)/(7*DAY);
@@ -870,7 +870,7 @@ async function dash(){if(!S.update)return;await dlvLoad();swHint();const act=S.t
   /* three lines, always: what to do, when, and "if it stays this cold" */
   $('d_w1').textContent=c.ord==null?NB:c.ord<=now+DAY?(sp?'Switch to '+sp.name+' now':'Order now'):(sp?'Switch to '+sp.name+' around:':'Order around:');
   $('d_w2').textContent=c.ord==null?NB:c.ord<=now+DAY?'(at '+reserve+' L)':fmtD(c.ord)+' (at '+reserve+' L)';
-  $('d_w3').textContent=c.ord!=null&&c.ord>now+DAY&&likeText(A,fmtD)||NB;
+  $('d_w3').textContent=c.ord!=null&&c.ord>now+DAY&&likeShown(A)&&('If still '+(A.like.r>1?'cold':'mild')+': '+fmtD(A.like.ord))||NB;
   if(c.ord!=null&&c.ord<now+14*DAY)wt.classList.add(c.ord<now+DAY?'bad':'warn')}
  else{$('d_w').textContent='–';$('d_w1').textContent=off?'Off: no forecast or warnings':NB;$('d_w2').textContent=$('d_w3').textContent=NB}
  drawTank(t);
@@ -892,8 +892,8 @@ function todayCost(A,ok,mac){
  const pr=oilPrice(mac),av=d=>ok&&A.avgs&&A.avgs[d]!=null?A.avgs[d]:null,c=v=>'£'+(v*pr.p/100).toFixed(2);
  if(!pr||!ok){$('d_c').textContent='–';$('d_c2').textContent=!pr?'add a price to a delivery':'needs 2 days of readings';$('d_c3').textContent=' ';return}
  const a3=av(3)!=null?av(3):A.recent;$('d_c').textContent=c(a3)+'/day';
- $('d_c2').textContent=(av(3)!=null?'3-day':(+A.recentDays.toFixed(1))+'-day')+' · '+pr.src;
- $('d_c3').textContent='7d '+(av(7)!=null?c(av(7)):'–')+' · '+(+A.recentDays.toFixed(1))+'d '+c(A.recent)}
+ $('d_c2').textContent=(av(3)!=null?'3-day':(+A.recentDays.toFixed(1))+'-day')+' average\n'+pr.src;
+ $('d_c3').textContent='7-day '+(av(7)!=null?c(av(7)):'–')+'\n'+(+A.recentDays.toFixed(1))+'-day '+c(A.recent)}
 async function dashAll(ts){$('d_name').textContent=ts.length>2?'All tanks':'Both tanks';$('navHist').href='/history?mac=all';
  const ck=JSON.stringify(ts.map(t=>[t.mac,t.cfg])),fresh=AN&&AN.mac==='all'&&AN.ck===ck&&Date.now()/1000-AN.t<600,vk='all|'+ck;ANK=vk;if(fresh)ANW=0;
  const cvs0=AN&&AN.mac==='all'&&AN.ck===ck?AN.cvs:null;
@@ -903,19 +903,19 @@ async function dashAll(ts){$('d_name').textContent=ts.length>2?'All tanks':'Both
  const now=Date.now()/1000,series=AN?AN.bases.map((b,k)=>{const s=b.slice(),t=ts[k];if(t.level!=null&&t.age!=null&&t.age<1800&&t.level!==16383)s.push([now-t.age,toL(t.level,AN.cvs[k])]);return s}):[];
  const P=AN?combine(series,ts.map(t=>t.cfg.isolated)):[],reserve=Math.max(...ts.map(t=>t.cfg.reserve_l??200)),WV=await wxLoad(S);if(ANK!==vk)return;const BD=blendFor(S,ts)?await heatBlend(S):null;if(ANK!==vk)return;const A=anCached(vk,P,{now,reserve,heat:WV&&WV.heat,wxName:WV&&WV.name,yearL:yearFor(S,ts.map(t=>t.mac)),blend:BD},WV);
  const sum=f=>ts.reduce((a,t)=>a+(f(t)||0),0),lit=sum(t=>t.litres),cap=sum(t=>+t.cfg.capacity_l),un=sum(t=>t.unusable&&t.unusable[0]),known=ts.every(t=>t.litres!=null);
- $('d_l').textContent=known?L0(lit):'–';$('d_l2').textContent=(known&&cap?Math.round(lit/cap*1000)/10+'% · ':'')+ts.map(t=>t.name+' '+(t.litres==null?'–':L0(t.litres))+(modeOf(t.cfg)==='standby'?' (standby)':'')).join(' + ')+(un?' (+ about '+L0(un)+' unusable)':'');
+ $('d_l').textContent=known?L0(lit):'–';$('d_l2').textContent=(known&&cap?Math.round(lit/cap*1000)/10+'% full\n':'')+ts.map(t=>t.name+' '+(t.litres==null?'–':L0(t.litres))+(modeOf(t.cfg)==='standby'?' (standby)':'')).join('\n')+(un?'\n+ about '+L0(un)+' unusable':'');
  $('d_bar').style.width=(known&&cap?Math.max(0,Math.min(100,lit/cap*100)):0)+'%';
  const ok=A.recent!=null&&A.span>=2,av=d=>ok&&A.avgs&&A.avgs[d]!=null?A.avgs[d].toFixed(1):'–',big3=ok&&A.avgs&&A.avgs[3]!=null,fo=hasFc(A);fcSend('all',A,fo,reserve);
  $('d_r').textContent=!ok?'–':(big3?A.avgs[3]:A.recent).toFixed(1)+' L/day';
- $('d_r2').textContent=ok?(big3?'3':+A.recentDays.toFixed(1))+'-day average, both tanks':(P.length?'needs 2 days of readings':HF?'could not load the readings':'no readings yet');
- {const bn=blendNote(ok?A:null);$('d_r3').textContent=ok?'7-day '+av(7)+' · '+(+A.recentDays.toFixed(1))+'-day '+A.recent.toFixed(1)+bn[0]:' ';$('d_r3').title=bn[1]}
+ $('d_r2').textContent=ok?(big3?'3':+A.recentDays.toFixed(1))+'-day average':(P.length?'needs 2 days of readings':HF?'could not load the readings':'no readings yet');
+ {const bn=blendNote(ok?A:null);$('d_r3').textContent=ok?'7-day '+av(7)+'\n'+(+A.recentDays.toFixed(1))+'-day '+A.recent.toFixed(1)+bn[0].replace(' · ','\n'):' ';$('d_r3').title=bn[1]}
  todayCost(A,ok,null);
  const wt=$('d_wt');wt.className='card tile';
  if(fo){const c=A.fc,wk=x=>(x-now)/(7*DAY);
   $('d_w').textContent=c.dry==null?'2+ years':wk(c.dry)<1?'Under a week':Math.floor(wk(c.dry))+' week'+(Math.floor(wk(c.dry))===1?'':'s');
   $('d_w1').textContent=c.ord==null?NB:c.ord<=now+DAY?'Order now':'Order around:';
   $('d_w2').textContent=c.ord==null?NB:c.ord<=now+DAY?'(at '+reserve+' L in all)':fmtD(c.ord)+' (at '+reserve+' L in all)';
-  $('d_w3').textContent=c.ord!=null&&c.ord>now+DAY&&likeText(A,fmtD)||NB;
+  $('d_w3').textContent=c.ord!=null&&c.ord>now+DAY&&likeShown(A)&&('If still '+(A.like.r>1?'cold':'mild')+': '+fmtD(A.like.ord))||NB;
   if(c.ord!=null&&c.ord<now+14*DAY)wt.classList.add(c.ord<now+DAY?'bad':'warn')}
  else{$('d_w').textContent='–';$('d_w1').textContent=$('d_w2').textContent=$('d_w3').textContent=NB}
  drawTanks(ts);
