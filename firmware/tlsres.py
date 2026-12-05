@@ -18,6 +18,15 @@ was never whole again), one 21 KB block, with spare room or placed at the top of
 import gc
 
 SIZES = (16736, 4448)  # (the incoming then the outgoing record buffer, as the Pico's mbedtls allocates them)
+try:  # (tlsres.json, if there: other sizes to try on the device, {"sizes": [..]}, read at the start: no release needed)
+    import json
+    with open('tlsres.json') as _f:
+        _j = json.load(_f)
+    if isinstance(_j, dict) and isinstance(_j.get('sizes'), list) and all(isinstance(n, int) and 0 < n < 65536 for n in _j['sizes']):
+        SIZES = tuple(_j['sizes'])
+    _f = _j = None
+except (OSError, ValueError):
+    pass
 _blk = []
 stats = {'freed': 0, 'taken': 0, 'missed': 0}
 _open = [0]  # kept-open connections (tado.Session): not taken back while one is open (its replies need the room)
@@ -58,3 +67,7 @@ def free():
 
 def held():
     return len(_blk) == len(SIZES)
+
+
+def view():
+    return dict(stats, held=held(), sizes=list(SIZES))

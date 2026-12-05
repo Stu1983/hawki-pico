@@ -230,7 +230,7 @@ def prune_seen(all_others=False):
 
 
 def mem_view():
-    return {'free': gc.mem_free(), 'tls_held': tlsres.held(), 'tls': tlsres.stats}
+    return {'free': gc.mem_free(), 'tls': tlsres.view()}
 
 
 def make_room():

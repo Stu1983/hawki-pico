@@ -24,6 +24,16 @@ tlsres.opened()
 ok(not tlsres.take() and not tlsres.held(), 'not taken back while a kept-open connection is open (its replies need the room)')
 tlsres.closed()
 ok(tlsres.take() and tlsres.held(), '...taken back once it is closed')
+import json, subprocess, tempfile
+d = tempfile.mkdtemp()
+with open(os.path.join(d, 'tlsres.json'), 'w') as f:
+    json.dump({'sizes': [21584]}, f)
+out = subprocess.run([sys.executable, '-c', 'import sys; sys.path.insert(0, %r); import tlsres; print(tlsres.SIZES)' % os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'firmware')], cwd=d, capture_output=True, text=True).stdout.strip()
+ok(out == '(21584,)', 'tlsres.json: other sizes to try, read at the start (%s)' % out)
+with open(os.path.join(d, 'tlsres.json'), 'w') as f:
+    f.write('{"sizes": ["x"]}')
+out = subprocess.run([sys.executable, '-c', 'import sys; sys.path.insert(0, %r); import tlsres; print(tlsres.SIZES)' % os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'firmware')], cwd=d, capture_output=True, text=True).stdout.strip()
+ok(out == '(16736, 4448)', '...a bad one ignored: the measured sizes')
 fw = os.path.join(os.path.dirname(__file__), '..', 'firmware')
 for n in sorted(os.listdir(fw)):
     if not n.endswith('.py'):
