@@ -26,7 +26,7 @@ function open(oct){return new JSDOM(pg,{url:'http://pico/history?mac='+M,runScri
    const oc=rows.find(x=>x[0]==='Oct')[1],ol=+oc.match(/^(\d+) L/)[1];ok(ol>=12&&ol<=22&&/filled in/.test(oc),'October gets only its share of that gap (29-31 Oct), nothing multiplied out from it: '+oc)}
   else ok(fill>=150&&fill<=200&&tot>=fill+25,'no earlier reading: 1-19 Nov at the measured 9.3 L a day: '+nov);
   fcs.push(nov.match(/\+ ≈(\d+) L$/)[1]);if(fcs.length===2)ok(fcs[0]===fcs[1],'the forecast is the same with or without the gap filled in (it never feeds the forecast): '+fcs.join(' / '));
-  ok(/No readings \(filled in\)/.test(lg)&&/of it filled in/.test(st),'legend and summary say part of it is filled in: '+st);
+  ok(/No readings \(filled in\)/.test(lg)&&/L filled in\)/.test(st),'legend and summary say part of it is filled in: '+st);
   const bar=[...d.querySelectorAll('#c2 rect[opacity="0.4"]')];ok(bar.length>=1,'the filled-in part drawn lighter, on the measured bar')}
  /* the last reading 4 days ago: those days are the forecast's, never filled in as well */
  {const T2=NOW;const w=new JSDOM(pg,{url:'http://pico/history?mac='+M,runScripts:'dangerously',pretendToBeVisual:true,beforeParse(w){w.Date.now=()=>(T2+4*DAY)*1000;w.setInterval=()=>0;

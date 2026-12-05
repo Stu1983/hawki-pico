@@ -96,7 +96,7 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);co
 
 <h2>Usage by month</h2>
 <div class="card">
- <div class="mut" id="c2s" style="min-height:36px;margin-bottom:6px">&nbsp;</div>
+ <div class="mut" id="c2s" style="min-height:4.4em;margin-bottom:6px">&nbsp;</div>
  <svg id="c2" viewBox="0 0 640 220" role="img" aria-label="Litres used and forecast each month from July to June, against an average year"></svg>
  <div class="legend" id="lg2"></div>
  <details><summary>Show as a table</summary><div style="overflow-x:auto"><table id="tbl"></table></div></details>
@@ -118,13 +118,13 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);co
 <div class="card">
  <svg id="c3" viewBox="0 0 640 200" role="img" aria-label="Average litres used in each hour of the day on weekdays and at weekends, over the days chosen"></svg>
  <div class="legend" id="hrLeg"><span><i style="background:var(--s1)"></i>Weekdays</span><span><i style="background:var(--s2)"></i>Weekends</span></div>
- <div class="mut" id="hrNote" style="min-height:36px;margin-top:6px">&nbsp;</div>
+ <div class="mut" id="hrNote" style="min-height:5.8em;margin-top:6px">&nbsp;</div>
 </div>
 
 <h2>Use by day of the week</h2>
 <div class="card">
  <svg id="cdow" viewBox="0 0 640 200" role="img" aria-label="Litres used on each day of the week, allowing for the weather"></svg>
- <div class="mut" id="dowNote" style="min-height:9em;margin-top:6px">&nbsp;</div>
+ <div class="mut" id="dowNote" style="min-height:5.8em;margin-top:6px">&nbsp;</div>
 </div>
 
 </div>
@@ -229,7 +229,7 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);co
  <div class="seg" id="prRng" style="margin-top:6px;min-height:34px"></div>
  <svg id="c7" viewBox="0 0 640 200" role="img" aria-label="Quoted oil prices over time, with the prices you paid"></svg>
  <div class="legend"><span><i class="l" style="border-color:var(--s1)"></i>Average quote</span><span><b style="color:var(--s3);margin-right:6px" aria-hidden="true">✕</b>You paid</span></div>
- <div class="mut" id="prNote" style="min-height:18px"></div></div>
+ <div class="mut" id="prNote" style="min-height:8.7em"></div></div>
 <div class="card" style="margin-top:8px"><b>Spend by year</b> <span class="mut">(every tank, from the delivery details saved)</span><div style="overflow-x:auto"><table id="yrs" style="white-space:nowrap"><tr><td class="mut">Loading…</td></tr></table></div></div>
 
 </div>
@@ -614,7 +614,7 @@ async function roomHeatShow(id){const all=await roomsHeat();if(ROOM!==id)return;
   ['Loses heat',lossOK(h)?(10*h.k).toFixed(2)+' °C/h':'–',lossOK(h)?'per 10 °C over outside'+(pos>=0&&rk.length>1?'\n'+(pos===0?'fastest':nth(pos)+' fastest')+' of '+rk.length+' rooms':''):'too few spells without\nheat yet'],oilTile(id,OH)])}
 function nthOf(n){const s=['th','st','nd','rd'],v=n%100;return n+(s[(v-20)%10]||s[v]||s[0])}  /* (1st, 2nd, 3rd, 4th ... 11th, 12th, 13th, 21st) */
 /* a note as lines: each fact on its own line with a leading dot (nulls left out) */
-function lines(id,L){const e=$(id);e.textContent='';for(const t of L){if(!t)continue;const d=document.createElement('div');d.textContent='· '+t;e.appendChild(d)}}
+function lines(id,L){factLines($(id),L)}
 function oilTile(id,OH){if(!BL||!OH||!Object.keys(OH).length)return['Oil, last 30 days','–','needs the burner\'s hours'];const d1=dayNow()-1,o=roomOilH(OH,BL,d1-29,d1),R=boilRate();  /* (as the list's 30 days) */
  if(!o.tot)return['Oil, last 30 days','–','the burner didn\'t fire on the days read'];const s=o.s[id]||0,rk=Object.keys(o.s).filter(x=>o.s[x]>0).sort((x,y)=>o.s[y]-o.s[x]),p=rk.indexOf(String(id));
  return['Oil, last 30 days',R?(s*R.r/3600).toFixed(1)+' L':hmS(s/3600),Math.round(100*s/o.tot)+'% of the burner'+(p>=0?'\n'+(p===0?'most':nthOf(p+1)+' most')+' of '+rk.length+' rooms':'')+(o.days<30?'\n'+o.days+' of 30 days read':'')]}
@@ -750,7 +750,7 @@ function boilFirst(){let m=Infinity;for(const k in BL.d)if(+k<m)m=+k;for(const k
 function drawBoil(){if(!BL)return;const has=Object.keys(BL.d).length||Object.keys(BL.e).length,st=S&&S.boiler||{};tabShow('boil',has||st.on);if(PG!=='boil')return;
  if(!has){$('blS').textContent='';$('blC').textContent='';$('blW').textContent=st.err?'Home Assistant: '+st.err:'The first hours come in a minute or two after it is set up.';$('blL1').textContent='';return}
  const R=boilRate(),t1=midnight(now),unit=R?'L':'h';
- $('blT1').textContent=R?'Oil burnt by the burner\'s firing time (at '+R.r.toFixed(1)+' L an hour), beside what the tank says':'Hours the burner fired';
+ $('blT1').textContent=R?'Oil by firing time ('+R.r.toFixed(1)+' L an hour) against the tank':'Hours the burner fired';
  $('blL1').innerHTML=R?'<span><i style="background:var(--s3)"></i>By firing time</span><span><i style="background:var(--s3);opacity:.45"></i>Estimated (hourly averages)</span><span><i style="background:var(--s1);border-radius:50%;width:8px;height:8px"></i>The tank (each day)</span>':'<span><i style="background:var(--s3)"></i>Hours firing</span><span><i style="background:var(--s3);opacity:.45"></i>Estimated (hourly averages)</span>';
  const use=t=>A&&A.days&&A.days[t]!=null?Math.max(0,A.days[t]):null;
  TC('cb1',{h:190,ranges:['1','3','7','14','30','90','365','all'],def:'30',extent:()=>[boilFirst(),now],end:()=>now,
@@ -815,7 +815,7 @@ function drawWeather(){drawDow();const c4=$('c4'),c5=$('c5'),c6=$('c6');[c4,c5,c
  // scatter: every day with both figures (all of the history, not just 60 days)
  const pts=[];if(A&&A.days)for(const k in A.days){const t=+k,w=wx(t),u=A.days[k];if(w&&u!=null&&u>=0&&!(A.gap&&A.gap[k]))pts.push([(w[0]+w[1])/2,u,t])}
  const pw6=W6-ml-mr,ph6=H6-mt-mb;
- if(pts.length<5){el('text',{x:W6/2,y:H6/2,'text-anchor':'middle'},c6,'Needs a few more days with both figures');note.textContent='Weather for '+(S.wx&&S.wx.name||'your location')+' from Open-Meteo.';return}
+ if(pts.length<5){el('text',{x:W6/2,y:H6/2,'text-anchor':'middle'},c6,'Needs a few more days with both figures');factLines(note,['Weather: '+(S.wx&&S.wx.name||'your location')+' (Open-Meteo)']);return}
  const xl=Math.floor(Math.min(...pts.map(p=>p[0]))/5)*5,xh0=Math.ceil(Math.max(...pts.map(p=>p[0]))/5)*5,xh=xh0>xl?xh0:xl+5,ym=Math.max(1,...pts.map(p=>p[1])),st=niceStep(ym,4),yt=Math.ceil(ym/st)*st;
  const X=v=>ml+(v-xl)/Math.max(1,xh-xl)*pw6,Y=v=>mt+ph6-v/yt*ph6;
  for(let v=0;v<=yt+1e-9;v+=st){el('line',{x1:ml,x2:W6-mr,y1:Y(v),y2:Y(v),class:'gl'},c6);el('text',{x:ml-6,y:Y(v)+4,'text-anchor':'end'},c6,v+(v+st>yt+1e-9?' L':''))}
@@ -830,9 +830,11 @@ function drawWeather(){drawDow();const c4=$('c4'),c5=$('c5'),c6=$('c6');[c4,c5,c
     these same days the forecast's heating (degree days, clamped at none) explains without the wind and with it */
  const wf=A&&A.wind,kw=wf&&wf.k>0?wf.k:0,r2of=(h,q)=>{const m=q.length,x=q.map(p=>h(p[2]+DAY/2)),ax=mean(x),ay=mean(q.map(p=>p[1]));let xx=0,xy=0,yy=0;q.forEach((p,i)=>{xx+=(x[i]-ax)**2;xy+=(x[i]-ax)*(p[1]-ay);yy+=(p[1]-ay)**2});return xx>0&&yy>0&&xy>0?xy*xy/(xx*yy):0};
  let r2d=null;if(kw&&A.wxh&&A.wxh0){const q=pts.filter(p=>A.wxh.has(p[2]+DAY/2));if(q.length>=14)r2d=[r2of(A.wxh0,q),r2of(A.wxh,q)]}
- const windTxt=kw?'Windy days count as colder for your house: each 10 km/h over the usual for the time of year (about '+Math.round(wf.wnow)+' km/h now) like '+(10*kw).toFixed(1)+' °C colder (fitted to '+wf.n+' heating days'+(r2d?'; the forecast\'s heating figure explains '+Math.round(r2d[0]*100)+'% of these days on temperature alone, '+Math.round(r2d[1]*100)+'% counting the wind':'')+'). '
-  :wf&&wf.n>=WIND_MIN_DAYS?'Wind makes no clear difference to your use so far ('+wf.n+' heating days). ':'';
- note.textContent=(n>=14&&b<0?'About '+(-b).toFixed(2)+' L a day more for each degree colder (from '+n+' days; the line explains '+Math.round(r2*100)+'% of the day-to-day change). ':n<14?'The trend line appears once there are 14 days with both figures. ':'')+windTxt+'Weather for '+(S.wx&&S.wx.name||'your location')+' from Open-Meteo.'}
+ /* the note: a fact a line (message review, v1.3.113) */
+ factLines(note,[n>=14&&b<0?(-b).toFixed(2)+' L a day more per degree colder ('+n+' days, explains '+Math.round(r2*100)+'%)':n<14?'The trend line comes after 14 days with both figures':null,
+  kw?'Wind: each 10 km/h over the usual ('+Math.round(wf.wnow)+' km/h now) counts as '+(10*kw).toFixed(1)+' °C colder':wf&&wf.n>=WIND_MIN_DAYS?'Wind: no clear difference so far ('+wf.n+' heating days)':null,
+  kw?(r2d?'Temperature alone explains '+Math.round(r2d[0]*100)+'%; with wind '+Math.round(r2d[1]*100)+'% ('+wf.n+' heating days)':'Fitted to '+wf.n+' heating days'):null,
+  'Weather: '+(S.wx&&S.wx.name||'your location')+' (Open-Meteo)'])}
 /* the level chart: on the shared chart code (range buttons, drag, pinch), its full screen in the same group so both show the same days */
 function drawLevel(){const svg=$('c1');if(P.length<2){svg.textContent='';const W=fit(svg,240);el('text',{x:W/2,y:120,'text-anchor':'middle'},svg,'Collecting readings: the first point appears on the hour.');return}
  const first=P[0][0],last=P[P.length-1][0],sp={group:'lvl',ranges:['3','7','30','90','365','all'],def:['3','7','30','90','365','all'].includes(R)?R:'30',extent:()=>[first,last],ahead:span=>Math.min(365*DAY,span/3),minSpan:6*H};
@@ -911,8 +913,9 @@ function stepTxt(){const one=(mm,cv)=>mm!=null&&mm<16382&&cv?toL(mm,cv)-toL(mm+5
  const last=P.length?P[P.length-1][2]:null,v=one(T&&T.level!=null&&T.level!==16383?T.level:last,CV);return v!=null?f(v):null}
 function drawHours(){const svg=$('c3');svg.textContent='';const Hh=200,W=fit(svg,Hh),ml=46,mr=8,mt=10,mb=24,pw=W-ml-mr,ph=Hh-mt-mb;
  const nd=+rangeRow('c3',['7','14','30','90'],'30',drawHours),r=hourly(P,(A&&A.fills)||[],now,nd),vals=r.wd.concat(r.we).filter(Boolean).map(x=>x.lph);
- $('hrNote').textContent=r.days<3?'Needs a few days of hourly readings (imported history is too far apart). Check back in a week; it is best after a month.'
-  :'Average over the last '+Math.min(nd,r.days)+' days of hourly readings ('+r.dwd+' weekdays, '+r.dwe+' weekend days'+(r.dwe<4?': the weekend bars settle after a few more weekends':'')+'). The sensor reads in 5 mm steps'+((x=>x?' ('+x+' at the level now)':'')(stepTxt()))+', and the oil shrinks and grows a little as it cools and warms: the readings are smoothed to a level that only falls, so treat this as the shape of your day rather than exact figures.';
+ factLines('hrNote',r.days<3?['Needs a few days of hourly readings','Check back in a week; best after a month']
+  :['Average of the last '+Math.min(nd,r.days)+' days ('+r.dwd+' weekdays, '+r.dwe+' weekend days)',r.dwe<4?'The weekend bars settle after a few more weekends':null,
+    'The sensor reads in 5 mm steps'+((x=>x?' ('+x+' now)':'')(stepTxt())),'The shape of your day, not exact figures']);
  if(r.days<3){el('text',{x:W/2,y:Hh/2,'text-anchor':'middle'},svg,'Not enough hourly readings yet');return}
  const st=niceStep(Math.max(0.5,...vals),4),max=Math.ceil(Math.max(0.5,...vals)/st)*st,y=v=>mt+ph-Math.max(0,v)/max*ph;
  for(let v=0;v<=max+1e-9;v+=st){el('line',{x1:ml,x2:W-mr,y1:y(v),y2:y(v),class:'gl'},svg);el('text',{x:ml-6,y:y(v)+4,'text-anchor':'end'},svg,(st%1?v.toFixed(1):v)+(v+st>max+1e-9?' L/h':''))}
@@ -950,10 +953,10 @@ function drawDow(){const svg=$('cdow');if(!svg)return;svg.textContent='';const H
  const per=DOW_N.map((nm,k)=>{const ds=use.filter(d=>d.dow===k),L=ds.reduce((s,d)=>s+d.l,0),E=ds.reduce((s,d)=>s+ex(d),0);
   return{nm,n:ds.length,v:ds.length?(fitW?(E>0?L/E*eAvg:L>0?null:0):L/ds.length):null,raw:ds.length?L/ds.length:null}});
  const short=per.filter(x=>x.n<DOW_MIN),ready=!short.length;
- $('dowNote').textContent=!use.length?'Needs whole days of hourly readings: check back in a week. A day uses only 2-3 sensor steps, so it means something once each day of the week has '+DOW_MIN+' (about '+DOW_MIN+' weeks).'
-  :(ready?'':'Faint: fewer than '+DOW_MIN+' of that day so far (under each), too few to mean much: a day uses only 2-3 sensor steps. ')
-  +(fitW?'Litres on a day of average weather over the last '+Math.round(use.length/7)+' weeks: each day set against what that day\'s outside temperature would suggest ('+fitW.a.toFixed(1)+' L plus '+fitW.b.toFixed(2)+' L per degree below '+WX_BASE+' °C'+(wh&&wh.k>0?', a windy day counted as colder':'')+'), so a cold Monday doesn\'t read as a busy one.'
-   :'Average litres a day, not yet allowing for the weather ('+(!(WX&&Object.keys(WX).length)?'set your location under Config → Forecast → Weather':wd.length<10?'that needs 10 whole days with temperatures':'no pattern with the temperature yet')+').');
+ factLines('dowNote',!use.length?['Needs whole days of hourly readings: check back in a week','Means something once each day has '+DOW_MIN+' (about '+DOW_MIN+' weeks)']
+  :(fitW?['Litres on a day of average weather, last '+Math.round(use.length/7)+' weeks','Each day adjusted for its temperature'+(wh&&wh.k>0?' and wind':''),fitW.a.toFixed(1)+' L plus '+fitW.b.toFixed(2)+' L per degree below '+WX_BASE+' °C']
+   :['Average litres a day, weather not yet allowed for',!(WX&&Object.keys(WX).length)?'Set your location: Config → Forecast → Weather':wd.length<10?'That needs 10 whole days with temperatures':'No pattern with the temperature yet'])
+   .concat(ready?[]:['Faint: fewer than '+DOW_MIN+' of that day so far']));
  const vals=per.filter(x=>x.v!=null).map(x=>x.v);
  if(!vals.length){el('text',{x:W/2,y:Hh/2,'text-anchor':'middle'},svg,'Not enough whole days of readings yet');return}
  const st=niceStep(Math.max(1,...vals),4),max=Math.ceil(Math.max(1,...vals)/st)*st,y=v=>mt+ph-Math.max(0,v)/max*ph;
@@ -1075,7 +1078,7 @@ function spendByYear(){const tb=$('yrs'),Y={};tb.textContent='';
  row(['Year','Bought','Spent','Price','2-yr avg'],1);
  for(const y of ys){const o=Y[y],p=Y[y-1]||{l:0,c:0,nl:0,nc:0};
   const tr=row([y,L0(o.l),o.c?gbp0(o.c):'–',o.pl?(o.pc/o.pl*100).toFixed(1)+'p':'–','']),td=tr.lastChild;if(+y>first){td.textContent=o.nl||p.nl?'–':L0((o.l+p.l)/2);const sm=document.createElement('div');sm.className='mut';sm.textContent=o.nc||p.nc?'–':gbp0((o.c+p.c)/2);td.appendChild(sm)}else td.textContent='–'}  /* a receipt missing its litres or cost: that average isn't known */
- row([' ']);tb.lastChild.firstChild.colSpan=5;tb.lastChild.firstChild.className='mut';tb.lastChild.firstChild.style.textAlign='left';tb.lastChild.firstChild.style.whiteSpace='normal';tb.lastChild.firstChild.textContent='2-yr avg: litres (and cost) for the year and the one before, halved. Oil bought one year is often burnt the next.'}
+ row([' ']);tb.lastChild.firstChild.colSpan=5;tb.lastChild.firstChild.className='mut';tb.lastChild.firstChild.style.textAlign='left';tb.lastChild.firstChild.style.whiteSpace='normal';tb.lastChild.firstChild.textContent='2-yr avg: that year and the one before, halved (oil bought one year is often burnt the next).'}
 /* quoted prices (cheapestoil.co.uk, once a day): [[time, cheapest, average]] in pence a litre */
 let PR=null,PRH0=null,PRR='3',PRU='ppl';try{PRR=localStorage.hawkiPrRange||'3';PRU=localStorage.hawkiPrUnit||'ppl'}catch(e){}if(!['ppl','500','900'].includes(PRU))PRU='ppl';
 const prRead=b=>{const v=new DataView(b),o=[];for(let i=0;i+6<=b.byteLength;i+=6){const c=v.getInt16(i+2,true);if(c!==-32768)o.push([946684800+v.getUint16(i,true)*86400+43200,c/10,v.getInt16(i+4,true)/10])}return o};
@@ -1086,7 +1089,7 @@ function drawPrices(){const c7=$('c7');c7.textContent='';$('prUnit').value=PRU;c
  $('prHead').textContent=pr.on?'· '+(pr.pc||'Northern Ireland'):'';
  const paid=receipts().filter(r=>r.c!=null&&r.l).map(r=>[r.t,r.c/r.l*100]);let q=(PR||[]).map(r=>[r[0],U(r[1]),U(r[2])]);
  if(!q.length&&!paid.length){el('text',{x:W/2,y:Hh/2,'text-anchor':'middle'},c7,PR?'No prices yet':'Loading…');
-  $('prNote').textContent=pr.on?'Quotes are saved once a day from now on, so this fills in over time.':'Turn on oil prices under Config → Forecast → Oil prices (Northern Ireland).';return}
+  factLines('prNote',[pr.on?'Quotes are saved once a day: this fills in over time':'Turn on oil prices: Config → Forecast → Oil prices (Northern Ireland)']);return}
  const rg=$('prRng');rg.textContent='';const span0=q.length?(now-q[0][0])/DAY:0;
  if(span0>400)[['1','1 year'],['3','3 years'],['all','All']].forEach(([k,n])=>{const b=document.createElement('button');b.textContent=n;b.setAttribute('aria-pressed',k===PRR);b.onclick=()=>{PRR=k;try{localStorage.hawkiPrRange=k}catch(e){}drawPrices()};rg.appendChild(b)});
  const t1=now,t0=span0>400&&PRR!=='all'?now-(+PRR)*365*DAY:Math.min(now-90*DAY,q.length?q[0][0]:now),qa=PR||[],pts=paid.filter(p=>p[0]>=t0);q=q.filter(r=>r[0]>=t0);
@@ -1112,7 +1115,10 @@ function drawPrices(){const c7=$('c7');c7.textContent='';$('prUnit').value=PRU;c
  /* hover anywhere on the quotes: that day's figures */
  if(q.length){const hit=el('rect',{x:ml,y:mt,width:pw,height:ph,fill:'transparent'},c7),near=e=>{const b=c7.getBoundingClientRect(),xx=(e.clientX-b.left)*W/b.width,t=t0+(xx-ml)/pw*(t1-t0);let best=q[0];for(const r of q)if(Math.abs(r[0]-t)<Math.abs(best[0]-t))best=r;return best};
   const mv=e=>{const r=near(e);showTip(e,[fu(r[2])+fl+' average',fu(r[1])+fl+' cheapest · '+fmtDY(r[0])])};hit.addEventListener('pointermove',mv);hit.addEventListener('pointerdown',mv);hit.addEventListener('pointerleave',hideTip);c7.insertBefore(hit,c7.firstChild.nextSibling)}
- const last=qa[qa.length-1];$('prNote').textContent=(last?'Latest quote '+fmtD(last[0])+': '+last[1].toFixed(1)+'p cheapest, '+last[2].toFixed(1)+'p average a litre for 900 L (cheapestoil.co.uk, '+(PRH0&&last[0]<=PRH0?'Northern Ireland':pr.pc||'Northern Ireland')+'). ':'')+(per===500?'500 L figures are at the 900 L price a litre: a 500 L order usually costs a little more a litre (1-2% in Nov 2026). ':'')+(PRH0?'Up to '+fmtDY(PRH0)+': Northern Ireland figures imported from cheapestoil.co.uk\'s price chart; after that, the Pico\'s own daily quotes for your area.':q.length<14&&pr.on?'Saved once a day, so the line builds up over time.':'')}
+ const last=qa[qa.length-1];factLines('prNote',[last?'Latest quote '+fmtD(last[0])+': '+last[1].toFixed(1)+'p cheapest, '+last[2].toFixed(1)+'p average':null,
+  last?'A litre for 900 L, '+(PRH0&&last[0]<=PRH0?'Northern Ireland':pr.pc||'Northern Ireland')+' (cheapestoil.co.uk)':null,
+  per===500?'500 L usually costs 1-2% more a litre than shown':null,
+  PRH0?'Up to '+fmtDY(PRH0)+': Northern Ireland prices; after: your area\'s daily quotes':q.length<14&&pr.on?'Saved once a day: the line builds up over time':null])}
 const pad=v=>String(v).padStart(2,'0');
 const toLocalInput=t=>{const d=new Date(t*1000);return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+'T'+pad(d.getHours())+':'+pad(d.getMinutes())};
 function editDel(x){EDIT=x;const r=x&&x.r;

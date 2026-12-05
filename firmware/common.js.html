@@ -5,6 +5,9 @@
    without a stamp (an older Pico, the shared view), for a request that says how to cache itself, or between a change
    made from this page (any POST) and the next state (its stamps may be from before the change). A stamp is the
    file's size and time: a file rewritten to the same size within the same second would keep its stamp (none are). */
+/* a note as lines: each fact on its own line with a leading dot (empty ones left out): never one long sentence for a
+   phone to wrap mid-fact (the message review, 2026-12-05) */
+function factLines(e,L){if(typeof e==='string')e=document.getElementById(e);if(!e)return;e.textContent='';for(const t of L){if(!t)continue;const d=document.createElement('div');d.textContent='· '+t;e.appendChild(d)}}
 function dataKey(u,st){const m=/^\/api\/(hist|curve|weather|boiler|tado|prices)(?:\?(.*))?$/.exec(u);if(!m||!st)return null;
  const q={};for(const kv of (m[2]||'').split('&')){if(!kv)continue;const i=kv.indexOf('=');q[i<0?kv:kv.slice(0,i)]=i<0?'':decodeURIComponent(kv.slice(i+1))}
  if('v' in q||'since' in q)return null;
@@ -612,7 +615,7 @@ function drawMonthsTo(ids,A,now,opt){opt=opt||{};const priceAt=opt.priceAt||(()=
  const used=mo.reduce((a,q)=>a+q.used+q.est,0),est=mo.reduce((a,q)=>a+q.est,0),fc=mo.reduce((a,q)=>a+q.fc,0),avg=mo.reduce((a,q)=>a+(q.avg||0),0);
  /* readings that began part-way through the oil year: say so, and compare with the same months of an average year (never a part year against a whole one) */
  const i0=mo.findIndex(q=>q.o),t1st=A&&A.days?Math.min(...Object.keys(A.days).map(Number)):Infinity,part=i0>0||i0===0&&t1st>new Date(y0,6,3).getTime()/1000,avgS=mo.reduce((a,q,i)=>a+(i>=i0?q.avg||0:0),0);
- if(used>0||fc>0)$(ids.sum).textContent='Since '+(part?MON[mo[i0].m]:'July')+': '+L0(used)+' used'+(est>0.5?' (about '+L0(est)+' of it filled in)':'')+(fc>0?' · about '+L0(fc)+' more by June':'')+(hasAvg?part?' · the same months of an average year '+L0(avgS):' · average year '+L0(avg):'');
+ if(used>0||fc>0)factLines($(ids.sum),['Since '+(part?MON[mo[i0].m]:'July')+': '+L0(used)+' used'+(est>0.5?' (about '+L0(est)+' filled in)':''),fc>0?'About '+L0(fc)+' more by June':null,hasAvg?part?'Same months of an average year: '+L0(avgS):'Average year: '+L0(avg):null]);
  if(!tbl)return;  /* (the dashboard: the chart alone) */
  /* the table: earlier oil years too (up to two), then this one and the average */
  const prev=[y0-2,y0-1].filter(yy=>mo.some((q,i)=>M[(i<6?yy:yy+1)+'-'+q.m]));
