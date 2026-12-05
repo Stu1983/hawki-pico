@@ -1,7 +1,7 @@
 // node tests/tests_estimates.js - daily oil from three sources (firmware/common.js.html: useRate, threeHat, blendUse)
 const fs=require('fs'),vm=require('vm'),path=require('path');
 const ctx={};vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(path.join(__dirname,'..','firmware','common.js.html'),'utf8')+';this.useRate=useRate;this.threeHat=threeHat;this.blendUse=blendUse;this.blendWeights=blendWeights;this.analyse=analyse;this.heatDays=heatDays;this.midnight=midnight;this.addDays=addDays;',ctx);
+vm.runInContext(fs.readFileSync(path.join(__dirname,'..','firmware','common.js.html'),'utf8')+';this.useRate=useRate;this.threeHat=threeHat;this.blendUse=blendUse;this.blendWeights=blendWeights;this.analyse=analyse;this.heatDays=heatDays;this.useRates=useRates;this.midnight=midnight;this.addDays=addDays;',ctx);
 let fails=0;const ok=(c,m)=>{console.log((c?'ok   ':'FAIL ')+m);if(!c)fails++};
 let seed=7;const rnd=()=>{seed=(seed*1103515245+12345)%2147483648;return seed/2147483648};
 const gauss=()=>{let u=0;for(let i=0;i<12;i++)u+=rnd();return u-6};
@@ -35,21 +35,21 @@ ok(ctx.useRate(tank,{},days)===null&&ctx.useRate(tank,Object.fromEntries(days.sl
 // the errors not independent (two sources wrong together): no split (the tank alone), never most weight to the worst
 {const ds=days.slice(0,10),z=t=>(ds.indexOf(t)%2?1:-1),src={tank:{},boiler:{},tado:{}};for(const t of ds){src.tank[t]=10+z(t);src.boiler[t]=10+2*z(t);src.tado[t]=10+3*z(t)}
  ok(ctx.threeHat(src,ds)===null,'errors moving together (tank +z, burner +2z, tado +3z): no split')}
-{const wv=ctx.threeHat(est,days),w2=ctx.blendWeights(wv,['tank','boiler','tado']);ok(Math.max(w2.tank,w2.boiler,w2.tado)<=0.7+1e-9,'no source above 70% of the weight ('+Math.round(Math.max(w2.tank,w2.boiler,w2.tado)*100)+'%)')}
+{const wv=ctx.threeHat(est,days),w2=ctx.blendWeights(wv,['tank','boiler','tado']);ok(Math.max(w2.tank,w2.boiler,w2.tado)<=0.85+1e-9,'no source above 85% of the weight ('+Math.round(Math.max(w2.tank,w2.boiler,w2.tado)*100)+'%)')}
 {const ds=days.slice(0,14),u={},x={};ds.forEach((t,i)=>{u[t]=i%2?3:-1;x[t]=2});const r=ctx.useRate(u,x,ds);
  ok(r&&Math.abs(r.r*28-14)<1e-9,'the rate from the tank\'s days as they are (negative noisy days not clipped): '+(r&&r.r.toFixed(3))+' L an hour, 14 L over 28 hours')}
 // two proxies wrong together (no negative share to give it away): the tank still keeps 15%, none over 70%
 {const ds=days.slice(0,10),z=t=>(ds.indexOf(t)%2?1:-1),src={tank:{},boiler:{},tado:{}};for(const t of ds){src.tank[t]=10;src.boiler[t]=10+z(t);src.tado[t]=10+z(t)}
  const vv=ctx.threeHat(src,ds),w=vv&&ctx.blendWeights(vv,['tank','boiler','tado']);
- ok(w&&w.tank>=0.15-1e-9&&Math.max(w.boiler,w.tado)<=0.7+1e-9&&Math.abs(w.tank+w.boiler+w.tado-1)<1e-9,'burner and tado wrong together: tank kept at '+(w&&Math.round(w.tank*100))+'%, burner '+(w&&Math.round(w.boiler*100))+'%, tado '+(w&&Math.round(w.tado*100))+'%')
- const w2=vv&&ctx.blendWeights(vv,['tank','boiler']);ok(w2&&w2.boiler<=0.7+1e-9&&w2.tank>=0.3-1e-9,'...and on a day without tado, the burner still no more than 70% ('+(w2&&Math.round(w2.boiler*100))+'%)')}
+ ok(w&&w.tank>=0.15-1e-9&&Math.max(w.boiler,w.tado)<=0.85+1e-9&&Math.abs(w.tank+w.boiler+w.tado-1)<1e-9,'burner and tado wrong together: tank kept at '+(w&&Math.round(w.tank*100))+'%, burner '+(w&&Math.round(w.boiler*100))+'%, tado '+(w&&Math.round(w.tado*100))+'%')
+ const w2=vv&&ctx.blendWeights(vv,['tank','boiler']);ok(w2&&w2.boiler<=0.85+1e-9&&w2.tank>=0.15-1e-9,'...and on a day without tado, the burner still no more than 85% ('+(w2&&Math.round(w2.boiler*100))+'%)')}
 // the weights always add to 1 and keep their limits, whatever the noise figures (random cases)
 {let bad=0;for(let i=0;i<2000;i++){const vv={tank:Math.exp(6*rnd()-3),boiler:Math.exp(6*rnd()-3),tado:Math.exp(6*rnd()-3)};
   for(const have of [['tank','boiler','tado'],['tank','boiler'],['tank','tado'],['boiler','tado'],['tank']]){const w=ctx.blendWeights(vv,have);let t=0;
-   for(const k in w){t+=w[k];if(w[k]>0.7+1e-6&&have.length>1)bad++;if(k==='tank'&&have.length>1&&w[k]<0.15-1e-6)bad++}if(Math.abs(t-1)>1e-9)bad++}}
- ok(!bad,'2000 random noise figures x 5 sets of sources: weights add to 1, none over 70%, the tank never under 15% ('+bad+' wrong)')}
+   for(const k in w){t+=w[k];if(w[k]>0.85+1e-6&&have.length>1)bad++;if(k==='tank'&&have.length>1&&w[k]<0.15-1e-6)bad++}if(Math.abs(t-1)>1e-9)bad++}}
+ ok(!bad,'2000 random noise figures x 5 sets of sources: weights add to 1, none over 85%, the tank never under 15% ('+bad+' wrong)')}
 {const w1=ctx.blendWeights({boiler:1,tado:1e20},['boiler','tado']),w2=ctx.blendWeights({tank:1e-310,boiler:1e-310,tado:1e-310},['tank','boiler','tado']),w3=ctx.blendWeights({tank:4},['tank']);
- ok(Math.abs(w1.boiler-0.7)<1e-6&&Math.abs(w1.tado-0.3)<1e-6&&Object.values(w2).every(x=>isFinite(x))&&Math.abs(w2.tank+w2.boiler+w2.tado-1)<1e-9&&w3.tank===1,'extremes: a huge noise gap still capped, tiny noise figures no NaN, one source all of it')}
+ ok(Math.abs(w1.boiler-0.85)<1e-6&&Math.abs(w1.tado-0.15)<1e-6&&Object.values(w2).every(x=>isFinite(x))&&Math.abs(w2.tank+w2.boiler+w2.tado-1)<1e-9&&w3.tank===1,'extremes: a huge noise gap still capped, tiny noise figures no NaN, one source all of it')}
 // end to end: analyse() given the house's firing and tado hours (o.blend): its daily figures closer to the truth than the
 // tank's own, the tank's own kept as tankDays, the long run still the tank's
 {const H=3600,t0=ctx.midnight(Date.UTC(2026,8,1)/1000)+H,days=150,pts=[],tru={},fh={},ah={};let L=2000;
@@ -58,7 +58,7 @@ ok(ctx.useRate(tank,{},days)===null&&ctx.useRate(tank,Object.fromEntries(days.sl
   for(let h=0;h<24;h+=2){L-=u/12;pts.push([day+h*H+60,L+2.5*gauss()])}}
  const tnow=pts[pts.length-1][0]+H,A0=ctx.analyse(pts,{now:tnow}),A1=ctx.analyse(pts,{now:tnow,blend:{boiler:fh,tado:ah}});
  const cmp=A=>{let s=0,n=0;for(const t in A.days){if(tru[t]==null)continue;s+=(A.days[t]-tru[t])**2;n++}return Math.sqrt(s/n)};
- ok(A1.blend&&A1.blend.days>100,'blended: '+(A1.blend&&A1.blend.days)+' days, weights tank '+Math.round(A1.blend.w.tank*100)+'%, burner '+Math.round(A1.blend.w.boiler*100)+'%, tado '+Math.round(A1.blend.w.tado*100)+'%');
+ ok(A1.blend&&A1.blend.days>100,'blended: '+(A1.blend&&A1.blend.days)+' days, weights tank '+Math.round(A1.blend.w.tank*100)+'%, burner '+Math.round(A1.blend.w.boiler*100)+'% (tado the witness)');
  ok(cmp(A1)<cmp(A0)*0.7,'the daily figures closer to the truth: '+cmp(A1).toFixed(2)+' L a day against the tank\'s own '+cmp(A0).toFixed(2));
  ok(A1.tankDays&&Object.keys(A1.tankDays).every(t=>A1.tankDays[t]===A0.days[t]),'the tank\'s own days kept (tankDays), as without the blend');
  const sum=m=>Object.keys(m).filter(t=>tru[t]!=null).reduce((s,t)=>s+m[t],0);
@@ -103,4 +103,27 @@ ok(ctx.useRate(tank,{},days)===null&&ctx.useRate(tank,Object.fromEntries(days.sl
  const T1={mac:'a',cfg:{mode:null,isolated:null}},T2off={mac:'b',cfg:{mode:'off',isolated:123}},T2={mac:'b',cfg:{mode:null,isolated:null}},T1iso={mac:'a',cfg:{mode:null,isolated:5}};
  ok(g.blendFor({tanks:[T1,T2off]},[T1])&&g.blendFor({tanks:[T1,T2]},[T1,T2])&&g.blendFor({tanks:[T1]},[T1]),'blended: this house (tank 2 off, every tank in use shown), both tanks in use together, a single tank');
  ok(!g.blendFor({tanks:[T1,T2]},[T1])&&!g.blendFor({tanks:[T1iso,T2off]},[T1iso])&&!g.blendFor({tanks:[]},[]),'not: one of two tanks in use, a lone isolated tank, no tanks')}
+// each day its own rate (useRates): when litres an hour drift with the season, one rate for 120 days is biased in the
+// latest weeks; the 45 days around each day are not
+{const ds=days.slice(),tk={},hx={};ds.forEach((t,i)=>{const r=0.9+0.8*i/ds.length,u=6+3*Math.sin(i/7);tk[t]=u+0.3*gauss();hx[t]=u/r});
+ const one=ctx.useRate(tk,hx,ds).r,R=ctx.useRates(tk,hx,ds,22),last=ds.slice(-14);
+ const bias=f=>last.reduce((s,t)=>s+f(t)-tk[t],0)/14;
+ ok(Math.abs(bias(t=>hx[t]*R[t]))<0.3&&Math.abs(bias(t=>hx[t]*one))>0.8,'a rate drifting through the season: the last fortnight '+bias(t=>hx[t]*R[t]).toFixed(2)+' L a day off with each day\'s own rate, '+bias(t=>hx[t]*one).toFixed(2)+' with one rate for all')}
+// the long run kept the tank's even with a spike day (each window scaled to the tank's total)
+{const H=3600,t0=ctx.midnight(Date.UTC(2026,8,1)/1000)+H,pts=[],fh={},ah={};let L=3000;
+ for(let d=0;d<120;d++){const day=ctx.addDays(t0-H,d),u=d===60?40:6+2*Math.sin(d/8);fh[day]=(6+2*Math.sin(d/8))/3.9;ah[day]=(6+2*Math.sin(d/8))/0.6;
+  for(let h=0;h<24;h+=3){L-=u/8;pts.push([day+h*H+60,L+1.5*gauss()])}}
+ const tnow=pts[pts.length-1][0]+H,A0=ctx.analyse(pts,{now:tnow}),A1=ctx.analyse(pts,{now:tnow,blend:{boiler:fh,tado:ah}});
+ const sum=m=>Object.keys(A1.days).filter(t=>A0.days[t]!=null).reduce((s,t)=>s+m[t],0);
+ ok(A1.blend&&Math.abs(sum(A1.days)-sum(A0.days))/sum(A0.days)<0.003,'a spike day the heating never saw: the long run still the tank\'s ('+sum(A1.days).toFixed(0)+' L against '+sum(A0.days).toFixed(0)+')')}
+// tado a witness: never in a day's figure while the burner has one; standing in on a day without
+{const vv={tank:4,boiler:0.25,tado:1.5},d1=days[0],d2=days[1],src={tank:{[d1]:10,[d2]:10},boiler:{[d1]:9},tado:{[d1]:20,[d2]:12}};
+ const b=ctx.blendUse(src,vv,[d1,d2]),w1=ctx.blendWeights(vv,['tank','boiler']),w2=ctx.blendWeights(vv,['tank','tado']);
+ ok(Math.abs(b[d1]-(w1.tank*10+w1.boiler*9))<1e-9&&Math.abs(b[d2]-(w2.tank*10+w2.tado*12))<1e-9,'tado left out of a day the burner read ('+b[d1].toFixed(2)+' L, its 20 L ignored); on a day without firing it stands in ('+b[d2].toFixed(2)+' L)')}
+// a spike on the very first day (Codex's case): the whole record still the tank's
+{const H=3600,t0=ctx.midnight(Date.UTC(2026,8,1)/1000)+H,pts=[],fh={},ah={};let L=3000;
+ for(let d=0;d<60;d++){const day=ctx.addDays(t0-H,d),u=d===1?45:3;fh[day]=2;ah[day]=2;for(let h=0;h<24;h+=3){L-=u/8;pts.push([day+h*H+60,L+0.5*gauss()])}}
+ const tnow=pts[pts.length-1][0]+H,A0=ctx.analyse(pts,{now:tnow}),A1=ctx.analyse(pts,{now:tnow,blend:{boiler:fh,tado:ah}});
+ const ks=Object.keys(A1.days).filter(t=>A0.days[t]!=null),s0=ks.reduce((s,t)=>s+A0.days[t],0),s1=ks.reduce((s,t)=>s+A1.days[t],0);
+ ok(!A1.blend||Math.abs(s1-s0)/s0<0.003,'a spike near the start: the whole record still the tank\'s ('+s1.toFixed(1)+' L against '+s0.toFixed(1)+(A1.blend?'':', no blend made')+')')}
 console.log(fails?'\n'+fails+' failed':'\nall passed');process.exit(fails?1:0);

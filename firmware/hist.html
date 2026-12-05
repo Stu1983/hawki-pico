@@ -542,7 +542,7 @@ function drawWeather(){drawDow();const c4=$('c4'),c5=$('c5'),c6=$('c6');[c4,c5,c
  const wsp={group:'wx',ranges:['7','14','30','60','90','365','all'],def:'60',extent:()=>[first,now],end:()=>midnight(now)+DAY,res:()=>'day',minSpan:5*DAY};
  /* blended (the dashboard's figures): the bars the tank, the burner and tado together, a dot the tank's own figure */
  const BLN=A&&A.blend,own=t=>BLN&&A.tankDays&&A.tankDays[t]!=null?Math.max(0,A.tankDays[t]):null;
- $('c4L').innerHTML=BLN?'<span><i style="background:var(--s1)"></i>The tank, the burner and tado together</span><span><i style="background:var(--s3);border-radius:50%;width:8px;height:8px"></i>The tank alone</span>':'';
+ $('c4L').innerHTML=BLN?'<span><i style="background:var(--s1)"></i>The tank and the burner together</span><span><i style="background:var(--s3);border-radius:50%;width:8px;height:8px"></i>The tank alone</span>':'';
  $('c4L').title=BLN?blendNote(A)[1]:'';
  TC('c4',Object.assign({h:H4,std:(v0,v1)=>{const pts=[],dots=[];for(let t=midnight(v0);t<v1;t=addDays(t,1)){const u=use(t);if(u!=null)pts.push([t,u]);const o=own(t);if(o!=null)dots.push([t,o])}
   return{unit:'L',series:[{kind:'bars',color:'var(--s1)',pts,w:DAY}].concat(dots.length?[{kind:'dots',color:'var(--s3)',pts:dots,w:DAY}]:[]),tip:t=>{const u=use(t);if(u==null)return null;const w=wx(t),o=own(t);return[u.toFixed(1)+' L'+(o!=null?' · the tank alone '+o.toFixed(1)+' L':''),fmtD(t)+(w?' · '+w[0].toFixed(1)+' to '+w[1].toFixed(1)+' °C':'')+wTxt(t)]}}}},wsp));

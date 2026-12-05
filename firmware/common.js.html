@@ -228,11 +228,21 @@ function analyse(pts,o){
   const lost={};for(const d of out.drops){const t=midnight(d.t-1);lost[t]=(lost[t]||0)+d.amt}  /* (the day whose fall it is: one at a midnight reading is the day before's, as the tank's own days have it) */
   const tk={};for(const t in out.days)tk[t]=out.days[t]-(lost[t]||0);
   const rb=useRate(tk,o.blend.boiler,ds),rt=useRate(tk,o.blend.tado,ds);
-  if(rb&&rt){const est={tank:tk,boiler:{},tado:{}};for(const t in o.blend.boiler)est.boiler[t]=o.blend.boiler[t]*rb.r;for(const t in o.blend.tado)est.tado[t]=o.blend.tado[t]*rt.r;
+  /* each day scaled by the rate of the 45 days around it (useRates); rb, rt (the last 120 days) only say a blend can be made */
+  const all0=Object.keys(out.days).map(Number).filter(t=>!out.gap[t]),RB=useRates(tk,o.blend.boiler,all0,22),RT=useRates(tk,o.blend.tado,all0,22);
+  if(rb&&rt){const est={tank:tk,boiler:{},tado:{}};for(const t in o.blend.boiler)if(RB[t])est.boiler[t]=o.blend.boiler[t]*RB[t];for(const t in o.blend.tado)if(RT[t])est.tado[t]=o.blend.tado[t]*RT[t];
    const vars=threeHat(est,ds);
    if(vars){const all=Object.keys(out.days).map(Number).filter(t=>!out.gap[t]),b=blendUse(est,vars,all),nd=Object.assign({},out.days);let k=0;
-    for(const t of all)if(b[t]!=null&&(est.boiler[t]!=null||est.tado[t]!=null)){nd[t]=b[t]+(lost[t]||0);k++}
-    out.days=nd;out.blend={rates:{boiler:rb.r,tado:rt.r},w:blendWeights(vars,['tank','boiler','tado']),noise:{tank:Math.sqrt(vars.tank),boiler:Math.sqrt(vars.boiler),tado:Math.sqrt(vars.tado)},n:vars.n,days:k}}}}
+    /* the long run kept the tank's: each blended day scaled so the blend over the 45 days around it adds up to what the tank
+       says there (each day's own rate keeps a window's total only if one rate covers the whole window) */
+    const bd=all.filter(t=>b[t]!=null&&(est.boiler[t]!=null||est.tado[t]!=null)).sort((x,y)=>x-y),PT=[0],PB=[0];
+    for(let i=0;i<bd.length;i++){PT.push(PT[i]+tk[bd[i]]);PB.push(PB[i]+b[bd[i]])}
+    let lo=0,hi=0;for(let i=0;i<bd.length;i++){const t=bd[i];while(bd[lo]<t-22*86400)lo++;while(hi<bd.length&&bd[hi]<=t+22*86400)hi++;
+     const st=PT[hi]-PT[lo],sb=PB[hi]-PB[lo],f=sb>0&&st>0?st/sb:1;nd[t]=b[t]*f;k++}
+    /* and one factor over them all, so the whole record adds up to the tank's exactly (each day's own window factor gets
+       each window near it, not the sum of them) */
+    {let st=0,sb=0;for(const t of bd){st+=tk[t];sb+=nd[t]}const g=sb>0&&st>0?st/sb:1;for(const t of bd)nd[t]=nd[t]*g+(lost[t]||0)}
+    const t9=addDays(t1,-1);out.days=nd;out.blend={rates:{boiler:RB[t9]||rb.r,tado:RT[t9]||rt.r},w:blendWeights(vars,['tank','boiler']),wT:blendWeights(vars,['tank','tado']),noise:{tank:Math.sqrt(vars.tank),boiler:Math.sqrt(vars.boiler),tado:Math.sqrt(vars.tado)},n:vars.n,days:k}}}}
  const fill={};for(let t=midnight(pts[0][0]);t<pts[n-1][0];t=addDays(t,1)){const t1=addDays(t,1);if(out.days[t]!=null||t<pts[0][0]||t1>pts[n-1][0])continue;
   const a=at(t)??across(t),b=at(t1)??across(t1);if(a!=null&&b!=null)fill[t]=(a-b)*DAY/(t1-t)}
  out.fill=fill;
@@ -439,6 +449,16 @@ function combine(series,iso){series=series.map((s,k)=>iso&&iso[k]?holdIsolated(s
    inverse-noise weighted mean of the sources it has. */
 function useRate(use,x,days){let L=0,X=0,n=0;for(const t of days){const u=use[t],h=x[t];if(u==null||h==null)continue;L+=u;X+=h;n++}  /* (the tank's days as they are: clipping its noisy negative days at 0 would inflate the rate) */
  return X>=10&&n>=7&&L>0?{r:L/X,n,x:X}:null}
+/* each day its own rate: litres per unit over the `half` days either side of it (the days there are, at the ends), so a
+   day in October is scaled by October's rate and one in December by December's (hours asked, firing time and oil don't
+   keep one proportion through the seasons: the hot water burns oil tado never asks for). -> {day: rate} (null where under
+   7 days or 10 units) */
+function useRates(use,x,days,half){const ds=days.filter(t=>use[t]!=null&&x[t]!=null).sort((a,b)=>a-b),n=ds.length,L=[0],X=[0],out={};
+ for(let i=0;i<n;i++){L.push(L[i]+use[ds[i]]);X.push(X[i]+x[ds[i]])}
+ let lo=0,hi=0;const h=(half||22)*86400;
+ for(const t of Object.keys(x).map(Number).sort((a,b)=>a-b)){while(lo<n&&ds[lo]<t-h)lo++;while(hi<n&&ds[hi]<=t+h)hi++;
+  const m=hi-lo,ll=L[hi]-L[lo],xx=X[hi]-X[lo];if(m>=7&&xx>=10&&ll>0)out[t]=ll/xx}
+ return out}
 function threeHat(src,days){const ks=Object.keys(src).filter(k=>src[k]);if(ks.length<3)return null;ks.length=3;
  const com=days.filter(t=>ks.every(k=>src[k][t]!=null));if(com.length<10)return null;
  const dv=(a,b)=>{let s=0,q=0;for(const t of com){const d=src[a][t]-src[b][t];s+=d;q+=d*d}const m=s/com.length;return Math.max(0,q/com.length-m*m)};
@@ -450,16 +470,24 @@ function threeHat(src,days){const ks=Object.keys(src).filter(k=>src[k]);if(ks.le
  const out={};out[ks[0]]=v[0];out[ks[1]]=v[1];out[ks[2]]=v[2];out.n=com.length;return out}
 /* each day's weights: 1/noise of the sources it has, made to add to 1, then held within limits the noise split can't
    check for itself: two sources wrong together look like two good ones, so the tank (the one direct measure of the
-   oil) always keeps at least 15% and no source has over 70% */
-function blendWeights(vars,have){if(!vars)return null;const ks=have.filter(k=>vars[k]>0&&isFinite(vars[k]));if(!ks.length)return null;
+   oil) always keeps at least 15% and no source has over 85% (v1.3.80: 70% gave tado a 15% share it hadn't earned) */
+function blendWeights(vars,have,cap){if(!vars)return null;cap=cap||BLEND_CAP;const ks=have.filter(k=>vars[k]>0&&isFinite(vars[k]));if(!ks.length)return null;
  /* (a single source: all of it, limits or not; the shares as ratios to the least noisy, so tiny figures can't overflow) */
  const vm=Math.min(...ks.map(k=>vars[k])),p={};let w=0;for(const k of ks)w+=vm/vars[k];for(const k of ks)p[k]=vm/vars[k]/w;if(ks.length<2)return p;
- const lo=k=>k==='tank'?0.15:0,hi=()=>0.7,f=l=>ks.reduce((s,k)=>s+Math.min(hi(k),Math.max(lo(k),l*p[k])),0);
+ const lo=k=>k==='tank'?0.15:0,hi=()=>cap,f=l=>ks.reduce((s,k)=>s+Math.min(hi(k),Math.max(lo(k),l*p[k])),0);
  /* one scale l for all, each weight then held within its limits, so that they add to 1: their sum only grows with l,
     so halving the gap finds it (clamping one weight and sharing out the rest by hand can push another out of bounds) */
  let a=0,b=1/Math.min(...ks.map(k=>p[k]));  /* (at that scale every weight is at its upper limit: 0.7 each, over 1 with two or more) */for(let i=0;i<60;i++){const m=(a+b)/2;if(f(m)<1)a=m;else b=m}
  const o={};let t=0;for(const k of ks){o[k]=Math.min(hi(k),Math.max(lo(k),b*p[k]));t+=o[k]}for(const k of ks)o[k]/=t;return o}
-function blendUse(src,vars,days){const out={},ks=Object.keys(src).filter(k=>src[k]);for(const t of days){const have=ks.filter(k=>src[k][t]!=null);
+const BLEND_CAP=0.85;  /* (no source over 85%; the tank never under 15%, the real guard against two sources wrong together. 70% held a
+   source to it on a day another was missing, but forced tado a 15% share when the burner, measured on a real house, was
+   four times steadier: 0.36 L a day against 1.27) */
+/* tado is a witness, not an ingredient, while the burner has the day (v1.3.80): tado asking isn't oil burnt (the water may
+   be hot already) and the burner fires for hot water tado never asks for, so its errors aren't the independent noise the
+   weights assume; firing time is what burns the oil. tado still serves threeHat (the third source it needs to tell the
+   tank's noise from the burner's) and stands in on a day with no firing figure */
+function blendUse(src,vars,days){const out={},ks=Object.keys(src).filter(k=>src[k]);for(const t of days){let have=ks.filter(k=>src[k][t]!=null);
+  if(have.includes('boiler'))have=have.filter(k=>k!=='tado');
   const w=blendWeights(vars,have);if(w){let s=0;for(const k in w)s+=w[k]*src[k][t];out[t]=s}else if(src.tank&&src.tank[t]!=null)out[t]=src.tank[t]}return out}
 /* ---- the house's heating, for the daily oil's blend (shared by the Heating page and the dashboard) ---- */
 /* day blocks (dayblk.py): a 4-letter mark, then blocks <H day (UTC days since 2000)><3 bytes: the hours present> and those hours' figures */
@@ -501,4 +529,4 @@ function blendFor(S,ts){if(!S||!S.tanks||!S.tanks.length)return false;const macs
  /* every tank in use in the view (a switched-off one's readings count for nothing anyway), and one of them not isolated */
  return S.tanks.every(t=>macs.has(t.mac)||modeOf(t.cfg)==='off')&&ts.some(t=>modeOf(t.cfg)!=='off'&&!t.cfg.isolated)}
 function blendNote(A){const b=A&&A.blend;if(!b)return['',''];const p=x=>Math.round(x*100)+'%';
- return[' · tank + burner + tado','Each day\'s oil blended from the tank ('+p(b.w.tank)+'), the burner\'s firing time ('+p(b.w.boiler)+', at '+b.rates.boiler.toFixed(1)+' L an hour) and tado\'s heat demand ('+p(b.w.tado)+', at '+b.rates.tado.toFixed(2)+' L an hour asked): each weighted by how steady it has been over the last '+b.n+' days']}
+ return[' · tank + burner','Each day\'s oil from the tank ('+p(b.w.tank)+') and the burner\'s firing time ('+p(b.w.boiler)+'), each weighted by how steady it has been over the last '+b.n+' days (tado\'s heat demand, the third view, is what tells the tank\'s noise from the burner\'s, and stands in on a day without a firing figure). Firing time is turned into litres by a rate fitted to the tank over the weeks around each day (lately '+b.rates.boiler.toFixed(1)+' L a firing hour)']}
