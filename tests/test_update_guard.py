@@ -8,7 +8,7 @@ import ast, asyncio, os, sys, types
 
 src = open(os.path.join(os.path.dirname(__file__), '..', 'firmware', 'core.py')).read()
 tree = ast.parse(src)
-names = ('_Req', '_Resp', 'web_ok', 'update_guard')
+names = ('_Req', '_Resp', '_Resp2', 'web_ok', 'update_guard')
 fails = 0
 
 
@@ -47,13 +47,25 @@ def run(handle, wifi=True):
     return log, g
 
 
-async def good(r, w):
+async def good(r, w, kept=True):
     line = await r.read(256)
     assert line.startswith(b'GET ')
+    if getattr(w, 'kept', False):  # (the kept connection's check: two requests down it, each answered)
+        if not kept:
+            raise NameError('kept connections broken')
+        while line:
+            w.write(b'HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: keep-alive\r\n\r\n')
+            w.write(b'{}')
+            line = await r.read(256)
+        return
     w.write(b'HTTP/1.0 200 OK\r\nContent-Type: text/html\r\nContent-Length: 5000\r\n\r\n')
     for _ in range(5):
         w.write(b'x' * 1000)
         await w.drain()
+
+
+async def no_keep(r, w):  # the pages answer, but a kept connection's second request doesn't
+    await good(r, w, False)
 
 
 async def cut_off(r, w):  # the page file fails part-way: headers say 5000, 1024 sent
@@ -75,6 +87,8 @@ async def err500(r, w):
 
 log, g = run(good)
 ok(log == ['commit'], 'pages working: the update is confirmed (%s)' % log)
+log, _ = run(no_keep)
+ok(log[:1] == ['undo: the web page of the new version is not working'], 'pages answer but kept connections fail (what browsers use): back to the old version (%s)' % log)
 log, _ = run(broken)
 ok(log[:1] == ['undo: the web page of the new version is not working'] and log[-1].startswith('reset'), 'page code raising: back to the old version (%s)' % log)
 log, _ = run(err500)

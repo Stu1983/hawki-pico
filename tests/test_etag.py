@@ -30,7 +30,7 @@ class W:
 os.chdir(tempfile.mkdtemp())
 open('ui.html', 'w').write('x' * 5000)
 g = {**__import__('_phstub').STUB, 'os': os, 'asyncio': types.SimpleNamespace(wait_for=lambda c, t: c), 'VERSION': '1.2.54'}
-exec(compile(ast.Module([n for n in tree.body if isinstance(n, ast.AsyncFunctionDef) and n.name in ('send_file', 'send_page')], []), 'app.py', 'exec'), g)
+exec(compile(ast.Module([n for n in tree.body if isinstance(n, (ast.AsyncFunctionDef, ast.FunctionDef)) and n.name in ('send_file', 'send_page', '_conn')], []), 'app.py', 'exec'), g)
 w = W()
 asyncio.run(g['send_page'](w, 'ui.html', 'text/html'))
 head = w.b.split(b'\r\n\r\n')[0].decode()
@@ -55,7 +55,7 @@ ok(w.b.startswith(b'HTTP/1.0 200'), 'a file changed without a new version, even 
 w = W()
 asyncio.run(g['send_file'](w, 'ui.html', 'text/html'))
 ok(b'no-store' in w.b.split(b'\r\n\r\n')[0], 'everything else stays no-store (history, readings)')
-handle = next(n for n in tree.body if isinstance(n, ast.AsyncFunctionDef) and n.name == 'handle')
+handle = next(n for n in tree.body if isinstance(n, ast.AsyncFunctionDef) and n.name == 'serve1')  # (handle()'s one request, since v1.3.102)
 ok("b'if-none-match:'" in ast.unparse(handle), 'the request handler reads If-None-Match')
 print('all ok' if not fails else '%d FAILED' % fails)
 raise SystemExit(1 if fails else 0)

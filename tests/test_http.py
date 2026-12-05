@@ -19,7 +19,7 @@ def ok(c, m):
 
 ms = [0]
 T = types.SimpleNamespace(ticks_ms=lambda: ms[0], ticks_add=lambda a, b: a + b, ticks_diff=lambda a, b: a - b, time=lambda: 1795400000)
-names = ('handle', 'send', 'parse_q', 'jb', 'BadRequest', '_Req', '_Resp', 'LOADS', 'ICON_PATHS', 'WEB_MANIFEST', 'MUTATING', 'read_body_to')
+names = ('handle', 'serve1', '_conn', 'KA_IDLE_MS', 'KA_MOST', 'KA_REQS', 'send', 'parse_q', 'jb', 'BadRequest', '_Req', '_Resp', 'LOADS', 'ICON_PATHS', 'WEB_MANIFEST', 'MUTATING', 'read_body_to')
 saved = []
 g = {**__import__('_phstub').STUB, 'time': T, 'asyncio': asyncio, 'json': json, 'os': os, 'gc': __import__('gc'), 'conns': [0], 'on_ap': lambda p: False,
      'net_proof': lambda: None, 'page_s': [None], 'mono_s': lambda: 0, 'cfg': {'tanks': {}, 'pin': 'x'}, 'TOKEN': 'tok',
@@ -71,5 +71,116 @@ body = json.dumps({'mac': A}).encode()
 r = req(b'POST /api/tank/delete HTTP/1.0\r\nX-Auth: good\r\nContent-Length: %d\r\n\r\n' % len(body) + body)
 ok(r.startswith('HTTP/1.0 200') and A not in g['cfg']['tanks'] and 'group' not in g['cfg']['tanks'][B] and A not in g['cfg']['alerted'],
    'delete one of two linked tanks: the other is unlinked, its alerts forgotten (%s, %r)' % (r, g['cfg']['tanks']))
+# ---- connections kept open for the browser's next request (v1.3.102) ----
+class KW:  # a browser's side of a connection: what was sent, and whether it was closed
+    def __init__(self):
+        self.out, self.closed = b'', False
+
+    def get_extra_info(self, k):
+        return ('192.168.1.50', 5000)
+
+    def write(self, b):
+        self.out += bytes(b)
+
+    async def drain(self):
+        pass
+
+    def close(self):
+        self.closed = True
+
+    async def wait_closed(self):
+        pass
+
+
+class KR:  # requests handed over one read at a time; then the end (b''), or nothing more ever (hang)
+    def __init__(self, parts, hang=False):
+        self.parts, self.hang = list(parts), hang
+
+    async def read(self, n):
+        if self.parts:
+            return self.parts.pop(0)
+        if self.hang:
+            await asyncio.sleep(3600)
+        return b''
+
+
+def conn(parts, hang=False, before=0):
+    w = KW()
+    g['conns'][0] = before
+    asyncio.run(g['handle'](KR(parts, hang), w))
+    heads = [x for x in w.out.split(b'HTTP/1.')[1:]]
+    return w, [(b'HTTP/1.' + x).split(b'\r\n\r\n')[0].decode() for x in heads]
+
+
+g['captive_to'] = lambda *a: None  # (not the setup network)
+G1 = b'GET /nope HTTP/1.1\r\nHost: pico\r\n\r\n'
+w, hs = conn([G1, G1, G1])
+ok(len(hs) == 3 and all(h.startswith('HTTP/1.1 404') and 'Connection: keep-alive' in h and 'Content-Length:' in h for h in hs) and w.closed and g['conns'][0] == 0,
+   'three requests down one connection: each answered, the connection kept between them, closed when the browser ends it')
+w, hs = conn([b'GET /nope HTTP/1.0\r\n\r\n', G1])
+ok(len(hs) == 1 and hs[0].startswith('HTTP/1.0 404') and 'Connection: close' in hs[0] and w.closed, 'an HTTP/1.0 request: answered and closed, as before')
+w, hs = conn([b'GET /nope HTTP/1.1\r\nConnection: close\r\n\r\n', G1])
+ok(len(hs) == 1 and 'Connection: close' in hs[0], 'a browser asking to close: closed')
+body = b'{"on": true}'
+w, hs = conn([b'POST /api/maint HTTP/1.1\r\nX-Auth: good\r\nContent-Length: %d\r\n\r\n' % len(body) + body, G1])
+ok(len(hs) == 1 and hs[0].startswith('HTTP/1.0 200') and 'Connection: close' in hs[0], 'a POST: answered and closed (only plain GETs are kept)')
+w, hs = conn([G1 + G1])
+ok(len(hs) == 1 and 'Connection: close' in hs[0], 'two requests sent at once (no browser does): the first answered, then closed (never one read as the other)')
+w, hs = conn([G1, G1], before=g['KA_MOST'])
+ok(len(hs) == 1 and 'Connection: close' in hs[0] and g['conns'][0] == g['KA_MOST'], 'many connections open already: answered but not kept (the rest stay free for others)')
+w, hs = conn([b'GET /nope HTTP/1.1\r\nConnection: close\r\nConnection: keep-alive\r\n\r\n', G1])
+ok(len(hs) == 1 and 'Connection: close' in hs[0], 'close then keep-alive in two headers: closed (Codex)')
+w, hs = conn([b'GET /nope HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n', b'1;x=" /nope HTTP/1.1"\r\nX\r\n0\r\n\r\n'])
+ok(len(hs) == 1 and 'Connection: close' in hs[0], "a request with a chunked body: answered and closed, its body never read as a request (Codex)")
+w, hs = conn([b'GET /nope HTTP/1.1\r\nTransfer-Encoding:' + b' ' * 2100 + b'chunked\r\n\r\n', b'1;x=" /nope HTTP/1.1"\r\nX\r\n0\r\n\r\n'])
+ok(len(hs) == 1 and 'Connection: close' in hs[0], 'an over-long header was dropped (it could have said the body is chunked): answered and closed (Codex)')
+# a file that grows or shrinks while it is sent: exactly the length said, or the connection closed
+exec(compile(ast.Module([n for n in tree.body if isinstance(n, ast.AsyncFunctionDef) and n.name == 'send_file'], []), 'app.py', 'exec'), g)
+import tempfile
+fn = os.path.join(tempfile.mkdtemp(), 'h.bin')
+
+
+class GW(KW):
+    def __init__(self, how):
+        KW.__init__(self)
+        self.how, self.ka, self.done, self.k = how, True, False, 0
+
+    async def drain(self):
+        self.k += 1
+        if self.k == 2:
+            if self.how == 'grow':
+                open(fn, 'ab').write(b'APPEND')
+            else:
+                open(fn, 'r+b').truncate(4096)
+
+
+for how in ('grow', 'shrink'):
+    open(fn, 'wb').write(b'x' * 8192)
+    gw = GW(how)
+    asyncio.run(g['send_file'](gw, fn, 'application/octet-stream'))
+    bodylen = len(gw.out.split(b'\r\n\r\n', 1)[1])
+    ok((bodylen == 8192 and gw.ka and b'APPEND' not in gw.out) if how == 'grow' else (bodylen < 8192 and not gw.ka),
+       'a file that %ss while it is sent: %s (%d bytes)' % (how, 'exactly the length said, still kept' if how == 'grow' else 'short, so the connection is not kept', bodylen))
+for hd in (b'Content-Length: 5\r\nContent-Length: 0', b'Content-Length : 19', b'Transfer-Encoding : chunked', b'Content-Length: 0'):
+    w, hs = conn([b'GET /nope HTTP/1.1\r\n' + hd + b'\r\n\r\n', b'GET /nope HTTP/1.1\r\n\r\n'])
+    ok(len(hs) == 1 and 'Connection: close' in hs[0], 'a GET that speaks of a body (%s): answered and closed' % hd.decode().replace('\r\n', ' + '))
+g['KA_IDLE_MS'] = 60
+T.ticks_ms = lambda: int(__import__('time').monotonic() * 1000)
+w, hs = conn([G1], hang=True)
+ok(len(hs) == 1 and 'keep-alive' in hs[0] and w.closed and g['conns'][0] == 0, 'kept, and nothing more asked: closed quietly after the wait')
+w, hs = conn([G1, b'GET /no'], hang=True)
+ok(len(hs) == 1 and w.closed and g['conns'][0] == 0, 'kept, and half a request then silence: closed')
+T.ticks_ms = lambda: ms[0]
+g['KA_REQS'] = 5
+w, hs = conn([G1] * 9)
+ok(len(hs) == 5 and w.closed and 'keep-alive' in hs[3] and 'Connection: close' in hs[4], 'no more than KA_REQS requests down one connection, the last one saying it closes')
+r = req(G1)
+ok(r.startswith('HTTP/1.0 404'), "the Pico's own page check: never kept (HTTP/1.0, as its checker reads)")
+exec(compile(ast.Module([n for n in tree.body if isinstance(n, (ast.ClassDef,)) and n.name == '_Resp2'], []), 'app.py', 'exec'), g)
+w2 = g['_Resp2']()
+g['conns'][0] = 5  # (a busy moment: the check is kept whatever else is open)
+asyncio.run(g['handle'](g['_Req'](b'GET /nope HTTP/1.1\r\n\r\n', 2), w2))
+ok(w2.lines == [b'HTTP/1.1 404', b'HTTP/1.1 404'], "...but its kept-connection check goes down the real path: two requests, two answers (%s)" % w2.lines)
+
 print('all ok' if not fails else '%d FAILED' % fails)
 raise SystemExit(1 if fails else 0)

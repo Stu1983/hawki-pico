@@ -19,7 +19,7 @@ def ok(c, m):
 
 
 T = types.SimpleNamespace(ticks_ms=lambda: 0, ticks_add=lambda a, b: a + b, ticks_diff=lambda a, b: a - b, time=lambda: 1795400000)
-names = ('handle', 'send', 'parse_q', 'jb', 'BadRequest', '_Req', '_Resp', 'LOADS', 'MUTATING', 'read_body_to', 'captive_to',
+names = ('handle', 'serve1', '_conn', 'KA_IDLE_MS', 'KA_MOST', 'KA_REQS', 'send', 'parse_q', 'jb', 'BadRequest', '_Req', '_Resp', 'LOADS', 'MUTATING', 'read_body_to', 'captive_to',
          'ICON_PATHS', 'WEB_MANIFEST')
 g = {**__import__('_phstub').STUB, 'time': T, 'asyncio': asyncio, 'json': json, 'os': os, 'binascii': binascii, 'gc': __import__('gc'), 'conns': [0],
      'on_ap': lambda p: False, 'net_proof': lambda: None, 'page_s': [None], 'mono_s': lambda: 0, 'cfg': {'tanks': {}, 'pin': 'x'},
@@ -57,7 +57,7 @@ w, h = int.from_bytes(body[16:20], 'big'), int.from_bytes(body[20:24], 'big')
 ok((w, h) == (180, 180), 'it is 180 x 180, the size iPhones use (%dx%d)' % (w, h))
 head, body = get('/manifest.webmanifest')
 m = json.loads(body)
-ok(head.startswith('HTTP/1.0 200') and 'application/manifest+json' in head and m['start_url'] == '/' and m['display'] == 'standalone'
+ok(head.startswith('HTTP/1.1 200') and 'application/manifest+json' in head and m['start_url'] == '/' and m['display'] == 'standalone'
    and m['icons'][0]['src'] == '/icon.png', 'the web-app manifest: opens the dashboard, full screen, with the icon')
 for page in ('ui.html', 'hist.html'):
     h = open(os.path.join(FW, page)).read().split('</head>')[0]
@@ -69,7 +69,7 @@ os.chdir(FW)
 g['HOSTNAME'] = 'oil-shed'
 head, body = get('/widget.js')
 js = body.decode()
-ok(head.startswith('HTTP/1.0 200') and 'text/plain' in head and "'http://oil-shed.local'" in js and 'hawki-pico.local' not in js
+ok(head.startswith('HTTP/1.1 200') and 'text/plain' in head and "'http://oil-shed.local'" in js and 'hawki-pico.local' not in js
    and 'ListWidget' in js, '/widget.js: the Scriptable widget, set to this Pico\'s own name (oil-shed.local)')
 print('all ok' if not fails else '%d FAILED' % fails)
 raise SystemExit(1 if fails else 0)
