@@ -13,7 +13,7 @@ def ok(c, m):
 
 
 src = open(os.path.join(os.path.dirname(__file__), '..', 'firmware', 'heat.py')).read()  # (the tado tasks: moved out of core.py in v1.3.61)
-keep = [x for x in ast.parse(src).body if isinstance(x, ast.AsyncFunctionDef) and x.name in ('tado_fetch', '_days', 'tado_q_fill', 'tado_sched', 'tado_kinds', 'tado_hours_fill') or isinstance(x, ast.FunctionDef) and x.name in ('sched_every', 'now_every')]
+keep = [x for x in ast.parse(src).body if isinstance(x, ast.AsyncFunctionDef) and x.name in ('tado_fetch', '_days', 'tado_q_fill', 'tado_sched', 'tado_kinds', 'tado_hours_fill') or isinstance(x, ast.FunctionDef) and x.name in ('sched_every', 'now_every') or isinstance(x, ast.Assign) and getattr(x.targets[0], 'id', '') in ('HOURS_FILL_DAYS', 'HOURS_FILL_EVERY')]
 Z = lambda t: '%04d-%02d-%02dT%02d:%02d:%02d.000Z' % time.gmtime(t)[:6]
 NOW = [calendar.timegm((2026, 12, 5, 3, 0, 0))]
 D2000 = 946684800
@@ -157,12 +157,19 @@ ok(TD.hours_days() == set(), 'the free allowance: older days not read again for 
 s5['quota'] = [20000, 19000, NOW[0]]
 TD.save_state(s5)
 n0 = len(asked)
-asyncio.run(g['tado_hours_fill'](TD.load_state(), t2))
+_sleep = asyncio.sleep
+async def _nap(*a):
+    pass
+asyncio.sleep = _nap  # (the gaps between requests: not waited for here)
+left = asyncio.run(g['tado_hours_fill'](TD.load_state(), t2))
+ok(left == 'more' and len(TD.hours_days()) == g['HOURS_FILL_DAYS'], 'a few days a time (%d), saying more are left' % len(TD.hours_days()))
+while asyncio.run(g['tado_hours_fill'](TD.load_state(), t2)) == 'more':
+    pass
+asyncio.sleep = _sleep
 got = TD.hours_days()
 ok(got == set(d for d in range(fd, t2) if TD.done_has(TD.load_state(), d)) and len(asked) > n0,
    "a bigger allowance: every day read before, back to the burner's first day (%d days), none before it" % len(got))
 n1 = len(asked)
-asyncio.run(g['tado_hours_fill'](TD.load_state(), t2))
-ok(len(asked) == n1, '...each day once')
+ok(asyncio.run(g['tado_hours_fill'](TD.load_state(), t2)) == 'done' and len(asked) == n1, '...each day once; none left')
 print('\n%d failed' % fails if fails else '\nall passed')
 sys.exit(1 if fails else 0)

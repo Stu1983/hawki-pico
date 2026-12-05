@@ -241,7 +241,7 @@ async def tado_fetch():
     try:
         await _days(s, today, sess)
         await tado_q_fill(s, today, sess)
-        await tado_hours_fill(s, today, sess)
+        await tado_hours_fill(s, today, sess)  # (a few days each run: the rest every 20 minutes from tado_task)
     finally:
         sess.close()
         tlsres.take()
@@ -313,6 +313,7 @@ async def tado_q_fill(s, today, sess=None):
             try:
                 rep = tado_get(tado.API, '/api/v2/homes/%d/zones/%s/dayReport?date=%s' % (s['home'], rid, tado.ymd(day)), s, today, sess)
             except tado.NoReport:
+                await asyncio.sleep(1 if sess else 2)
                 continue
             pq = tado.parse_q(rep)
             rep = None
@@ -320,31 +321,43 @@ async def tado_q_fill(s, today, sess=None):
                 a = pq[0]
                 qb.append(tado.room_q(int(rid), pq))
             gc.collect()
-            await asyncio.sleep(0 if sess else 2)
+            await asyncio.sleep(1 if sess else 2)  # (the pages answered between requests: v1.3.97)
         if qb:
             tado.save_q(day, a, qb)
         else:
             tado.save_q(day, tado.D2000 + day * 86400, [])  # (nothing to keep that day: not asked again)
 
 
-async def tado_hours_fill(s, today, sess=None):
+HOURS_FILL_DAYS = 10  # days at most each time (a request a room each): the rest the next time
+HOURS_FILL_EVERY = 1200  # seconds between times, from tado_task, while any are left
+
+
+async def tado_hours_fill(s, today, sess=None, most=HOURS_FILL_DAYS):
     # each room's hours (tado.OFILE, for "Oil by room" over any range) for days read before v1.3.96: their day reports
     # read again for that alone, newest first, back to the burner's first day (no oil to share before it). On a bigger
-    # allowance only (a request a room a day: ~18 a day here); on the free one new days still get theirs each night
+    # allowance only (a request a room a day: ~18 a day here); on the free one new days still get theirs each night.
+    # Gently (v1.3.97): v1.3.96 read every day left in one go, ~2000 requests back to back with only an instant between
+    # them, and the Pico's pages stopped answering for the whole of it; now a few days a time, a second between requests
+    # and five between days. -> 'more' (days left for next time), 'wait' (not now: the day's budget, a small allowance,
+    # no burner hours yet) or 'done' (none left)
     if tado.budget(s) < 1000:
-        return
+        return 'wait'
     import boiler
     first = boiler.first_day()
     if first is None:
-        return
+        return 'wait'
     have = tado.hours_days()
     per = len(s['names']) or 1
     nb = s.get('none') or {}
+    n = 0
     for day in range(today - 1, max(first, today - 400) - 1, -1):
         if day in have or not tado.done_has(s, day):
             continue
+        if n >= most:
+            return 'more'
         if tado.budget(s) - (s['used'][1] if s['used'][0] == today else 0) < per + 50:  # (some kept for the day's 'now' readings)
-            return
+            return 'wait'
+        n += 1
         got, ab = {}, None
         for rid in sorted(s['names'], key=int):
             if nb.get(rid, -1) >= day:
@@ -353,6 +366,7 @@ async def tado_hours_fill(s, today, sess=None):
             try:
                 rep = tado_get(tado.API, '/api/v2/homes/%d/zones/%s/dayReport?date=%s' % (s['home'], rid, tado.ymd(day)), s, today, sess)
             except tado.NoReport:
+                await asyncio.sleep(1 if sess else 2)  # (a request all the same: the same gap after it)
                 continue
             pr = tado.parse(rep)
             rep = None
@@ -360,12 +374,14 @@ async def tado_hours_fill(s, today, sess=None):
                 got[int(rid)] = pr[4]
                 ab = (pr[0], pr[1])
             gc.collect()
-            await asyncio.sleep(0 if sess else 2)
+            await asyncio.sleep(1 if sess else 2)  # (the pages answered between requests)
         if ab:
             tado.save_hours(day, ab[0], (ab[1] - ab[0]) // 3600, got)
         else:
             tado.save_hours(day, tado.D2000 + day * 86400, 24, {})  # (no room had one: not asked again)
         got = None
+        await asyncio.sleep(5)
+    return 'done'
 
 
 def sched_every(s):
@@ -628,6 +644,26 @@ async def tado_task():
                     await tado_now()
                 except Exception as ex:  # (never logged out over a 'now' reading: the night's run says if the login's gone)
                     print('tado now', repr(ex))
+                if tado_st.get('hours_day') != today:
+                    tado_st['hours_day'], tado_st['hours_left'] = today, True  # (a new day: a new budget, look again)
+                if tado_st['hours_left'] and now - (tado_st.get('hours_at') or 0) >= HOURS_FILL_EVERY:
+                    tado_st['hours_at'] = now  # (each room's hours for older days, a few at a time while any are left)
+                    hs = tado.load_state()
+                    if hs.get('home') and hs.get('gen') and tado.budget(hs) >= 1000:  # (V3+ homes too: the same day reports)
+                        tado_st['busy'] = True
+                        sess = None
+                        try:
+                            sess = tado.Session(tado.API)
+                            tado_st['hours_left'] = await tado_hours_fill(hs, today, sess) == 'more'
+                        except tado.Limit:
+                            tado_st['hours_left'] = False  # (the day's allowance gone: tomorrow, by the daily reset)
+                        except Exception as ex:
+                            print('tado hours', repr(ex))
+                        finally:
+                            if sess:
+                                sess.close()
+                            tlsres.take()
+                            tado_st['busy'] = False
             if (c.get('rt') and not tado_st['pending'] and wlan.isconnected() and now > 1.7e9 and tado_st['ran'] != today
                     and (time.gmtime(now)[3] >= 2 or tado_st['ran'] is None or tado_st.get('again'))
                     and now >= (tado_st.get('again') or 0)):
