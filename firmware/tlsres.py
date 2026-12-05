@@ -38,6 +38,7 @@ def opened():
 
 def closed():
     _open[0] = max(0, _open[0] - 1)
+    take()  # (the kept-open connection is done: held again at once, before anything else settles in the hole)
 
 
 def take():
@@ -96,6 +97,9 @@ class Conn:
             self.raw.close()
         except Exception:
             pass
+        take()  # (held again the moment the connection is done, before its reply is decoded: measured on the Pico, the
+        # tado login's tokens, decoded just after, settled in the hole and the blocks were never had back; not while
+        # a kept-open connection is open: take() waits for that one's close)
 
 
 def wrap(ctx, sock, host):

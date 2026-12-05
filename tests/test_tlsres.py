@@ -105,6 +105,18 @@ except ValueError:
     pass
 conn.close()
 ok(raw.closed == 1, 'a handshake refused at the first write: close() still closes the plain socket')
+tlsres.free()
+conn = tlsres.wrap(C2(), Sock(), 'h')
+ok(not tlsres.held(), '(blocks let go before this connection)')
+conn.close()
+ok(tlsres.held(), 'held again the moment a connection is closed, before its reply is decoded')
+tlsres.free()
+tlsres.opened()
+conn = tlsres.wrap(C2(), Sock(), 'h')
+conn.close()
+ok(not tlsres.held(), '...but not while a kept-open connection is open')
+tlsres.closed()
+ok(tlsres.held(), '...held again when that one closes')
 for n in sorted(os.listdir(fw)):
     if n.endswith('.py') and n != 'tlsres.py':
         src = open(os.path.join(fw, n)).read()
