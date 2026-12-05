@@ -12,8 +12,8 @@ def ok(c, m):
     fails += 0 if c else 1
 
 
-src = open(os.path.join(os.path.dirname(__file__), '..', 'firmware', 'core.py')).read()
-keep = [x for x in ast.parse(src).body if isinstance(x, ast.AsyncFunctionDef) and x.name == 'tado_fetch']
+src = open(os.path.join(os.path.dirname(__file__), '..', 'firmware', 'heat.py')).read()  # (the tado tasks: moved out of core.py in v1.3.61)
+keep = [x for x in ast.parse(src).body if isinstance(x, ast.AsyncFunctionDef) and x.name in ('tado_fetch', 'tado_q_fill', 'tado_sched')]
 Z = lambda t: '%04d-%02d-%02dT%02d:%02d:%02d.000Z' % time.gmtime(t)[:6]
 NOW = [calendar.timegm((2026, 12, 5, 3, 0, 0))]
 D2000 = 946684800
@@ -37,7 +37,11 @@ def tado_get(host, path, s, today):
     if path == '/api/v2/me':
         return {'homes': [{'id': 77}]}
     if path.endswith('/rooms'):
-        return [{'id': 2, 'name': 'A'}, {'id': 9, 'name': 'New'}, {'id': 11, 'name': 'Newer'}]
+        return [{'id': 2, 'name': 'A', 'sensorDataPoints': {'insideTemperature': {'value': 19.5}}, 'setting': {'power': 'ON', 'temperature': {'value': 20}}, 'heatingPower': {'percentage': 30}},
+                {'id': 9, 'name': 'New'}, {'id': 11, 'name': 'Newer'}]
+    if path.endswith('/schedule'):
+        return {'schedule': [{'dayType': 'MONDAY_TO_SUNDAY', 'start': '00:00', 'end': '06:30', 'setting': {'power': 'ON', 'temperature': {'value': 15}}},
+                             {'dayType': 'MONDAY_TO_SUNDAY', 'start': '06:30', 'end': '24:00', 'setting': {'power': 'OFF'}}]}
     rid = int(path.split('/zones/')[1].split('/')[0])
     day = TD.iso_t(path.split('date=')[1] + 'T00:00:00Z') // 86400 - 10957
     if rid == 9 and day < ADDED:
@@ -55,7 +59,7 @@ async def quiet():
 
 
 g = {'tado': TD, 'time': type('t', (), {'time': staticmethod(lambda: NOW[0])}), 'weather': __import__('weather'),
-     'web_quiet': quiet, 'tado_get': tado_get, 'tado_st': {}, 'gc': __import__('gc'), 'asyncio': asyncio}
+     'web_quiet': quiet, 'tado_get': tado_get, 'tado_st': {}, 'gc': __import__('gc'), 'asyncio': asyncio, 'json': json, 'os': os}
 exec(compile(ast.Module(keep, []), 'core.py', 'exec'), g)
 os.chdir(tempfile.mkdtemp())
 TD.BACK = 10
@@ -82,6 +86,17 @@ rr = [(k[0], k[1], v[0]) for k, v in rd.items()]
 old = [r for r in rr if r[0] < ADDED]
 ok(old and all(r[1] == 2 for r in old) and all(r[2] == 60 for r in rr), 'the days before them: the other room saved as normal (an hour each)')
 ok(len(TD.house()) == 24 * len(s['done']), 'the house: every hour of every day saved')
+qd = TD.q_days(t2)
+ok(all(d in qd for d in range(t2 - 10, t2)), "each day read in the last month: its 15-minute file (%d of them)" % len(qd))
+ok(TD.room_range(2, t2 - 5, t2 - 1) and len(TD.room_range(11, ADDED - 2, ADDED - 1)) == 0, "...a room's 15 minutes there; none for a room's stand-in days")
+ok(json.load(open(TD.SCHED))['2'] == [['MONDAY_TO_SUNDAY', '00:00', '06:30', 15.0], ['MONDAY_TO_SUNDAY', '06:30', '24:00', None]], 'each room\'s weekly schedule kept')
+ok(g['tado_st']['now'][1]['2'] == [19.5, 20, 30, None], 'each room now, from the room list the night\'s run reads anyway')
+# a day read before (no 15-minute file): read again for that alone, while the budget lasts
+os.remove('tq_%d.bin' % (t2 - 3))
+n0 = len(asked)
+NOW[0] += 3600
+asyncio.run(g['tado_q_fill'](TD.load_state(), t2))
+ok(os.path.exists('tq_%d.bin' % (t2 - 3)) and 0 < len(asked) - n0 <= 3, 'a day of the last month without its 15 minutes: read again for them alone (%d requests)' % (len(asked) - n0))
 used = s['used']
 ok(used[1] <= TD.BUDGET, 'never past the day\'s allowance (%d)' % used[1])
 

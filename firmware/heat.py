@@ -1,0 +1,392 @@
+"""The house's heating: the boiler run time (boiler.py: Home Assistant) and tado (tado.py) - their background tasks,
+settings, views and the help the /api/boiler and /api/tado routes need. Moved out of core.py in v1.3.61: every file
+an update sends must stay under 200 KB (updater.parse), and core.py had reached it.
+
+core.py calls bind(globals()) before using anything here: the few things this needs from it (the settings, the
+Wi-Fi, the "wait until no page is loading" helper...) are then the very same objects (core.py sets each once, at
+start, and never replaces them). Runs on MicroPython (the Pico) only.
+"""
+import asyncio, gc, json, os, time
+import boiler, tado, weather
+
+cfg = save_cfg = wlan = web_quiet = make_room = is_oom = ph_on = ph_off = None  # (from core.py: bind)
+
+
+def bind(g):
+    for k in ('cfg', 'save_cfg', 'wlan', 'web_quiet', 'make_room', 'is_oom', 'ph_on', 'ph_off'):
+        globals()[k] = g[k]
+
+
+# ---------- boiler run time from Home Assistant (boiler.py) ----------
+# cfg['boiler'] = {host, port, token, ent, kind ('w' watts or 'on' on/off), scale (1000 for kW), name}. Every hour the
+# Pico reads the hour's readings from Home Assistant (plain HTTP on the local network) and keeps how long the burner
+# fired; the first time, the last 10 days, and the hours before from Home Assistant's hourly averages.
+boiler_st = {'err': None, 'at': None, 'gen': 0, 'next': 0, 'busy': False, 's': None}
+
+
+def boiler_view():
+    c = cfg.get('boiler')
+    s = boiler_st['s'] or {}
+    bf = s.get('bf')
+    return {'on': c is not None, 'url': c and 'http://%s:%d' % (c['host'], c['port']), 'ent': c and c['ent'],
+            'name': c and c.get('name'), 'kind': c and c.get('kind'), 'token_set': bool(c and c.get('token')),
+            'err': boiler_st['err'], 'at': boiler_st['at'], 'busy': boiler_st['busy'], 'lv': s.get('lv'),
+            'upto': s.get('upto'), 'filling': boiler.filling(bf),
+            'mq': (cfg.get('mqtt') or {}).get('host')}  # (never the token; mq: Home Assistant's address, as a suggestion)
+
+
+def boiler_err(ex, typed=None):
+    m = boiler.why(ex)
+    for tok in ((cfg.get('boiler') or {}).get('token'), str(typed or '').strip()):  # (the saved one, and one just typed)
+        if tok and len(tok) > 3:
+            m = m.replace(tok, '(token)')  # (never the token, even if a reply quoted it)
+    return m
+
+
+async def set_boiler(b):
+    if b.get('off'):
+        cfg.pop('boiler', None)  # (the hours kept so far stay, for the charts)
+    else:
+        c = boiler.clean(b, cfg.get('boiler'))
+        c['kind'], c['scale'], c['name'] = await boiler.sensor(c)  # (the address, token and sensor all checked first)
+        cfg['boiler'] = c
+    boiler_st.update(err=None, s=None, next=0)
+    boiler_st['gen'] += 1  # (the task stops what it was doing and starts with the new settings)
+    save_cfg(cfg)
+
+
+async def boiler_sensors(b):
+    host, port = boiler.split_url(b.get('url'))
+    old = cfg.get('boiler') or {}
+    tok = str(b.get('token') or '').strip() or (old.get('token') if (old.get('host'), old.get('port')) == (host, port) else None)
+    if not tok:
+        raise ValueError('enter the access token first')
+    return await boiler.sensors({'host': host, 'port': port, 'token': tok})
+
+
+async def boiler_task():
+    await asyncio.sleep(45)
+    try:  # (at start, whatever the settings: the page reads only the new files)
+        got = await boiler.migrate(lambda: asyncio.sleep(0))
+        if got:
+            print('boiler files converted', got)
+    except Exception as ex:
+        print('boiler convert', repr(ex))  # (the old files stay; tried again at the next start)
+    while True:
+        c, gen = cfg.get('boiler'), boiler_st['gen']
+        if c and wlan.isconnected() and time.time() > 1.7e9 and time.time() >= boiler_st['next']:
+            async def pause():
+                if boiler_st['gen'] != gen or cfg.get('boiler') is not c:
+                    raise OSError('settings changed')
+                gc.collect()
+                await asyncio.sleep(0)
+            boiler_st['busy'] = True
+            ph_on(14)
+            try:
+                s = boiler.load_state(c['ent'])
+                if s.pop('other', False):
+                    boiler.forget()  # another sensor's hours go (a lost state file never wipes them: they stay)
+                boiler_st['s'] = s
+                now = time.time()
+                await boiler.catch_up(c, s, now, pause)
+                await boiler.backfill(c, s, pause)
+                boiler_st.update(err=None, at=time.time())
+                boiler_st['next'] = (int(now // 3600) + 1) * 3600 + 180  # (3 minutes past the next hour)
+            except Exception as ex:
+                if boiler_st['gen'] == gen:
+                    boiler_st['err'] = boiler_err(ex)
+                    boiler_st['next'] = time.time() + 600
+                print('boiler', boiler_err(ex))
+            finally:
+                boiler_st['busy'] = False
+                ph_off(14)
+                gc.collect()
+        for _ in range(60):  # (a settings change cuts the wait short)
+            if boiler_st['gen'] != gen:
+                break
+            await asyncio.sleep(1)
+
+
+# ---------- tado's heating from tado's cloud (tado.py) ----------
+# cfg['tado'] = {'rt': the refresh token (tado hands out a new one each use: saved straight away)}. Logged in once
+# through a link and code the page shows (tado's device code login); each night yesterday's report for every room,
+# and earlier days a few at a time, within tado's daily allowance.
+tado_st = {'pending': None, 'err': None, 'at': None, 'tok': None, 'busy': False, 'ran': None, 'now': None}
+
+
+def tado_view():
+    c = cfg.get('tado') or {}
+    p = tado_st['pending']
+    s = tado.load_state()
+    today = weather.day_of(time.time())
+    return {'on': bool(c.get('rt')), 'pending': p and {'code': p['code'], 'link': p['link'], 'until': p['until']},
+            'err': tado_st['err'], 'at': tado_st['at'], 'busy': tado_st['busy'], 'rooms': len(s.get('names') or {}),
+            'days': len(s.get('done') or ()), 'used': s['used'][1] if s['used'][0] == today else 0, 'budget': tado.budget(s),
+            'quota': (s.get('quota') or [None])[0],
+            'filling': bool(c.get('rt')) and bool(tado.plan(dict(s, used=[today, 0]), today, len(s.get('names') or {}) or 1)[1:])}
+
+
+def tado_call(fn, *a):
+    # never with_room's retry: a request tado has already answered (a login renewed, a request counted) must never be
+    # sent again because the reply then didn't fit in memory (the old refresh token would be gone with it)
+    make_room()
+    ph_on(6)
+    try:
+        return fn(*a)
+    finally:
+        ph_off(6)
+
+
+def tado_token():
+    """An access token, renewed from the refresh token when it's old (the new refresh token saved at once)."""
+    t = tado_st['tok']
+    if t and time.time() < t[1]:
+        return t[0]
+    j = tado_call(tado.refresh, cfg['tado']['rt'])
+    cfg['tado'] = dict(cfg['tado'], rt=j['refresh_token'])
+    save_cfg(cfg)
+    tado_st['tok'] = (j['access_token'], time.time() + int(j.get('expires_in') or 600) - 60)
+    return tado_st['tok'][0]
+
+
+def tado_get(host, path, s, today):
+    tado.spend(s, today)
+    tado.save_state(s)  # (counted before it's sent: a restart part-way never forgets requests made)
+    try:
+        r = tado_call(tado.api, host, path, tado_token())
+    except tado.Expired:
+        tado_st['tok'] = None  # (renewed once, then asked again)
+        tado.spend(s, today)
+        tado.save_state(s)
+        r = tado_call(tado.api, host, path, tado_token())
+    if tado.QUOTA[0]:  # (tado's allowance, from the reply: the budget follows it, and its "left today" is kept for spend())
+        s['quota'] = [tado.QUOTA[0], tado.QUOTA[1], int(time.time())]
+        tado.save_state(s)
+    return r
+
+
+async def tado_fetch():
+    try:
+        got = await tado.migrate()  # (once: the files from before v1.3.59 to the new formats)
+        if got:
+            print('tado files converted', got)
+    except Exception as ex:
+        print('tado convert', repr(ex))  # (the old files stay; tried again next time)
+    try:
+        tado.tidy_files()  # (the house's hours: a block a day; first, so a fetch that fails never holds it up)
+    except Exception as ex:
+        print('tado tidy', repr(ex))
+    now = time.time()
+    today = weather.day_of(now)
+    s = tado.load_state()
+    if not s.get('home') or s.get('fresh'):  # (a new login: which home, again; another home starts afresh)
+        await web_quiet()
+        hid = tado_get(tado.API, '/api/v2/me', s, today)['homes'][0]['id']
+        if s.get('home') and s['home'] != hid:
+            used = s['used']
+            tado.forget()
+            s = tado.load_state()
+            s['used'] = used
+            tado.save_state(s)  # (the day's count kept on file at once: a restart now can't start it again)
+        s['home'] = hid
+        s['fresh'] = False
+        tado.save_state(s)
+    if s.get('first') is None:
+        s['first'] = today
+    await web_quiet()
+    try:
+        rooms = tado_get(tado.HOPS, '/homes/%d/rooms' % s['home'], s, today)  # tado X
+        s['names'] = dict((str(r['id']), str(r.get('name') or r['id'])[:40]) for r in rooms)
+        tado_st['now'] = (int(time.time()), tado.now_parse(rooms))  # (each room now: the same answer)
+        s['gen'] = 'x'
+    except tado.Limit:
+        raise
+    except Exception:
+        zs = tado_get(tado.API, '/api/v2/homes/%d/zones' % s['home'], s, today)  # (V3+: zones)
+        s['gen'] = 'v3'  # (no hops room list there: no 'now' readings, no hops schedules)
+        s['names'] = dict((str(z['id']), str(z.get('name') or z['id'])[:40]) for z in zs if z.get('type') == 'HEATING')
+    rooms = None
+    for k in ('none', 'fill'):  # (rooms removed since: what's kept about them goes)
+        if isinstance(s.get(k), dict):
+            s[k] = dict((r, v) for r, v in s[k].items() if r in s['names'])
+    tado.save_state(s)
+    for day in tado.plan(s, today, len(s['names'])):
+        got, hc, ha, ab, qb = {}, [], [], None, []
+        nb = s.setdefault('none', {})  # room -> the newest day it had no report (added since): never asked for before it
+        for rid in sorted(s['names'], key=int):
+            if nb.get(rid, -1) >= day:
+                continue
+            await web_quiet()
+            try:
+                rep = tado_get(tado.API, '/api/v2/homes/%d/zones/%s/dayReport?date=%s' % (s['home'], rid, tado.ymd(day)), s, today)
+            except tado.NoReport:
+                rep = None
+            fill = bool(rep) and bool((rep.get('callForHeat') or {}).get('dataIntervals')) and tado.filler(rep)
+            pr = tado.parse(rep) if rep else None
+            pq = tado.parse_q(rep) if rep and day >= today - tado.DAYS else None
+            if pq:
+                qb.append(tado.room_q(int(rid), pq))
+            rep = None
+            if pr is None:  # that room left out of this day (the rest saved)
+                if fill:  # tado's stand-in for a room that didn't exist yet: three days in a row and it's taken as
+                    fd = s.setdefault('fill', {})  # not existing before them (one such day alone: just that day)
+                    fd[rid] = sorted(set(fd.get(rid, [])) | {day})[-10:]
+                    if day + 1 in fd[rid] and day + 2 in fd[rid]:
+                        nb[rid] = max(nb.get(rid, -1), day + 2)
+                else:  # no report at all, or one without its calls: not there that day, nor before it
+                    nb[rid] = max(nb.get(rid, -1), day)
+                tado.save_state(s)
+                continue
+            a, b, calls, lows, hrs = pr
+            got[int(rid)] = hrs
+            hc += calls
+            ha += calls + lows
+            ab = (a, b)
+            gc.collect()
+            await asyncio.sleep(2)  # (a gap between reports: connections closed have a minute's wait on them)
+        if ab:
+            tado.save_day(day, got, hc, ha, ab[0], ab[1])
+            if qb:
+                tado.save_q(day, ab[0], qb)
+        qb = None
+        s['done'] = sorted(set(s.get('done') or ()) | {day})  # (all of them: tado.plan looks back to the first day)
+        tado.save_state(s)
+    await tado_q_fill(s, today)
+    await tado_sched(s, today)
+    tado.tidy(today)
+
+
+async def tado_q_fill(s, today):
+    # the last month's days without their 15-minute file (days read before v1.3.61, or before a bigger allowance):
+    # read again for that alone, newest first, while today's budget lasts (a free allowance: a few a night)
+    have, done = tado.q_days(today), set(s.get('done') or ())
+    per = len(s['names']) or 1
+    for day in range(today - 1, today - tado.DAYS - 1, -1):
+        if day in have or day not in done:
+            continue
+        if tado.budget(s) - (s['used'][1] if s['used'][0] == today else 0) < per + 20:  # (some kept for the day's 'now' readings)
+            return
+        qb, a = [], None
+        nb = s.get('none') or {}
+        for rid in sorted(s['names'], key=int):
+            if nb.get(rid, -1) >= day:
+                continue
+            await web_quiet()
+            try:
+                rep = tado_get(tado.API, '/api/v2/homes/%d/zones/%s/dayReport?date=%s' % (s['home'], rid, tado.ymd(day)), s, today)
+            except tado.NoReport:
+                continue
+            pq = tado.parse_q(rep)
+            rep = None
+            if pq:
+                a = pq[0]
+                qb.append(tado.room_q(int(rid), pq))
+            gc.collect()
+            await asyncio.sleep(2)
+        if qb:
+            tado.save_q(day, a, qb)
+        else:
+            tado.save_q(day, tado.D2000 + day * 86400, [])  # (nothing to keep that day: not asked again)
+
+
+async def tado_sched(s, today):
+    # each room's weekly schedule, once a week (a request a room)
+    if today - (s.get('sched_at') or 0) < 7 or s.get('gen') != 'x':
+        return
+    if tado.budget(s) - (s['used'][1] if s['used'][0] == today else 0) < len(s['names']) + 10:
+        return
+    out = {}
+    for rid in sorted(s['names'], key=int):
+        await web_quiet()
+        try:
+            out[rid] = tado.sched_parse(tado_get(tado.HOPS, '/homes/%d/rooms/%s/schedule' % (s['home'], rid), s, today))
+        except tado.Limit:
+            raise
+        except Exception as ex:
+            print('tado schedule', rid, repr(ex))
+        gc.collect()
+    if out:
+        with open(tado.SCHED + '.tmp', 'w') as f:
+            json.dump(out, f)
+        os.rename(tado.SCHED + '.tmp', tado.SCHED)
+    s['sched_at'] = today  # (tried this week, whatever came of it: never a request a room every night)
+    tado.save_state(s)
+
+
+async def tado_now():
+    # each room now (one request for them all): hourly on tado's free allowance, every 15 minutes on a bigger one
+    s = tado.load_state()
+    if not s.get('home') or s.get('gen') != 'x':
+        return
+    today = weather.day_of(time.time())
+    every = 900 if tado.budget(s) >= 500 else 3600
+    last = max((tado_st.get('now') or (0,))[0], tado_st.get('now_try') or 0)
+    if time.time() - last < every:
+        return
+    if tado.budget(s) - (s['used'][1] if s['used'][0] == today else 0) < 5:
+        return
+    tado_st['now_try'] = int(time.time())  # (the attempt counts: one that fails waits a whole period, as one that works;
+    await web_quiet()                      # the readings keep the time tado gave them)
+    rooms = tado_get(tado.HOPS, '/homes/%d/rooms' % s['home'], s, today)
+    tado_st['now'] = (int(time.time()), tado.now_parse(rooms))
+
+
+async def tado_task():
+    await asyncio.sleep(60)
+    try:
+        got = await tado.migrate()  # (at start too: the page reads the new files, so they're made straight away, not at 2 am)
+        if got:
+            print('tado files converted', got)
+    except Exception as ex:
+        print('tado convert', repr(ex))
+    while True:
+        try:
+            p = tado_st['pending']
+            if p and wlan.isconnected():
+                if time.time() > p['until']:
+                    tado_st.update(pending=None, err='the tado login ran out of time: connect again')
+                elif time.time() >= p.get('next', 0):
+                    p['next'] = time.time() + p['every']
+                    try:
+                        j = tado_call(tado.poll, p['device'])
+                    except tado.Expired as ex:
+                        tado_st.update(pending=None, err=str(ex))
+                        j = None
+                    if j:
+                        cfg['tado'] = {'rt': j['refresh_token']}
+                        save_cfg(cfg)
+                        s = tado.load_state()
+                        s['fresh'] = True  # (kept on file: a restart before the first read still looks the home up again)
+                        tado.save_state(s)
+                        tado_st.update(pending=None, err=None, ran=None,
+                                       tok=(j['access_token'], time.time() + int(j.get('expires_in') or 600) - 60))
+            c = cfg.get('tado') or {}
+            now = time.time()
+            today = weather.day_of(now)
+            if c.get('rt') and not tado_st['pending'] and not tado_st['busy'] and wlan.isconnected() and now > 1.7e9 and tado_st['ran'] is not None:
+                try:
+                    await tado_now()
+                except Exception as ex:  # (never logged out over a 'now' reading: the night's run says if the login's gone)
+                    print('tado now', repr(ex))
+            if (c.get('rt') and not tado_st['pending'] and wlan.isconnected() and now > 1.7e9 and tado_st['ran'] != today
+                    and (time.gmtime(now)[3] >= 2 or tado_st['ran'] is None)):
+                tado_st['ran'] = today  # (once a day, from 2 am; and straight after connecting)
+                tado_st['busy'] = True  # (its fetches are marked 'internet fetch': with_room)
+                try:
+                    await tado_fetch()
+                    tado_st.update(err=None, at=time.time())
+                except tado.Expired as ex:
+                    cfg['tado'] = {}
+                    save_cfg(cfg)
+                    tado_st['err'] = str(ex)
+                except Exception as ex:
+                    tado_st['err'] = ('the monitor ran short of memory reading tado: it tries again tonight, from 2 am'
+                                      if is_oom(ex) else str(ex) if isinstance(ex, tado.Limit)
+                                      else (str(ex) or repr(ex)) + ' (it tries again tonight, from 2 am)')
+                    print('tado', repr(ex))
+                finally:
+                    tado_st['busy'] = False
+                    gc.collect()
+        except Exception as ex:
+            print('tado task', repr(ex))
+        await asyncio.sleep(2 if tado_st['pending'] else 60)

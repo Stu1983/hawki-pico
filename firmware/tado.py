@@ -34,9 +34,12 @@ HSIZE, RITEM = 2, '<HHHBB'  # house hours (dayblk.py): each hour <BB> minutes as
                             # temperature and target (C + 10, x4: quarter degrees; 255 none)
 OLDH, OLDR = 'tadoh.bin', 'tador.bin'  # (before v1.3.59: <IHH> hour, seconds, seconds and <HHHHhh>: converted once)
 HREC, RREC, DREC = '<IHH', '<HHHHhh', '<HBBBBB'
-DAYS = 31        # days of each room's hours kept
-BUDGET = 60      # requests a day at most (tado's limit is 100: some left for the app's other users of the account)
-BACK = 30        # days before the connection filled in, a few each night
+DAYS = 31        # days of each room's 15 minutes kept
+BUDGET = 60      # requests a day at most on tado's free allowance (100: some left for the account's other users)
+BACK = 30        # days before the connection filled in, a few each night (a year with a bigger allowance)
+QUOTA = [None, None]  # tado's allowance and what's left today, from its replies' RateLimit headers (budget())
+QMAG = b'HKQ1'   # tq_<day>.bin: each room's day in 15 minutes (room_q / room_range)
+SCHED = 'sched.json'
 NONE16 = -32768
 D2000 = 946684800
 
@@ -199,16 +202,148 @@ def _h100(v):
     return NONE16 if v is None else max(-32767, min(32767, int(round(v * 100))))
 
 
+LEV = {'NONE': 0, 'LOW': 1, 'MEDIUM': 2, 'HIGH': 3}
+
+
+def parse_q(rep):
+    """One room's report in 15 minutes: (a, slots, temps (bytes, C+10 x4, 255 none), target changes [(slot, code)],
+    call changes [(slot, 0 none/1 low/2 medium/3 high)]); None as parse() would (no calls, or tado's stand-in)."""
+    if not (rep.get('callForHeat') or {}).get('dataIntervals') or filler(rep):
+        return None
+    a, b = day_bounds(rep)
+    n = min(100, (b - a + 899) // 900)
+    sm, cn = [0.0] * n, [0] * n
+    for p in ((((rep.get('measuredData') or {}).get('insideTemperature') or {}).get('dataPoints')) or ()):
+        try:
+            t, c = iso_t(p['timestamp']), float(p['value']['celsius'])
+        except (KeyError, TypeError, ValueError):
+            continue
+        k = (t - a) // 900
+        if 0 <= k < n and -30 < c < 60:
+            sm[k] += c
+            cn[k] += 1
+    temps = bytes(_q4(sm[k] / cn[k]) if cn[k] else 255 for k in range(n))
+
+    def changes(iv, code):
+        out = []
+        for i in iv:
+            try:
+                k = max(0, (iso_t(i['from']) - a + 450) // 900)
+            except (KeyError, ValueError, IndexError):
+                continue
+            v = code(i.get('value'))
+            if k < n and (not out or out[-1][1] != v):
+                if out and out[-1][0] == k:
+                    out[-1] = (k, v)  # (a change within the same quarter hour: the later one)
+                    if len(out) > 1 and out[-2][1] == v:
+                        out.pop()  # (...which is what it was before it: no change at all)
+                else:
+                    out.append((k, v))
+        return out
+    def tgt(v):
+        v = v or {}
+        try:
+            return _q4(float(v['temperature']['celsius'])) if v.get('power') == 'ON' else 255
+        except (KeyError, TypeError, ValueError):
+            return 255
+    tg = changes((rep.get('settings') or {}).get('dataIntervals') or (), tgt)
+    cl = changes((rep.get('callForHeat') or {}).get('dataIntervals') or (), lambda v: LEV.get(v, 0))
+    return a, n, temps, tg, cl
+
+
+def room_q(rid, q):
+    """One room's 15-minute day as bytes: <H room><B n> temps, <B k> k x <BB> target changes, <B k> k x <BB> calls."""
+    a, n, temps, tg, cl = q
+    b = bytearray(struct.pack('<HB', rid, n)) + temps
+    for ch in (tg, cl):
+        ch = ch[:255]
+        b.append(len(ch))
+        for k, v in ch:
+            b.extend(bytes([k, v]))
+    return bytes(b)
+
+
+def save_q(day, a, blocks, d='.'):
+    """tq_<day>.bin: QMAG <H day><I start> then each room's room_q bytes (written whole, then renamed in)."""
+    p = d + '/tq_%d.bin' % day
+    with open(p + '.tmp', 'wb') as f:
+        f.write(QMAG + struct.pack('<HI', day, a))
+        for b in blocks:
+            f.write(b)
+    os.rename(p + '.tmp', p)
+
+
+def room_range(rid, d0, d1, d='.'):
+    """One room's 15 minutes over days d0..d1 for the page: for each day with it, <H day><I start> + its room_q bytes."""
+    out = bytearray()
+    for day in range(d0, d1 + 1):
+        try:
+            f = open(d + '/tq_%d.bin' % day, 'rb')
+        except OSError:
+            continue
+        with f:
+            h = f.read(10)
+            if len(h) < 10 or h[:4] != QMAG:
+                continue
+            body = f.read()
+        i = 0
+        while i + 3 <= len(body):
+            r, n = struct.unpack_from('<HB', body, i)
+            j = i + 3 + n
+            for _ in range(2):
+                if j >= len(body):
+                    break
+                j += 1 + 2 * body[j]
+            if r == rid:
+                out.extend(h[4:10])
+                out.extend(body[i:j])
+                break
+            i = j
+    return bytes(out)
+
+
+def q_days(today, d='.'):
+    """The days of the last DAYS that have their 15-minute file."""
+    have = set()
+    for n in os.listdir(d):
+        if n.startswith('tq_') and n.endswith('.bin'):
+            try:
+                have.add(int(n[3:-4]))
+            except ValueError:
+                pass
+    return have
+
+
+def sched_parse(j):
+    """A room's schedule (hops /rooms/<id>/schedule) -> [[day type, start, end, target or None (off)]]."""
+    out = []
+    for b in (j or {}).get('schedule') or ():
+        st = b.get('setting') or {}
+        try:
+            t = float(st['temperature']['value']) if st.get('power') == 'ON' else None
+        except (KeyError, TypeError, ValueError):
+            t = None
+        out.append([str(b.get('dayType') or '')[:20], str(b.get('start') or '')[:5], str(b.get('end') or '')[:5], t])
+    return out[:120]
+
+
+def now_parse(rooms):
+    """hops /rooms (one request, every room) -> {room: [temperature, target or None, heating %, humidity %]}."""
+    out = {}
+    for r in rooms or ():
+        try:
+            sd = r.get('sensorDataPoints') or {}
+            st = r.get('setting') or {}
+            out[str(r['id'])] = [(sd.get('insideTemperature') or {}).get('value'), (st.get('temperature') or {}).get('value') if st.get('power') == 'ON' else None,
+                                 (r.get('heatingPower') or {}).get('percentage'), (sd.get('humidity') or {}).get('percentage')]
+        except (KeyError, TypeError, AttributeError):
+            continue
+    return out
+
+
 def save_day(day, rooms, house_calls, house_any, a, b, d='.'):
     """rooms: {room id: hrs (from parse)}; house_calls / house_any: every room's intervals together (overlaps once)."""
     j = lambda n: d + '/' + n
-    with open(j('td_%d.bin' % day), 'wb') as f:
-        for rid in sorted(rooms):
-            hrs = rooms[rid]
-            h0 = a // 3600
-            for h in sorted(hrs):
-                v = hrs[h]
-                f.write(struct.pack(DREC, rid, h - h0, min(60, (v[0] + 30) // 60), min(60, (v[1] + 30) // 60), _b5(v[2]), _b5(v[3])))
     hc, ha = per_hour(house_calls, a, b), per_hour(house_any, a, b)
     import dayblk
     dayblk.append(j(HFILE), HMAG, HSIZE, dict((h, bytes([_m(hc.get(h, 0)), _m(ha.get(h, 0))])) for h in range(a // 3600, (b + 3599) // 3600)))
@@ -426,9 +561,14 @@ def mend(name, size):
 
 
 def tidy(today, d='.'):
-    """Each room's hours go after DAYS days."""
+    """Each room's 15-minute days go after DAYS days (and the hourly files from before v1.3.61 go)."""
     for n in os.listdir(d):
         if n.startswith('td_') and n.endswith('.bin'):
+            try:
+                os.remove(d + '/' + n)
+            except OSError:
+                pass
+        elif n.startswith('tq_') and n.endswith('.bin'):
             try:
                 if int(n[3:-4]) < today - DAYS:
                     os.remove(d + '/' + n)
@@ -455,22 +595,31 @@ def save_state(s, d='.'):
 
 def forget(d='.'):
     for n in os.listdir(d):
-        if n in (HFILE, RFILE, SFILE, OLDH, OLDR) or n.startswith('td_') and n.endswith('.bin'):
+        if n in (HFILE, RFILE, SFILE, OLDH, OLDR, SCHED) or (n.startswith('td_') or n.startswith('tq_')) and n.endswith('.bin'):
             try:
                 os.remove(d + '/' + n)
             except OSError:
                 pass
 
 
+def budget(s):
+    """Requests a day this Pico may make: BUDGET on tado's free allowance (100), a quarter of a bigger one (tado
+    says which in its replies: RateLimit-Policy q=...), never past what tado says is left."""
+    q = (s.get('quota') or [None])[0]
+    return BUDGET if not q or q <= 100 else min(3000, q // 4)
+
+
 def plan(s, today, room_n):
-    """The days to fetch now, newest first: yesterday, then earlier days back to BACK days before the first one,
-    as many as today's budget leaves room for (each costs a request per room; one more for the room list)."""
-    left = BUDGET - (s['used'][1] if s['used'][0] == today else 0) - 1
+    """The days to fetch now, newest first: yesterday, then earlier days back to BACK days before the first one
+    (a year with a bigger allowance), as many as today's budget leaves room for (each costs a request per room; one
+    more for the room list)."""
+    left = budget(s) - (s['used'][1] if s['used'][0] == today else 0) - 1 - min(24, budget(s) // 4)  # (some kept for the day's 'now' readings)
     per = max(1, room_n)
     first = s.get('first') or today - 1
     done = set(s.get('done') or ())
+    back = 365 if budget(s) >= 1000 else BACK
     out = []
-    for day in range(today - 1, first - BACK - 1, -1):  # (rooms with no report that far back cost nothing: see core)
+    for day in range(today - 1, first - back - 1, -1):  # (rooms with no report that far back cost nothing: see core)
         if day not in done:
             if left < per:
                 break
@@ -482,9 +631,28 @@ def plan(s, today, room_n):
 def spend(s, today, n=1):
     if s['used'][0] != today:
         s['used'] = [today, 0]
-    if s['used'][1] + n > BUDGET:
+    if s['used'][1] + n > budget(s):
         raise Limit('today\'s allowance of tado requests is used up: it carries on tonight, from 2 am')
+    q = s.get('quota') or []
+    if len(q) > 2 and q[1] is not None and q[1] <= 3 and (q[2] // 86400 - 10957) == today:  # (tado says next to none left today:
+        raise Limit('tado says today\'s requests are all but used up: it carries on tonight, from 2 am')  # other apps on the account too)
     s['used'][1] += n
+
+
+def quota(head):
+    """tado's RateLimit headers -> QUOTA [allowance, left today] (each reply says them)."""
+    for ln in head.split(b'\r\n'):
+        l = ln.lower()
+        if l.startswith(b'ratelimit-policy:') and b'q=' in l:
+            try:
+                QUOTA[0] = int(l.split(b'q=')[1].split(b';')[0])
+            except ValueError:
+                pass
+        elif l.startswith(b'ratelimit:') and b'r=' in l:
+            try:
+                QUOTA[1] = int(l.split(b'r=')[1].split(b';')[0])
+            except ValueError:
+                pass
 
 
 # ---------- talking to tado ----------
@@ -554,6 +722,7 @@ def req(host, method, path, body=None, token=None, deadline=25, cap=90000):
         st = int(head.split(b' ', 2)[1])
     except (IndexError, ValueError):
         raise OSError('no reply from ' + host)
+    quota(head)
     out = b''.join(parts)
     parts = None
     return st, out
@@ -752,6 +921,7 @@ def get_json(host, path, token, deadline=60):
             st = int(head.split(b' ', 2)[1])
         except (IndexError, ValueError):
             raise OSError('no reply from ' + host)
+        quota(head)
         if st != 200:
             _drain(rd, t0, deadline)
             return st, None

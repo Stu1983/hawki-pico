@@ -96,8 +96,16 @@ ok(sorted((k[0], k[1], v[0], v[1]) for k, v in rr.items()) == [(9467, 2, 60, 60)
    'each room\'s day: boiler and LOW minutes, temperature and target (to a quarter degree)')
 T.save_day(9468, {3: T.parse(report([(-900, 86400 + 900, 'HIGH')]))[4]}, [], [], DAY0, DAY0 + 86400, d)
 ok(T.room_days(os.path.join(d, T.RFILE))[(9468, 3)][0] == 1440, 'a room calling all day: 24 hours, not cut short')
-db = open(os.path.join(d, 'td_9467.bin'), 'rb').read()
-ok(len(db) == 48 * struct.calcsize(T.DREC) and struct.unpack_from(T.DREC, db, 6 * 7) == (2, 6, 30, 0, 90, 90), 'each room\'s hours (7 bytes each)')
+rq = report([(6 * 3600 + 1800, 7 * 3600 + 1800, 'HIGH'), (13 * 3600, 14 * 3600, 'LOW')], settings=[(-900, 6 * 3600, 'ON', 15.0), (6 * 3600, 22 * 3600, 'ON', 19.5), (22 * 3600, 86400 + 900, 'OFF', 0)])
+q = T.parse_q(rq)
+ok(q[0] == DAY0 and q[1] == 96 and len(q[2]) == 96 and abs(q[2][0] / 4 - 10 - 18.0) < 0.26 and q[3] == [(0, T._q4(15.0)), (24, T._q4(19.5)), (88, 255)] and q[4] == [(0, 0), (26, 3), (30, 0), (52, 1), (56, 0)],
+   'a room\'s day in 15 minutes: temperatures, the target as it changed (off at 22:00), calls as they changed')
+T.save_q(9467, q[0], [T.room_q(2, q), T.room_q(7, T.parse_q(report([])))], d)
+rr2 = T.room_range(2, 9460, 9470, d)
+import struct as _s
+ok(len(rr2) == 6 + 3 + 96 + 1 + 3 * 2 + 1 + 5 * 2 and _s.unpack_from('<HIHB', rr2, 0) == (9467, DAY0, 2, 96), 'one room\'s 15 minutes read back for the page (%d bytes a day)' % len(rr2))
+ok(T.room_range(7, 9467, 9467, d)[6:8] == _s.pack('<H', 7) and T.room_range(9, 9467, 9467, d) == b'', 'the other room found, a room not there: nothing')
+ok(T.parse_q(report([], temps=[(k * 900, 20.0) for k in range(-1, 97)])) is None, 'tado\'s stand-in day: no 15 minutes either')
 with open(os.path.join(d, T.RFILE), 'ab') as f:
     f.write(b'xyz')  # (a block cut short by a power cut)
 with open(os.path.join(d, T.HFILE), 'ab') as f:
@@ -128,17 +136,24 @@ ok(all(abs(hn[h][0] - (h % 7) * 400) <= 30 and abs(hn[h][1] - (h % 5) * 700) <= 
    '...the same figures (to the minute, to a quarter degree; no target stays none)')
 ok(asyncio.run(T.migrate(d2)) == {}, 'converted once only')
 open(os.path.join(d, 'td_9000.bin'), 'w').close()
+open(os.path.join(d, 'tq_9000.bin'), 'w').close()
 T.tidy(9470, d)
-ok(not os.path.exists(os.path.join(d, 'td_9000.bin')) and os.path.exists(os.path.join(d, 'td_9467.bin')), 'rooms\' hours older than 31 days go')
+ok(not os.path.exists(os.path.join(d, 'td_9000.bin')) and not os.path.exists(os.path.join(d, 'tq_9000.bin')) and os.path.exists(os.path.join(d, 'tq_9467.bin')), 'rooms\' 15 minutes older than 31 days go (and the old hourly files)')
 
 s = {'used': [0, 0], 'done': [], 'first': 9500}
-ok(T.plan(s, 9500, 18) == [9499, 9498, 9497], 'with 18 rooms: yesterday and two days before (3 x 18 + 1 within 60)')
-s['done'] = [9499, 9498, 9497]
-ok(T.plan(s, 9500, 18) == [9496, 9495, 9494], 'next: the next days back')
+ok(T.plan(s, 9500, 18) == [9499, 9498], 'with 18 rooms: yesterday and the day before (2 x 18 + 1, and 15 kept for the day\'s "now" readings, within 60)')
+s['done'] = [9499, 9498]
+ok(T.plan(s, 9500, 18) == [9497, 9496], 'next: the next days back')
 s['done'] = list(range(9500 - 31, 9500))
 ok(T.plan(s, 9501, 18) == [9500], 'all filled in: only yesterday')
 s2 = {'used': [9500, 50], 'done': [], 'first': 9500}
 ok(T.plan(s2, 9500, 18) == [], 'requests already used today: nothing more')
+try:
+    T.spend({'used': [9500, 3], 'quota': [100, 2, (9500 + 10957) * 86400 + 600]}, 9500)
+    ok(False, 'tado says next to none left today (other apps on the account): stops')
+except T.Limit:
+    ok(True, 'tado says next to none left today (other apps on the account): stops')
+ok(T.budget({'quota': [20000, 8000, 0]}) == 3000 and T.budget({'quota': [100, 90, 0]}) == 60 and T.budget({}) == 60, 'the budget follows tado\'s allowance (60 on the free 100, more on a bigger one)')
 try:
     T.spend({'used': [9500, T.BUDGET]}, 9500)
     ok(False, 'never past the day\'s allowance')
