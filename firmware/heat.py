@@ -604,6 +604,8 @@ async def tado_kinds(s, today):
     with open(tado.SCHED + '.tmp', 'w') as f:
         json.dump(sc, f)
     os.rename(tado.SCHED + '.tmp', tado.SCHED)
+    sc = None
+    tado.kinds_keep(k)  # (on its own too: the Rooms list asks for just this)
 
 
 async def tado_now():
@@ -626,6 +628,11 @@ async def tado_now():
 
 async def tado_task():
     await asyncio.sleep(60)
+    try:
+        tado.kinds_file()  # (once: the rooms' kinds on their own, from where an older version kept them)
+        gc.collect()
+    except Exception as ex:
+        print('tado kinds file', repr(ex))
     try:
         got = await tado.migrate()  # (at start too: the page reads the new files, so they're made straight away, not at 2 am)
         if got:

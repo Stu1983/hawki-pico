@@ -164,6 +164,16 @@ for how in ('grow', 'shrink'):
 for hd in (b'Content-Length: 5\r\nContent-Length: 0', b'Content-Length : 19', b'Transfer-Encoding : chunked', b'Content-Length: 0'):
     w, hs = conn([b'GET /nope HTTP/1.1\r\n' + hd + b'\r\n\r\n', b'GET /nope HTTP/1.1\r\n\r\n'])
     ok(len(hs) == 1 and 'Connection: close' in hs[0], 'a GET that speaks of a body (%s): answered and closed' % hd.decode().replace('\r\n', ' + '))
+exec(compile(ast.Module([n for n in tree.body if isinstance(n, ast.AsyncFunctionDef) and n.name == 'send_parts'], []), 'app.py', 'exec'), g)
+open(fn, 'wb').write(bytes(range(256)) * 40)
+gw = KW(); gw.ka = True; gw.done = False
+asyncio.run(g['send_parts'](gw, fn, [[0, 4], [1000, 3000], [9000, 1240]], 'application/octet-stream'))
+hd, bd = gw.out.split(b'\r\n\r\n', 1)
+allb = bytes(range(256)) * 40
+ok(bd == allb[:4] + allb[1000:4000] + allb[9000:10240] and b'Content-Length: 4244' in hd and gw.ka and b'keep-alive' in hd, 'parts of a file as one answer: exactly those bytes, the length said, kept')
+gw = KW(); gw.ka = True; gw.done = False
+asyncio.run(g['send_parts'](gw, fn, [[0, 4], [10000, 5000]], 'application/octet-stream'))
+ok(not gw.ka, '...parts past the end of the file (it changed): short, so not kept')
 g['KA_IDLE_MS'] = 60
 T.ticks_ms = lambda: int(__import__('time').monotonic() * 1000)
 w, hs = conn([G1], hang=True)

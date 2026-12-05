@@ -4,7 +4,7 @@ process.env.TZ = 'UTC';
 const fs = require('fs'), path = require('path');
 const s = fs.readFileSync(path.join(__dirname, '..', 'firmware', 'hist.html'), 'utf8');
 const grab = n => { const i = s.indexOf('function ' + n + '('); if (i < 0) throw new Error('no ' + n); let d = 0; const j = s.indexOf('{', i); for (let k = j; k < s.length; k++) { if (s[k] === '{') d++; else if (s[k] === '}') { d--; if (!d) return s.slice(i, k + 1) } } };
-eval(['rqBlock', 'rqDecode', 'rqaDecode', 'outsideAt', 'roomHeat', 'ohDecode', 'roomOilH'].map(grab).join('\n'));
+eval(['rqBlock', 'rqDecode', 'rqaDecode', 'outsideAt', 'roomHeat', 'ohDecode', 'roomOilH', 'roomsParse'].map(grab).join('\n'));
 let fails = 0;
 const ok = (c, what) => { console.log((c ? 'ok   ' : 'FAIL ') + what); if (!c) fails++ };
 const q4 = c => c == null ? 255 : Math.round((c + 10) * 4);
@@ -101,6 +101,15 @@ ok(outsideAt(wx, T0 + 6 * 3600) === 2 && outsideAt(wx, T0 + 15 * 3600) === 10 &&
   ok(o3.unk === 900 && o4.unk === 600 && Math.abs(o4.s[3] - 300) < 1e-6, 'a day missing between days read, and an hour a room\'s calls don\'t cover: their firing not known (' + o3.unk + ', ' + o4.unk + ')');
   let threw = false; for (let n = 0; n < file.length; n++) { try { ohDecode(ab(file.subarray(0, n))) } catch (e) { threw = true } }
   ok(!threw, 'the hours file cut short at every byte: read as far as it goes');
+}
+// each room's days (roomsParse): the whole file, or its mark and the blocks from a day on (the first load)
+{ const row = (rm, a, lw, t, g, bl) => { const b = Buffer.alloc(10); b.writeUInt16LE(rm, 0); b.writeUInt16LE(a, 2); b.writeUInt16LE(lw, 4); b[6] = t; b[7] = g; b.writeUInt16LE(bl, 8); return b };
+  const blk = (day, rows) => Buffer.concat([Buffer.from([day & 255, day >> 8, rows.length]), ...rows]);
+  const b1 = blk(9700, [row(3, 60, 30, 110, 112, 15), row(4, 0, 0, 255, 255, 65535)]), b2 = blk(9701, [row(3, 10, 5, 108, 112, 600)]), b3 = blk(9701, [row(3, 20, 5, 108, 112, 600)]);
+  const all = roomsParse(ab(Buffer.concat([Buffer.from('HKR2'), b1, b2, b3]))), part = roomsParse(ab(Buffer.concat([Buffer.from('HKR2'), b2, b3])));
+  ok(all.length === 3 && JSON.stringify(all.find(r => r[0] === 9701)) === JSON.stringify([9701, 3, 20, 5, 17, 18, 600]) && all.find(r => r[1] === 4)[4] === null && all.find(r => r[1] === 4)[6] === null
+    && JSON.stringify(part) === JSON.stringify(all.filter(r => r[0] >= 9701)) && roomsParse(new ArrayBuffer(0)).length === 0,
+    "room days: a day read twice keeps its last; the days from one on read as the same rows as the whole file's; nothing from nothing");
 }
 console.log(fails ? '\n' + fails + ' failed' : '\nall passed');
 process.exit(fails ? 1 : 0);

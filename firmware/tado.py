@@ -607,6 +607,67 @@ def room_days(name=RFILE):
     return out
 
 
+KFILE = 'tadok.json'  # each room's kind on its own (also '_kinds' in the schedules' file): small, for the Rooms list
+
+
+def room_segs(day0, name=RFILE):
+    """The parts of the room-days file holding its mark and every block of day0 or later: [(offset, length)], runs of
+    blocks next to each other as one (the page's first load wants the last few weeks, not every day there is: 72 KB
+    took 2.4 s to send). Headers only are read. [] if the file isn't there or isn't this format."""
+    k = struct.calcsize(RITEM)
+    try:
+        f = open(name, 'rb')
+    except OSError:
+        return []
+    out = []
+    with f:
+        if f.read(4) != RMAG:
+            return []
+        out.append([0, 4])
+        at = 4
+        size = os.stat(name)[6]
+        while True:
+            f.seek(at)
+            h = f.read(3)
+            if len(h) < 3:
+                break
+            n = 3 + h[2] * k
+            if at + n > size:
+                break  # (a block cut short at the end)
+            if (h[0] | h[1] << 8) >= day0:
+                if out[-1][0] + out[-1][1] == at:
+                    out[-1][1] += n
+                else:
+                    out.append([at, n])
+            at += n
+    return out
+
+
+def kinds_keep(k, d='.'):
+    """Each room's kind kept on its own too (KFILE)."""
+    with open(d + '/' + KFILE + '.tmp', 'w') as f:
+        json.dump(k, f)
+    os.rename(d + '/' + KFILE + '.tmp', d + '/' + KFILE)
+
+
+def kinds_file(d='.'):
+    """KFILE made from the schedules' file once, where an older version left the kinds only there. -> True if it is there."""
+    try:
+        os.stat(d + '/' + KFILE)
+        return True
+    except OSError:
+        pass
+    try:
+        with open(d + '/' + SCHED) as f:
+            k = json.load(f).get('_kinds')
+    except (OSError, ValueError, AttributeError):
+        return False
+    if not isinstance(k, dict):
+        return False
+    kinds_keep(k, d)
+    return True
+
+
 def house(name=HFILE):
     """{hour: (seconds asking, seconds any call)} (to the minute)."""
     import dayblk
@@ -942,7 +1003,7 @@ def save_state(s, d='.'):
 
 def forget(d='.'):
     for n in os.listdir(d):
-        if n in (HFILE, RFILE, SFILE, OLDH, OLDR, SCHED, OFILE) or (n.startswith('td_') or n.startswith('tq_')) and n.endswith('.bin'):
+        if n in (HFILE, RFILE, SFILE, OLDH, OLDR, SCHED, OFILE, KFILE) or (n.startswith('td_') or n.startswith('tq_')) and n.endswith('.bin'):
             try:
                 os.remove(d + '/' + n)
             except OSError:

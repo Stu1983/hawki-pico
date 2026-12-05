@@ -2590,6 +2590,30 @@ async def send(w, code, body, ctype='application/json'):
     await asyncio.wait_for(w.drain(), 20)  # a client that stops reading can't hold a slot forever
 
 
+async def send_parts(w, name, segs, ctype):
+    """Parts of a file as one answer: segs [(offset, length)] (tado.room_segs), exactly their total."""
+    total = 0
+    for _, n in segs:
+        total += n
+    hv, hc = _conn(w)
+    w.write(('%s 200 OK\r\nContent-Type: %s\r\nContent-Length: %d\r\nCache-Control: no-store\r\n%s\r\n' % (hv, ctype, total, hc)).encode())
+    try:
+        with open(name, 'rb') as f:
+            for off, left in segs:
+                f.seek(off)
+                while left > 0:
+                    chunk = f.read(min(1024, left))
+                    if not chunk:
+                        w.ka = False  # (the file changed under it: short of the length said, so closed)
+                        return
+                    left -= len(chunk)
+                    w.write(chunk)
+                    await asyncio.wait_for(w.drain(), 20)
+    except Exception:
+        w.ka = False
+        raise
+
+
 async def send_file(w, name, ctype, cache='no-store', etag=None, more=''):
     size = os.stat(name)[6]
     hv, hc = _conn(w)
@@ -3038,6 +3062,18 @@ async def serve1(r, w, me, buf, again):
                 return await send_file(w, tado.SCHED, 'application/json')
             except OSError:
                 return await send(w, 200, '{}')
+        if f == 'k':  # each room's kind (small: the Rooms list asks for it, not the schedules' whole file)
+            try:
+                return await send_file(w, tado.KFILE, 'application/json')
+            except OSError:
+                return await send(w, 200, '{}')
+        if f == 'r' and q.get('from'):  # each room's days from that day on (the page's first load: tado.room_segs)
+            try:
+                segs = tado.room_segs(int(q['from']))
+            except ValueError:
+                return await send(w, 400, '"bad day"')
+            if segs:  # (else: no file, or one in the older format not yet converted: the whole file, as without 'from')
+                return await send_parts(w, tado.RFILE, segs, 'application/octet-stream')
         if f == 'qa':  # every room's 15 minutes over days from..to, a day at a time (tado.q_all)
             try:
                 d1 = int(q.get('to') or weather.day_of(time.time()))

@@ -304,5 +304,27 @@ ok(T.hours_days(fH) == {9700, 9701} and len(T.hours_read(fH)[(9701, 3)][1]) == 2
 dS = tempfile.mkdtemp()
 T.save_day(9702, {3: p1[4]}, p1[2], p1[2] + p1[3], p1[0], p1[1], dS)
 ok(T.hours_days(os.path.join(dS, T.OFILE)) == {9702}, "each night's day saved: its rooms' hours too")
+# the room days from a day on (v1.3.103: the page's first load asks for the last weeks only)
+dG = tempfile.mkdtemp(); fG = os.path.join(dG, T.RFILE)
+for day in (9700, 9701, 9705, 9702, 9706):  # (9702 written late, out of order)
+    T.room_day(day, [(3, 600, 300, 17.0, 18.0, 60), (4, 0, 0, 19.0, 18.0, 0)], fG)
+whole = open(fG, 'rb').read()
+def cut(day0):
+    return b''.join(whole[o:o + n] for o, n in T.room_segs(day0, fG))
+open(fG + '.c', 'wb').write(cut(9702))
+got = sorted(set(d for d, _ in T.room_days(fG + '.c')))
+ok(got == [9702, 9705, 9706] and cut(0) == whole and T.room_segs(0, fG) == [[0, len(whole)]] and cut(9999) == T.RMAG,
+   'the room days from a day on: its mark and just those blocks, wherever they sit (%s); from the start: the whole file as one part' % got)
+with open(fG, 'ab') as f:
+    f.write(b'\x01\x02\x03\x04\x05')
+ok(cut(9706) == cut(9706)[:4] + whole[-(3 + 2 * struct.calcsize(T.RITEM)):], 'a block cut short at the end: left out')
+ok(T.room_segs(0, os.path.join(dG, 'none.bin')) == [] and T.room_segs(0, os.path.join(dC, 'tq_9602.bin')) == [], 'no file, or another format: nothing')
+# the rooms' kinds on their own
+dK = tempfile.mkdtemp()
+ok(T.kinds_file(dK) is False, 'no schedules file: no kinds file')
+json.dump({'3': [['MONDAY', '00:00', '24:00', 15.0]], '_kinds': {'3': 'wall', '4': 'valves'}}, open(os.path.join(dK, T.SCHED), 'w'))
+ok(T.kinds_file(dK) is True and json.load(open(os.path.join(dK, T.KFILE))) == {'3': 'wall', '4': 'valves'}, "the kinds kept on their own, from the schedules' file once")
+T.kinds_keep({'3': 'sensor'}, dK)
+ok(T.kinds_file(dK) is True and json.load(open(os.path.join(dK, T.KFILE))) == {'3': 'sensor'}, '...then as the weekly read writes them (never overwritten from the old place)')
 print('\n%d failed' % fails if fails else '\nall passed')
 sys.exit(1 if fails else 0)

@@ -383,15 +383,28 @@ let rsT=null,rsW=innerWidth;addEventListener('resize',()=>{if(innerWidth===rsW)r
 /* day blocks (dayblk.py): a 4-letter mark, then blocks <H day (UTC, since 2000)><3 bytes: hours present> and each present hour's
    `size` bytes; false if the file isn't one (a backup from before v1.3.59: the old format, read as before) */
 let TD=null;  /* tado (tado.py): {h: {hour: [asked the boiler s, any call s]}, r: [[day, room, asked s, low s, temp, target]], n: {room: name}} */
-async function loadTado(g){const get=u=>fetch(u).then(r=>r.ok?r.arrayBuffer():new ArrayBuffer(0)).catch(()=>new ArrayBuffer(0));
- const[b,br,nm,sc]=await Promise.all([get('/api/tado?f=h'),get('/api/tado?f=r'),fetch('/api/tado?f=n').then(r=>r.ok?r.json():{}).catch(()=>({})),fetch('/api/tado?f=s').then(r=>r.ok?r.json():null).catch(()=>null)]);if(g!==LG)return;
- if(sc&&typeof sc==='object')RS=sc;  /* (the schedules, and each room's kind (_kinds), with the rest: the room tiles name what each room is run by from the start) */
- const kinds=sc&&sc._kinds&&typeof sc._kinds==='object'?sc._kinds:{};
- const h=tadoParse(b),r=[],rk={};
+/* each room's days as the Pico keeps them (tador2.bin, or its days from one on) -> [[day, room, minutes asking, minutes LOW, temperature, target, minutes below]], one a room and day (the last, if a day was read twice) */
+function roomsParse(br){const r=[],rk={};
  {const u=new Uint8Array(br),v=new DataView(br),mk=u.length>=4?String.fromCharCode(u[0],u[1],u[2],u[3]):'',sz=mk==='HKR2'?10:8;if(mk==='HKR1'||mk==='HKR2'){let i=4;  /* (room days: <H day><B rooms> then each <HHHBB>, and since v1.3.88 (HKR2) <H minutes below its target, 65535 unknown>; temperatures C+10 x4, 255 none) */
    while(i+3<=u.length){const day=v.getUint16(i,true),n=u[i+2];i+=3;if(i+n*sz>u.length)break;for(let k=0;k<n;k++,i+=sz){const rm=v.getUint16(i,true),tq=u[i+6],gq=u[i+7],bl=sz===10?v.getUint16(i+8,true):65535;r.push([day,rm,v.getUint16(i+2,true),v.getUint16(i+4,true),tq===255?null:tq/4-10,gq===255?null:gq/4-10,bl===65535?null:bl]);rk[day+'/'+rm]=r.length-1}}}
   else for(let i=0;i+12<=br.byteLength;i+=12){const t=v.getInt16(i+8,true),q=v.getInt16(i+10,true);r.push([v.getUint16(i,true),v.getUint16(i+2,true),v.getUint16(i+4,true),v.getUint16(i+6,true),t===-32768?null:t/100,q===-32768?null:q/100]);rk[v.getUint16(i,true)+'/'+v.getUint16(i+2,true)]=r.length-1}}
- TD={h,r:Object.values(rk).map(k=>r[k]),n:nm&&typeof nm==='object'?nm:{},kinds};  /* (kinds: as loaded with these days, so the list never changes under the reader) */drawTado()}  /* (one record per room and day: the last, if a day was read twice) */
+ return Object.values(rk).map(k=>r[k])}
+/* the first load asks for the last RDAYS days of each room (v1.3.103: all of them, 72 KB, took 2.4 s, and the tiles waited
+   for it), and the rooms' kinds on their own (not the schedules' 20 KB: those come when a room is opened). Older days
+   come when a longer range or a room's own page asks (roomsAll) */
+const RDAYS=40;
+async function loadTado(g){const get=u=>fetch(u).then(r=>r.ok?r.arrayBuffer():new ArrayBuffer(0)).catch(()=>new ArrayBuffer(0)),gj=u=>fetch(u).then(r=>r.ok?r.json():null).catch(()=>null);
+ const from=dayNow()-RDAYS;
+ const[b,br,nm,kd]=await Promise.all([get('/api/tado?f=h'),get('/api/tado?f=r&from='+from),gj('/api/tado?f=n'),gj('/api/tado?f=k')]);if(g!==LG)return;
+ let kinds=kd&&typeof kd==='object'&&!Array.isArray(kd)?kd:{};
+ if(!Object.keys(kinds).length){const sc=await gj('/api/tado?f=s');if(g!==LG)return;if(sc&&typeof sc==='object'){RS=sc;if(sc._kinds&&typeof sc._kinds==='object')kinds=sc._kinds}}  /* (an older Pico, or the kinds not yet kept on their own: from the schedules' file, as before) */
+ let rows=roomsParse(br),rf=from;
+ if(!rows.length){const b2=await get('/api/tado?f=r');if(g!==LG)return;const r2=roomsParse(b2);if(r2.length){rows=r2;rf=0}}  /* (nothing in the last weeks, tado off since, say: every day there is, so older history still shows) */
+ TD={h:tadoParse(b),r:rows,rFrom:rf,n:nm&&typeof nm==='object'?nm:{},kinds};  /* (kinds: as loaded with these days, so the list never changes under the reader) */
+ RALL=null;drawTado()}
+let RALL=null;  /* the promise of every day of every room, asked for once when something needs days before TD.rFrom */
+function roomsAll(){if(!TD||!TD.rFrom)return Promise.resolve(false);if(RALL)return RALL;const g=LG,td=TD;
+ RALL=fetch('/api/tado?f=r').then(r=>r.ok?r.arrayBuffer():null).catch(()=>null).then(b=>{if(!b||g!==LG||TD!==td){RALL=null;return false}const r=roomsParse(b);if(!r.length){RALL=null;return false}TD.r=r;TD.rFrom=0;return true});return RALL}
 /* tabs that only make sense with a boiler sensor or tado: shown once there's something for them (a saved choice of a hidden tab falls back to Oil) */
 function tabShow(k,on){const b=document.querySelector('#pgs button[data-pg="'+k+'"]');if(!b)return;const was=!b.hidden;b.hidden=!on;
  const shown=[...document.querySelectorAll('#pgs button')].filter(x=>!x.hidden).map(x=>x.dataset.pg);
@@ -451,7 +464,10 @@ function roomOpen(id){ROOM=id==null?null:String(id);history.replaceState(null,''
 async function roomNow(){try{const j=await fetch('/api/tado?f=now').then(r=>r.ok?r.json():{});RN=j&&j.rooms?j:null}catch(e){RN=null}if(PG==='rooms')drawRooms()}
 function drawRooms(){if(!TD||PG!=='rooms')return;if(!drawRooms.asked){drawRooms.asked=1;roomNow();setInterval(roomNow,5*60000)}  /* (opened straight on a room too) */
  $('roomList').hidden=!!ROOM;$('roomOne').hidden=!ROOM;if(ROOM)return roomPage();
- const nd=+rangeRow('tdRooms',['1','7','14','30','90','365'],'7',drawRooms),t=$('tdRooms');t.textContent='';
+ const nd=+rangeRow('tdRooms',['1','7','14','30','90','365'],'7',drawRooms),t=$('tdRooms');
+ if(TD.rFrom&&dayNow()-nd<TD.rFrom){t.innerHTML='<div class="empty">Reading the older days…</div>';  /* (a range past the days loaded: the rest fetched once, then drawn; never totals from too few days) */
+  roomsAll().then(ok=>{if(PG!=='rooms'||ROOM)return;if(ok)return drawRooms();t.innerHTML='<div class="empty">Could not read the older days from the Pico. <button type="button">Try again</button></div>';t.querySelector('button').onclick=drawRooms});return}
+ t.textContent='';
  const td=new Date(midnight(now)*1000),d1=Math.round(Date.UTC(td.getFullYear(),td.getMonth(),td.getDate())/86400000)-10957,by={};
  const nb=()=>({a:0,l:0,t:[],g:[],n:0,b:0,bn:0});
  for(const [d,rm,a,lw,tp,tg,bl] of TD.r){if(d<d1-nd||d>=d1)continue;const o=by[rm]||(by[rm]=nb());o.a+=a*60;o.l+=lw*60;o.n++;if(tp!=null)o.t.push(tp);if(tg!=null)o.g.push(tg);if(bl!=null){o.b+=bl*60;o.bn++}}
@@ -581,11 +597,14 @@ async function drawLoss(){const box=$('rmLoss');if(!box)return;if(!box.dataset.n
  const mx=Math.max(...rk.map(k=>all[k].k));
  for(const k of rk){const h=all[k],r=document.createElement('div');r.className='lsr';const nm=document.createElement('span');nm.textContent=TD.n[k]||'Room '+k;const tr=document.createElement('div');tr.className='rmtr';const b=document.createElement('i');b.style.width=(100*h.k/mx).toFixed(1)+'%';tr.appendChild(b);
   const vv=document.createElement('span');vv.className='lsv';vv.textContent=(10*h.k).toFixed(2)+' °C/h'+(h.up!=null?' · warms '+h.up.toFixed(1):'');r.appendChild(nm);r.appendChild(tr);r.appendChild(vv);r.onclick=()=>roomOpen(k);box.appendChild(r)}}
-async function roomPage(){const id=ROOM;$('r1Name').textContent=TD.n[id]||'Room '+id;{const E=$('r1SchE');if(E.dataset.open!==String(id)){delete E.dataset.open;E.innerHTML=''}}  /* (another room's editor gone at once, before this one's data comes) */const q=await roomData(id);if(ROOM!==id)return;
+async function roomPage(){const id=ROOM;$('r1Name').textContent=TD.n[id]||'Room '+id;
+ if(TD.rFrom){let k0=null;try{k0=(RGS.tdRooms&&RGS.tdRooms.k)||localStorage.getItem('hawkiR_tdRooms')}catch(e){}
+  if(dayNow()-(+k0||7)<TD.rFrom){await roomsAll();if(ROOM!==id)return}  /* (its tiles' range reaches before the days loaded: every day first) */
+  else roomsAll().then(ok=>{if(ok&&ROOM===id)roomPage()})}  /* (its long chart: every day, fetched once, drawn again when it's in) */{const E=$('r1SchE');if(E.dataset.open!==String(id)){delete E.dataset.open;E.innerHTML=''}}  /* (another room's editor gone at once, before this one's data comes) */const q=await roomData(id);if(ROOM!==id)return;
  const nw=RN&&RN.rooms[id],td=new Date(midnight(now)*1000),d1=Math.round(Date.UTC(td.getFullYear(),td.getMonth(),td.getDate())/86400000)-10957;
  /* the days chosen on the Rooms list (its range buttons): the same figures as its tile */
  let nd=7;{const r=RGS.tdRooms;let k=r&&r.k;if(!k)try{k=localStorage.getItem('hawkiR_tdRooms')}catch(e){}if(['1','7','14','30','90','365'].includes(k))nd=+k}
- const per=nd===1?'yesterday':nd===365?'last year':'last '+nd+' days';
+ const per=(nd===1?'yesterday':nd===365?'last year':'last '+nd+' days')+(TD.rFrom&&dayNow()-nd<TD.rFrom?' (only the last '+RDAYS+' could be read)':'');
  let a=0,l=0,tt=[],gg=[];for(const [d,rm,x,lw,tp,tg] of TD.r){if(String(rm)!==id||d<d1-nd||d>=d1)continue;a+=x/60;l+=lw/60;if(tp!=null)tt.push(tp);if(tg!=null)gg.push(tg)}
  const avg=L=>L.length?L.reduce((s,v)=>s+v,0)/L.length:null;
  tiles2('r1S',[['Now',nw&&nw[0]!=null?nw[0].toFixed(1)+' °C':'–',nw?(nw[1]!=null?'set to '+nw[1]+' °C':'off')+(nw[2]?' · heating '+nw[2]+'%':''):''],['Asking the boiler',hmS(a),per],['Keeping temperature',hmS(l),'valve slightly open · '+per],['Average temperature',avg(tt)!=null?avg(tt).toFixed(1)+' °C':'–',(avg(gg)!=null?'against '+avg(gg).toFixed(1)+' °C set · ':'')+per]]);
