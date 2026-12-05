@@ -13,7 +13,7 @@ def ok(c, m):
 
 
 src = open(os.path.join(os.path.dirname(__file__), '..', 'firmware', 'heat.py')).read()  # (the tado tasks: moved out of core.py in v1.3.61)
-keep = [x for x in ast.parse(src).body if isinstance(x, ast.AsyncFunctionDef) and x.name in ('tado_fetch', '_days', 'tado_q_fill', 'tado_sched', 'tado_kinds')]
+keep = [x for x in ast.parse(src).body if isinstance(x, ast.AsyncFunctionDef) and x.name in ('tado_fetch', '_days', 'tado_q_fill', 'tado_sched', 'tado_kinds') or isinstance(x, ast.FunctionDef) and x.name in ('sched_every', 'now_every')]
 Z = lambda t: '%04d-%02d-%02dT%02d:%02d:%02d.000Z' % time.gmtime(t)[:6]
 NOW = [calendar.timegm((2026, 12, 5, 3, 0, 0))]
 D2000 = 946684800
@@ -130,5 +130,18 @@ g['tado_get'] = real_get
 used = s['used']
 ok(used[1] <= TD.BUDGET, 'never past the day\'s allowance (%d)' % used[1])
 
+# how often: schedules every night and every room each 15 minutes on a bigger allowance, weekly and hourly on the free one
+hsrc = [x for x in ast.parse(src).body if isinstance(x, ast.FunctionDef) and x.name in ('sched_every', 'now_every')]
+g2 = {'tado': TD}
+exec(compile(ast.Module(hsrc, []), 'heat.py', 'exec'), g2)
+free, big = {'quota': [100, 50, 0]}, {'quota': [20000, 19000, 0]}
+ok(g2['sched_every'](free) == 7 and g2['now_every'](free) == 3600 and g2['sched_every'](big) == 1 and g2['now_every'](big) == 900,
+   "free allowance: schedules weekly, rooms hourly; 20,000 a day (a quarter: 3000 here): schedules nightly, rooms every 15 minutes")
+s4 = TD.load_state()
+s4.update(quota=[20000, 19000, NOW[0]], sched_at=t2 - 1, used=[t2, 0], gen='x')  # (the 404 step above made it a V3+ home)
+TD.save_state(s4)
+n0 = len([p for p in asked if p.endswith('/schedule')])
+asyncio.run(g['tado_sched'](TD.load_state(), t2))
+ok(len([p for p in asked if p.endswith('/schedule')]) > n0, 'a bigger allowance: the schedules read again the next night')
 print('\n%d failed' % fails if fails else '\nall passed')
 sys.exit(1 if fails else 0)

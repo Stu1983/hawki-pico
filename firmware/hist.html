@@ -171,7 +171,7 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);co
  <div class="stc">Rooms by their share of the heating, as the tado app counts it: the time each had its heating on (the darker part asking the boiler, the lighter keeping its temperature). Tap a room for its day and its schedule.</div>
  <div class="mut" id="rmNow" style="min-height:1.4em">&nbsp;</div>
  <div id="tdRooms"></div>
- <div class="mut" style="margin-top:10px">"Now": as tado last said (every room in one request: once an hour on tado's free allowance, every 15 minutes on a bigger one). "Asking the boiler": the time the room called for the boiler (tado's medium and high calls), over the days chosen above: the dark part of the bar. The light part: tado's low call, the room keeping its temperature through a heating period with its valve slightly open (it lasts as long as the room is at or near a target above its night setting, so it isn't heat wanted). A room run by a thermostat (on the wall or free-standing) asks the boiler more readily than one on radiator valves (each room's kind as tado has it, read once a week).</div>
+ <div class="mut" style="margin-top:10px">"Now": as tado last said (every room in one request, <span id="rmEvery">once an hour on tado's free allowance, every 15 minutes on a bigger one</span>). "Asking the boiler": the time the room called for the boiler (tado's medium and high calls), over the days chosen above: the dark part of the bar. The light part: tado's low call, the room keeping its temperature through a heating period with its valve slightly open (it lasts as long as the room is at or near a target above its night setting, so it isn't heat wanted). A room run by a thermostat (on the wall or free-standing) asks the boiler more readily than one on radiator valves (each room's kind as tado has it, read once a week).</div>
 </div>
 <h2>Losing heat</h2>
 <div class="card">
@@ -452,6 +452,7 @@ function drawRooms(){if(!TD||PG!=='rooms')return;if(!drawRooms.asked){drawRooms.
  const ids=new Set(Object.keys(TD.n).concat(Object.keys(by))),rows=[...ids].map(rm=>[rm,by[rm]||nb()]).sort((x,y)=>y[1].a+y[1].l-x[1].a-x[1].l||y[1].a-x[1].a),avg=l=>l.length?l.reduce((s,v)=>s+v,0)/l.length:null,
   mx=Math.max(1,...rows.map(r=>r[1].a+r[1].l)),tot=rows.reduce((s,r)=>s+r[1].a+r[1].l,0);
  /* (v1.3.88: by each room's heating activity as the tado app counts it: the time its heating was on at all (asking the boiler, or keeping temperature with the valve slightly open), as a share of every room's together (checked against the app's 30 days: each room within half a percent). Asking the boiler alone can't compare rooms: a wall thermostat switches the boiler on for its whole zone, while a room on radiator valves mostly reports a low call (Isaac's wall thermostat came top by it). Then each room's time below its own target, from its quarter hours (days from before v1.3.88 past the 15-minute month have none)) */
+ {const ev=nowEvery(),e=$('rmEvery');if(ev&&e)e.textContent=ev+' on this tado allowance'}
  $('rmNow').textContent=RN&&RN.at?'Now: as tado said at '+new Date(RN.at*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):' ';  /* (a line of its own, there from the start: nothing moves when it comes) */
  if(!rows.length){t.innerHTML='<div class="empty">No rooms read yet.</div>';return}
  const hm2=v=>{const m=Math.round(v*60);return Math.floor(m/60)+'h\u00a0'+String(m%60).padStart(2,'0')+'m'},per=nd===1?'Yesterday':nd===365?'Last year':'Last '+nd+' days';
@@ -551,7 +552,7 @@ async function roomPage(){const id=ROOM;$('r1Name').textContent=TD.n[id]||'Room 
    return{unit:'',ymax:1,noY:true,series:[{kind:'stack',color:'var(--s1)',pts:A,w:res==='q'?900:DAY},{kind:'stack',color:'var(--s1)',op:.3,pts:Lw,w:res==='q'?900:DAY}],empty:' '}},norow:true},sp));
  roomHeatShow(id);roomSched(id)}
 async function roomSched(id){if(!RS){RS=await fetch('/api/tado?f=s').then(r=>r.ok?r.json():{}).catch(()=>({}))}if(ROOM!==id)return;const box=$('r1Sch'),bl=RS&&RS[id];box.textContent='';
- if(!bl||!bl.length){box.innerHTML='<div class="empty">No schedule read yet (it comes once a week, at night, or read it now).</div>';$('r1SchN').textContent='';const E0=$('r1SchE');delete E0.dataset.open;schedBtns(id,true);return}  /* (read it now, but not changed: there is nothing known to start from) */
+ if(!bl||!bl.length){box.innerHTML='<div class="empty">No schedule read yet (it comes '+schEvery()+', at night, or read it now).</div>';$('r1SchN').textContent='';const E0=$('r1SchE');delete E0.dataset.open;schedBtns(id,true);return}  /* (read it now, but not changed: there is nothing known to start from) */
  const DAYS=['MONDAY','TUESDAY','WEDNESDAY','THURSDAY','FRIDAY','SATURDAY','SUNDAY'],lab=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'],of=dt=>dt==='MONDAY_TO_SUNDAY'?DAYS:dt==='MONDAY_TO_FRIDAY'?DAYS.slice(0,5):[dt];
  const mins=s=>{const p=String(s).split(':');return +p[0]*60+ +(p[1]||0)},col=t=>t==null?'var(--mut)':'hsl('+Math.round(220-Math.max(0,Math.min(1,(t-10)/12))*215)+',65%,48%)';
  const g=document.createElement('div');g.className='sch';
@@ -559,15 +560,19 @@ async function roomSched(id){if(!RS){RS=await fetch('/api/tado?f=s').then(r=>r.o
   for(const [dt,s0,e0,t] of bl){if(!of(dt).includes(d))continue;const a=mins(s0),e=mins(e0)||1440,sg=document.createElement('div');sg.className='blk';sg.style.left=(a/14.4)+'%';sg.style.width=((e-a)/14.4)+'%';sg.style.background=col(t);sg.title=s0+' to '+e0+' · '+(t==null?'off':t+' °C');if(e-a>=90)sg.textContent=t==null?'off':t+'°';B.appendChild(sg)}
   g.appendChild(L);g.appendChild(B)});
  const ax=document.createElement('div');ax.className='ax2';ax.innerHTML='<span>00</span><span>06</span><span>12</span><span>18</span><span>24</span>';g.appendChild(document.createElement('div'));g.appendChild(ax);box.appendChild(g);
- $('r1SchN').textContent='As tado has it (read once a week, and straight after a change here). Tap a block for its times.';
+ $('r1SchN').textContent='As tado has it (read '+schEvery()+', and straight after a change here). Tap a block for its times.';
  const E=$('r1SchE');if(E.dataset.open!==String(id)){delete E.dataset.open;schedBtns(id)}}  /* (an editor left open on another room goes: its Save would change that room) */
+/* tado's allowance as the Pico has it (S.tado: budget, used today, how often it reads): the words the pages use */
+const tdLeft=()=>{const t=S&&S.tado;return t&&t.budget!=null?Math.max(0,t.budget-(t.used||0)):null},tdLeftTxt=()=>{const t=S&&S.tado,l=tdLeft();return l==null?'':l+' of the '+t.budget+' this Pico may use today are left'},
+ schEvery=()=>{const t=S&&S.tado;return t&&t.sched_every===1?'every night':'once a week'},nowEvery=()=>{const t=S&&S.tado;return !t||t.now_every==null?null:t.now_every<=900?'every '+Math.round(t.now_every/60)+' minutes':'once an hour'};
 function schedBtns(id,readOnly){const E=$('r1SchE');E.innerHTML='';const r=document.createElement('div');r.className='acts';r.style.justifyContent='flex-start';r.style.marginTop='8px';
  if(!readOnly){const bt=document.createElement('button');bt.textContent='Change the schedule';bt.onclick=()=>schedEdit(id);r.appendChild(bt)}
  const rd=document.createElement('button');rd.textContent=readOnly?'Read it from tado now…':'Read again from tado…';rd.onclick=()=>schedRead(id);r.appendChild(rd);E.appendChild(r)}
 /* schedules read again now, for the rooms chosen (a request each: the weekly read does all of them), for a change made
    in the tado app: POST /api/tado/schedule/read, the PIN asked for as for any change */
 function schedRead(id){const dl=document.createElement('dialog'),ids=Object.keys(TD.n).sort((a,b)=>(TD.n[a]||'').localeCompare(TD.n[b]||'')),pick=new Set([String(id)]);
- dl.innerHTML='<h3 style="margin-top:0">Read schedules again</h3><div class="mut">Choose the rooms whose schedule changed in the tado app: each is one request to tado (it allows about 100 a day; the Pico reads them all once a week anyway).</div><div class="srl"></div><div class="mut srn" style="min-height:1.4em;margin-top:6px"></div><div class="acts"></div>';
+ dl.innerHTML='<h3 style="margin-top:0">Read schedules again</h3><div class="mut srh"></div><div class="srl"></div><div class="mut srn" style="min-height:1.4em;margin-top:6px"></div><div class="acts"></div>';
+ dl.querySelector('.srh').textContent='Choose the rooms whose schedule changed in the tado app: each is one request to tado'+(tdLeft()!=null?' ('+tdLeftTxt()+')':'')+'; the Pico reads them all '+schEvery()+' anyway.';
  const L=dl.querySelector('.srl'),N=dl.querySelector('.srn'),A=dl.querySelector('.acts'),cnt=()=>{N.textContent=pick.size+' room'+(pick.size===1?'':'s')+': '+pick.size+' request'+(pick.size===1?'':'s')};
  const boxes=[];for(const k of ids){const l=document.createElement('label');const c=document.createElement('input');c.type='checkbox';c.checked=pick.has(k);c.onchange=()=>{c.checked?pick.add(k):pick.delete(k);cnt()};boxes.push([k,c]);l.appendChild(c);l.appendChild(document.createTextNode(' '+TD.n[k]));L.appendChild(l)}
  const mk=(t,f)=>{const b=document.createElement('button');b.textContent=t;b.onclick=f;A.appendChild(b);return b};
@@ -627,7 +632,7 @@ function schedEdit(id,day){if(!schedEdit.n)schedEdit.n=0;const E=$('r1SchE'),DAY
     $('r1SchN').textContent=j&&j.schedule?'Saved: tado now has it for '+days.map(d=>lab[DAYS.indexOf(d)]).join(', ')+'.':'Sent to tado, but its schedule could not be read back to check: use "Read again from tado" to see what it has.'}  /* (never "saved" over the old copy) */
    catch(e){if(mine()){msg.textContent='Not saved: the Pico did not answer.';sv.disabled=cn.disabled=false}}};
   acts.appendChild(sv);acts.appendChild(cn);box.appendChild(acts);box.appendChild(msg);
-  const nt=document.createElement('div');nt.className='mut';nt.textContent='Each day saved is one request to tado (it allows about 100 a day). A block runs until the next one starts.';box.appendChild(nt)};
+  const nt=document.createElement('div');nt.className='mut';nt.textContent='Each day saved is one request to tado'+(tdLeft()!=null?' ('+tdLeftTxt()+')':'')+'. A block runs until the next one starts.';box.appendChild(nt)};
  draw()}
 let BL=null;  /* {d: {hour: [firing s, pump s, starts, covered %]} worked out from every reading, e: {hour: firing s} estimated from hourly averages (older hours)} */
 async function loadBoil(g){const get=u=>fetch(u).then(r=>r.ok?r.arrayBuffer():new ArrayBuffer(0)).catch(()=>new ArrayBuffer(0));

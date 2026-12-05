@@ -122,7 +122,7 @@ def tado_view():
     return {'on': bool(c.get('rt')), 'pending': p and {'code': p['code'], 'link': p['link'], 'until': p['until']},
             'err': tado_st['err'], 'where': tado_st.get('where'), 'at': tado_st['at'], 'busy': tado_st['busy'], 'rooms': len(s.get('names') or {}),
             'days': tado.done_n(s), 'used': s['used'][1] if s['used'][0] == today else 0, 'budget': tado.budget(s),
-            'quota': (s.get('quota') or [None])[0],
+            'quota': (s.get('quota') or [None])[0], 'now_every': now_every(s), 'sched_every': sched_every(s),
             'filling': bool(c.get('rt')) and bool(tado.plan(dict(s, used=[today, 0]), today, len(s.get('names') or {}) or 1)[1:])}
 
 
@@ -326,9 +326,20 @@ async def tado_q_fill(s, today, sess=None):
             tado.save_q(day, tado.D2000 + day * 86400, [])  # (nothing to keep that day: not asked again)
 
 
+def sched_every(s):
+    # days between reads of every room's schedule: each night on a bigger allowance (a schedule changed in the tado app
+    # shows here the next morning, for a request a room), once a week on the free 100 a day
+    return 1 if tado.budget(s) >= 1000 else 7
+
+
+def now_every(s):
+    # seconds between reads of every room now (one request for them all): 15 minutes on a bigger allowance, else an hour
+    return 900 if tado.budget(s) >= 500 else 3600
+
+
 async def tado_sched(s, today):
-    # each room's weekly schedule, once a week (a request a room)
-    if today - (s.get('sched_at') or 0) < 7 or s.get('gen') != 'x':
+    # each room's schedule, every sched_every days (a request a room)
+    if today - (s.get('sched_at') or 0) < sched_every(s) or s.get('gen') != 'x':
         return
     if tado.budget(s) - (s['used'][1] if s['used'][0] == today else 0) < len(s['names']) + 10:
         return
@@ -526,7 +537,7 @@ async def tado_now():
     if not s.get('home') or s.get('gen') != 'x':
         return
     today = weather.day_of(time.time())
-    every = 900 if tado.budget(s) >= 500 else 3600
+    every = now_every(s)
     last = max((tado_st.get('now') or (0,))[0], tado_st.get('now_try') or 0)
     if time.time() - last < every:
         return
