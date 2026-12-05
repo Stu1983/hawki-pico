@@ -11,6 +11,10 @@ POOL = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-'
 
 
 def _ctx():
+    return tlsres.ctx('ca.pem', _make_ctx)  # (made once and kept: tlsres.ctx)
+
+
+def _make_ctx():
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     ctx.verify_mode = ssl.CERT_REQUIRED
     with open('ca.pem', 'rb') as f:

@@ -34,6 +34,12 @@ with open(os.path.join(d, 'tlsres.json'), 'w') as f:
     f.write('{"sizes": ["x"]}')
 out = subprocess.run([sys.executable, '-c', 'import sys; sys.path.insert(0, %r); import tlsres; print(tlsres.SIZES)' % os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'firmware')], cwd=d, capture_output=True, text=True).stdout.strip()
 ok(out == '(16736, 4448)', '...a bad one ignored: the measured sizes')
+made = []
+c1 = tlsres.ctx('x.pem', lambda: made.append(1) or object())
+ok(tlsres.ctx('x.pem', lambda: made.append(1) or object()) is c1 and made == [1], 'a CA file\'s context made once and kept')
+tlsres.forget()
+ok(tlsres.ctx('x.pem', lambda: made.append(1) or object()) is not c1 and made == [1, 1], 'forget(): made again')
+tlsres.forget()
 fw = os.path.join(os.path.dirname(__file__), '..', 'firmware')
 
 

@@ -553,6 +553,8 @@ def test_one_tls_context_per_install():
     m = updater.check('1.0.0')['manifest']
     made = []
     real = updater.ssl.SSLContext
+    import tlsres
+    tlsres.forget()  # (the shared context cache: made afresh with the stand-in below)
 
     class Ctx:
         def __init__(self, *a):
@@ -571,10 +573,12 @@ def test_one_tls_context_per_install():
     updater.ssl.SSLContext, updater._get = Ctx, get
     try:
         updater.install(m, '1.0.0')
+        assert len(made) == 1, made
+        assert updater._CTX == [None, False], 'not kept after the install'
+        assert updater._ctx() is updater._ctx() and len(made) == 2, 'after an install the context is made afresh (a new ca.pem), then kept'
     finally:
         updater.ssl.SSLContext = real
-    assert len(made) == 1, made
-    assert updater._CTX == [None, False], 'not kept after the install'
+        tlsres.forget()
 
 
 def test_manifest_streamed():

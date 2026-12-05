@@ -153,6 +153,22 @@ def _within(s, raw, t0, deadline, what, cap=15):
             pass
 
 
+def _ctx():
+    return tlsres.ctx('ca.pem', _make_ctx)  # (made once and kept: tlsres.ctx)
+
+
+def _make_ctx():
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    ctx.verify_mode = ssl.CERT_REQUIRED
+    with open('ca.pem', 'rb') as f:
+        ca = f.read()
+    try:
+        ctx.load_verify_locations(cadata=ca)
+    except Exception:
+        ctx.load_verify_locations(cadata=ca.decode())
+    return ctx
+
+
 def get(host, path, deadline=25):
     """HTTPS GET, checked against ca.pem (Open-Meteo is Let's Encrypt -> ISRG). Returns the body."""
     t0 = time.time()
@@ -161,15 +177,7 @@ def get(host, path, deadline=25):
     s.settimeout(15)
     try:
         s.connect(ai[-1])
-        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-        ctx.verify_mode = ssl.CERT_REQUIRED
-        with open('ca.pem', 'rb') as f:
-            ca = f.read()
-        try:
-            ctx.load_verify_locations(cadata=ca)
-        except Exception:
-            ctx.load_verify_locations(cadata=ca.decode())
-        raw, s = s, tlsres.wrap(ctx, s, host)  # (the memory held for TLS used if it runs short)
+        raw, s = s, tlsres.wrap(_ctx(), s, host)  # (the memory held for TLS used if it runs short)
         req = 'GET %s HTTP/1.0\r\nHost: %s\r\nUser-Agent: hawki-pico\r\nConnection: close\r\n\r\n' % (path, host)
         (s.write if hasattr(s, 'write') else s.sendall)(req.encode())
         rd = s.read if hasattr(s, 'read') else s.recv
@@ -207,16 +215,7 @@ def get_json(host, path, deadline=25, keep=None, cap=60000):
     s.settimeout(15)
     try:
         s.connect(ai[-1])
-        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-        ctx.verify_mode = ssl.CERT_REQUIRED
-        with open('ca.pem', 'rb') as f:
-            ca = f.read()
-        try:
-            ctx.load_verify_locations(cadata=ca)
-        except Exception:
-            ctx.load_verify_locations(cadata=ca.decode())
-        ca = None
-        raw, s = s, tlsres.wrap(ctx, s, host)  # (the memory held for TLS used if it runs short)
+        raw, s = s, tlsres.wrap(_ctx(), s, host)  # (the memory held for TLS used if it runs short)
         req = 'GET %s HTTP/1.0\r\nHost: %s\r\nUser-Agent: hawki-pico\r\nConnection: close\r\n\r\n' % (path, host)
         (s.write if hasattr(s, 'write') else s.sendall)(req.encode())
         rd0 = s.read if hasattr(s, 'read') else s.recv

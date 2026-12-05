@@ -57,6 +57,12 @@ import drops
 import share
 import boiler
 import tado
+for _mk in (notify._ctx, tado.tls_ctx):  # (the TLS contexts made now, while memory is whole, and kept: no CA file read
+    try:                                 # or parsed per connection after; one that fails is made at its first use)
+        _mk()
+    except Exception:
+        print('tls context not made at start')
+_mk = None
 
 # HAWKi service UUID 00001923-1322-ffdd-3533-886fdadce133, as it appears in the advert (LE)
 HAWKI_UUID = bytes(reversed(binascii.unhexlify('000019231322ffdd3533886fdadce133')))

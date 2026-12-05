@@ -706,19 +706,30 @@ def quota(head):
 CA = 'ca_tado.pem'  # (tado's servers: Amazon Root CA 1 and 3 only: less to parse, smaller blocks of memory needed)
 
 
-def _tls(s, host):
-    """The secure connection, checked against tado's roots. Out of memory (the Pico's heap broken up): collected and
-    tried again, up to 3 times - safe, as nothing has been sent yet, so no request is made (or counted) twice."""
-    import ssl, gc, tlsres
+def _make_ctx():
+    import ssl
     with open(CA, 'rb') as f:
         ca = f.read()
-    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)  # (made once, before the block is let go: on a retry nothing new
-    ctx.verify_mode = ssl.CERT_REQUIRED             # lands in its hole ahead of the connection's buffers)
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    ctx.verify_mode = ssl.CERT_REQUIRED
     try:
         ctx.load_verify_locations(cadata=ca)
     except Exception:  # (CPython wants text)
         ctx.load_verify_locations(cadata=ca.decode())
-    ca = None
+    return ctx
+
+
+def tls_ctx():
+    """tado's TLS context (its two roots), made once and kept (tlsres.ctx)."""
+    import tlsres
+    return tlsres.ctx(CA, _make_ctx)
+
+
+def _tls(s, host):
+    """The secure connection, checked against tado's roots. Out of memory (the Pico's heap broken up): collected and
+    tried again, up to 3 times - safe, as nothing has been sent yet, so no request is made (or counted) twice."""
+    import gc, tlsres
+    ctx = tls_ctx()
     for k in range(3):
         try:
             return tlsres.wrap(ctx, s, host)  # (the memory held for TLS used if it runs short)

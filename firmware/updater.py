@@ -21,6 +21,7 @@ except ImportError:  # (the updater must work whatever else is on the flash: a m
     class tlsres:
         free = staticmethod(gc.collect)
         wrap = staticmethod(lambda ctx, s, h: ctx.wrap_socket(s, server_hostname=h))  # (handshake straight away, as before)
+        ctx = staticmethod(lambda name, make: make())
 try:
     import hashlib
 except ImportError:
@@ -74,6 +75,13 @@ _CTX = [None, False]  # during an install (keep=True): one TLS context, ca.pem p
 def _ctx():
     if _CTX[0] is not None:
         return _CTX[0]
+    ctx = tlsres.ctx('ca.pem', _make_ctx)  # (made once and kept, shared with the app's other connections)
+    if _CTX[1]:
+        _CTX[0] = ctx
+    return ctx
+
+
+def _make_ctx():
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     ctx.verify_mode = ssl.CERT_REQUIRED
     with open('ca.pem', 'rb') as f:
@@ -82,8 +90,6 @@ def _ctx():
         ctx.load_verify_locations(cadata=ca)  # MicroPython: PEM bytes
     except Exception:
         ctx.load_verify_locations(cadata=ca.decode())  # CPython wants PEM as str
-    if _CTX[1]:
-        _CTX[0] = ctx
     return ctx
 
 
@@ -340,6 +346,11 @@ def install(m, current):
         rollback.undo('install failed while replacing files: %r' % ex)
         _rm('upd.tmp')
         raise
+    finally:
+        try:
+            tlsres.forget()  # (a new ca.pem in this release, or the old one back: the next connection reads it again)
+        except AttributeError:
+            pass  # (the fallback without tlsres.py has nothing to forget)
     return m['version']
 
 

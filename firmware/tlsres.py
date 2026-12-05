@@ -168,6 +168,25 @@ def _dump():
         pass
 
 
+_ctxs = {}
+
+
+def ctx(name, make):
+    """The TLS context for a CA file (name), made once by make() and kept: every connection that trusts those roots
+    shares it. Measured on the Pico (v1.3.72): reading ca.pem (7 KB, in one piece) and parsing it for every
+    connection failed with 150 KB free and no piece that big left, and its parsing chopped memory up further; made
+    once at the start, while memory is whole, it never needs that again. (MicroPython lets one context serve any
+    number of connections: mbedtls shares its configuration read-only.)"""
+    c = _ctxs.get(name)
+    if c is None:
+        c = _ctxs[name] = make()
+    return c
+
+
+def forget():
+    _ctxs.clear()  # (tests: a context made with a stand-in ssl module)
+
+
 def held():
     return len(_blk) == len(SIZES)
 
