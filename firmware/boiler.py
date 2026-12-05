@@ -16,7 +16,7 @@ boil.json: what has been learned and done (levels, the readings' spread, the nex
 Home Assistant is spoken to over plain HTTP on the local network with a long-lived access token: the REST API for
 the readings and the sensor list, its websocket API for the hourly averages (the REST API has none).
 """
-import json, struct, time, os
+import json, time, os
 try:
     import asyncio
 except ImportError:  # (old MicroPython)
@@ -217,15 +217,89 @@ def _distinct(v):
     return pd, nd
 
 
+PUMP_NEAR, PUMP_OVER, PUMP_BUCKET = 1800, 30, 600
+
+
+def _pump_levels(samples, po):
+    # the pump's own level near each reading: the middle of the pump-alone readings within PUMP_NEAR seconds, worked
+    # out once for each PUMP_BUCKET of time (the Pico: a middle for every minute would be a sort a minute) -> [level or None]
+    n = len(samples)
+    if not n:
+        return []
+    pts = [(samples[i][0], samples[i][1]) for i in range(n) if po[i]]
+    lev = {}
+    a = 0
+    out = [None] * n
+    for i in range(n):
+        b = samples[i][0] // PUMP_BUCKET
+        if b not in lev:
+            c = b * PUMP_BUCKET + PUMP_BUCKET // 2
+            while a < len(pts) and pts[a][0] < c - PUMP_NEAR:
+                a += 1
+            near = []
+            j = a
+            while j < len(pts) and pts[j][0] <= c + PUMP_NEAR:
+                near.append(pts[j][1])
+                j += 1
+            near.sort()
+            lev[b] = near[len(near) // 2] if near else None
+            for k in [k for k in lev if k < b - 1]:
+                del lev[k]  # (only the current bucket is needed again)
+        out[i] = lev[b]
+    return out
+
+
+def _steady(v, on, pmax, near=15):
+    # readings in a steady stretch at most pmax: three or more readings in a row (a run of equal minutes, up to four,
+    # being one reading), or five minutes or more of them, each within `near` W of the last. The pump changing speed
+    # holds a level like that (25 W to 90 W for ten minutes); a part-firing reading of a short burn stands alone
+    n = len(v)
+    out = [False] * n
+    gs = []  # (first, last, value) of each reading on the grid
+    i = 0
+    while i < n:
+        j = i
+        while j + 1 < n and v[j + 1] == v[i]:
+            j += 1
+        gs.append((i, j, v[i]))
+        i = j + 1
+    k = 0
+    while k < len(gs):
+        a, b, x = gs[k]
+        if x is None or not on[a] or x > pmax:
+            k += 1
+            continue
+        m = k
+        while m + 1 < len(gs) and gs[m + 1][2] is not None and on[gs[m + 1][0]] and gs[m + 1][2] <= pmax and abs(gs[m + 1][2] - gs[m][2]) <= near:
+            m += 1
+        if m - k + 1 >= 3 or gs[m][1] - gs[k][0] + 1 >= 5:  # (three readings, or five minutes or more: a part-firing reading, even held, is at most four)
+            for q in range(gs[k][0], gs[m][1] + 1):
+                out[q] = True
+        k = m + 1
+    return out
+
+
 def _pump_line(samples, lv, pmax):
     # for each reading, the pump's own level under it: the straight line between the nearest readings either side
-    # that are the pump alone (at most pump_max, and so are their neighbours: a minute a burn started or ended in is
-    # neither), up to PAD seconds away; None for the pump-alone readings themselves and readings with the heating off
+    # that are the pump alone, up to PAD seconds away; None for the pump-alone readings themselves and readings with
+    # the heating off. Pump alone: at most PUMP_OVER W over the pump's own level near it (and so are its neighbours: a
+    # minute a burn started or ended in is neither), that level the middle of the readings at most pump_max near it;
+    # a steady stretch (_steady: the pump at another speed) is judged by pump_max alone, as before.
+    # v1.3.90: at most pump_max alone let a minute two-thirds firing pass as the pump at night (pump ~25 W, pump_max
+    # 182 W): the line rose under the burns and they read short. Against three 1-second exports: -19.1% -> -3.4% one
+    # evening, +3.8% -> +0.3% one morning, none at midday as before; over a week Home Assistant's readings (one every
+    # ~92 s) gave +0.4% of the count from every Emporia minute (+3.4% before).
     n = len(samples)
     v = [x[1] for x in samples]
     on = [x is not None and x > lv[0] + 8 for x in v]
     pd, nd = _distinct(v)
     po = [on[i] and v[i] <= pmax and (pd[i] is None or pd[i] <= pmax) and (nd[i] is None or nd[i] <= pmax) for i in range(n)]
+    lvl = _pump_levels(samples, po)
+    sd = _steady(v, on, pmax)
+    for i in range(n):
+        if on[i] and lvl[i] is not None and not sd[i]:  # (a steady stretch is the pump at another speed: as before)
+            m = min(pmax, lvl[i] + PUMP_OVER)
+            po[i] = v[i] <= m and (pd[i] is None or pd[i] <= m) and (nd[i] is None or nd[i] <= m)
     prv, nxt = [-1] * n, [-1] * n
     j = -1
     for i in range(n):
@@ -251,6 +325,8 @@ def _pump_line(samples, lv, pmax):
             out[i] = v[a]
         elif b >= 0:
             out[i] = v[b]
+        elif lvl[i] is not None:
+            out[i] = lvl[i]  # (none near by the tighter test, as by a reading held next to a part-firing one: the pump's level near it)
         else:
             out[i] = lv[1] if lv[1] > lv[0] else lv[0]  # (no pump-alone reading near: the usual pump level)
     return out, on, po
@@ -830,10 +906,10 @@ async def catch_up(c, s, now, pause=_nap):
     lo = h1 - KEEP_DAYS * 24 + 1
     orig = s.get('upto')
     up = lo if orig is None or orig < lo else orig
-    if s.get('m') != 4 and s.get('lv') and c.get('kind', 'w') == 'w':
-        # v1.3.85-87: firing counted over the pump's own line, not fixed levels (v1.3.87: standby hours estimated as none): the last KEEP_DAYS counted again, and
+    if s.get('m') != 5 and s.get('lv') and c.get('kind', 'w') == 'w':
+        # v1.3.85-90: firing counted over the pump's own line, not fixed levels (v1.3.87: standby hours estimated as none; v1.3.90: pump alone near its own level): the last KEEP_DAYS counted again, and
         # the older hours estimated again from a new calibration against them (backfill)
-        s['m'] = 4
+        s['m'] = 5
         s['st'] = {}
         up = lo
         s['upto'] = lo  # (saved with the mark: a read that fails, or a restart, carries on with the recount)
@@ -864,7 +940,7 @@ async def catch_up(c, s, now, pause=_nap):
         if s['lv'] is None:
             save_state(s)
             return 0
-        s['m'] = 4  # (counted the v1.3.87 way from the start: nothing to count again)
+        s['m'] = 5  # (counted the v1.3.90 way from the start: nothing to count again)
     n = 0
     t = up * 3600
     pw = c.get('kind', 'w') == 'w'

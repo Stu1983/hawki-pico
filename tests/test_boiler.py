@@ -280,7 +280,7 @@ async def scenario():
     s.pop('m', None)
     calls = ha.hist_calls
     n_re = await B.catch_up(c, s, now)
-    ok(n_re >= 9 * 24 and s.get('m') == 4 and s['k'] is None and s['bf'][0] is None and ha.hist_calls > calls, 'a state from before v1.3.85: the last 10 days counted again (%d hours), the calibration and older hours to do again' % n_re)
+    ok(n_re >= 9 * 24 and s.get('m') == 5 and s['k'] is None and s['bf'][0] is None and ha.hist_calls > calls, 'a state from before v1.3.85: the last 10 days counted again (%d hours), the calibration and older hours to do again' % n_re)
     ok(await B.backfill(c, s) > 0 and s['k'], '...and the older hours estimated again')
     ok(await B.catch_up(c, s, now) == 0, '...once only')
     # the recount cut short (the first read fails): carried on next time, not lost
@@ -296,7 +296,7 @@ async def scenario():
         pass
     B.readings = real_readings
     s = B.load_state(c['ent'])
-    ok(s.get('m') == 4 and await B.catch_up(c, s, now) >= 9 * 24, 'a recount cut short by a failed read: carried on next time (%s)' % s.get('upto'))
+    ok(s.get('m') == 5 and await B.catch_up(c, s, now) >= 9 * 24, 'a recount cut short by a failed read: carried on next time (%s)' % s.get('upto'))
     await B.backfill(c, s)
     # an hour later: only the new hour
     calls = ha.hist_calls
@@ -572,6 +572,32 @@ gm = B.grid([(0, 2.0), (180, 30.0), (360, 90.0), (540, 210.0), (1080, 90.0), (12
 fsm, _ = B.fire_shares(gm, [2.0, 92.0, 272.0], 180.0)
 fwm = [round(f, 2) for (t, v), f in zip(gm, fsm) if v == 210.0]
 ok(min(fwm) > 0.95, 'a part-firing reading held three minutes (a poll missed): not the pump\'s level, the burn whole (%s)' % fwm[:3])
+# short burns at night, the pump low (25 W): a reading part-firing on its own (140 W, under pump_max) is not the pump
+# alone (it was before v1.3.90: those burns read none, and the pump's line rose under the next ones)
+lvn = [2.5, 92.5, 272.5]
+hn, t = [], 0
+while t < 4 * 3600:
+    k = t // 92
+    hn.append((t, 140.0 if k % 13 == 6 else 25.0 + (k % 3)))  # (a burn about every 20 minutes, each in one reading)
+    t += 92
+gn = B.grid(hn, 0, 4 * 3600)
+rn, _ = B.hours(gn, lvn, 0, 4, step=180.0)
+want = sum(60 * (140.0 - 26.0) / 180.0 for (tt, v) in gn if v == 140.0)
+got = sum(r[0] for r in rn.values())
+ok(abs(got - want) < 0.1 * want, 'short burns at night, the pump at 25 W: counted (%.0f s, about %.0f), not taken for the pump' % (got, want))
+# ...but the pump changing speed for a while (25 W, then 90 W for ten minutes) is the pump, not firing (Codex's case)
+gp = B.grid([(t, 25.0 if not 3600 <= t < 4200 else 90.0) for t in range(0, 7800, 60)], 0, 7800)
+rp, _ = B.hours(gp, [2.0, 92.0, 272.0], 0, 2, step=180.0)
+ok(sum(r[0] for r in rp.values()) < 1, 'the pump at 90 W for ten minutes among 25 W: no firing (%.0f s)' % sum(r[0] for r in rp.values()))
+hp = [(t, 25.0 + (t // 92) % 2 if not 3600 <= t < 4200 else 90.0 + (t // 92) % 3) for t in range(0, 7800, 92)]
+rq, _ = B.hours(B.grid(hp, 0, 7800), [2.0, 92.0, 272.0], 0, 2, step=180.0)
+ok(sum(r[0] for r in rq.values()) < 20, '...read every ~92 s, wobbling a watt or two: still none (%.0f s)' % sum(r[0] for r in rq.values()))
+gx = B.grid([(t, 25.0 if t < 3600 else 90.0 if t < 3660 else 91.0 if t < 4200 else 25.0) for t in range(0, 7800, 60)], 0, 7800)
+rx, _ = B.hours(gx, [2.0, 92.0, 272.0], 0, 2, step=180.0)
+ok(sum(r[0] for r in rx.values()) < 1, '...a minute at 90 W then nine at 91 W: still the pump (%.0f s; Codex\'s case)' % sum(r[0] for r in rx.values()))
+gy = B.grid([(t, 25.0 if t < 3600 else 90.0 if t < 3840 else 91.0 if t < 4080 else 25.0) for t in range(0, 7800, 60)], 0, 7800)
+ry, _ = B.hours(gy, [2.0, 92.0, 272.0], 0, 2, step=180.0)
+ok(sum(r[0] for r in ry.values()) < 1, '...four minutes at 90 W then four at 91 W: still the pump (%.0f s; Codex\'s case)' % sum(r[0] for r in ry.values()))
 # an hour at the boiler's standby power fired none (the calibration's line starts near 0 W, so standby read as ~33 s)
 ok(B.estimate(2.5, [-0.4, 317.4], 2.5) == 0 and B.estimate(2.5, [-0.4, 317.4]) == 33 and B.estimate(3.94, [2.5, 300.0]) > 15,
    'an hour at standby: no firing (it was 33 s); an hour with a short burn still counts it')
