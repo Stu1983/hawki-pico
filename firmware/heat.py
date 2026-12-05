@@ -277,6 +277,7 @@ async def _days(s, today, sess=None):
                 else:  # no report at all, or one without its calls: not there that day, nor before it
                     nb[rid] = max(nb.get(rid, -1), day)
                 tado.save_state(s)
+                await asyncio.sleep(1 if sess else 2)  # (a request all the same)
                 continue
             a, b, calls, lows, hrs = pr
             got[int(rid)] = hrs
@@ -284,7 +285,9 @@ async def _days(s, today, sess=None):
             ha += calls + lows
             ab = (a, b)
             gc.collect()
-            await asyncio.sleep(0 if sess else 2)  # (a gap between connections: closed ones have a minute's wait on them)
+            await asyncio.sleep(1 if sess else 2)  # (a second between requests: each holds everything up while it runs, and
+            # with no gap the pages never got a turn: a request needs several, within 15 s. v1.3.96's fill, ~2000 in a row,
+            # left the Pico not answering for over an hour; a year's history on a new allowance would do the same)
         if ab:
             tado.save_day(day, got, hc, ha, ab[0], ab[1])
             if qb:
@@ -411,6 +414,7 @@ async def tado_sched(s, today):
         except Exception as ex:
             print('tado schedule', rid, repr(ex))
         gc.collect()
+        await asyncio.sleep(1)  # (the pages answered between requests: 18 in a row held them up for half a minute)
     if out:
         try:
             with open(tado.SCHED) as f:
@@ -512,8 +516,10 @@ async def tado_sched_set(room, days, blocks):
         except Exception as ex:
             err, at = ex, d
             break
-        await asyncio.sleep(0)
+        await asyncio.sleep(1)
     sc = None
+    if err is not None:
+        await asyncio.sleep(1)  # (the failed write is a request too: the pages' turn before the read back)
     try:  # (read back whatever happened: what tado has now)
         sc = tado.sched_parse(tado_get(tado.HOPS, path, s, today))
         _sched_keep(room, sc)
@@ -555,7 +561,7 @@ async def tado_sched_read(rooms):
         sc = tado.sched_parse(tado_get(tado.HOPS, '/homes/%d/rooms/%s/schedule' % (s['home'], r), s, today))
         _sched_keep(r, sc)
         out[r] = sc
-        await asyncio.sleep(0)
+        await asyncio.sleep(1)
     return out
 
 

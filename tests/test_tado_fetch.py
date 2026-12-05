@@ -60,13 +60,25 @@ async def quiet():
     pass
 
 
+naps = []  # every pause the fetch takes, in seconds (not waited for here)
+
+
+class _Aio:
+    @staticmethod
+    async def sleep(t=0):
+        naps.append(t)
+
+
 g = {'tado': TD, 'time': type('t', (), {'time': staticmethod(lambda: NOW[0])}), 'weather': __import__('weather'),
-     'web_quiet': quiet, 'tado_get': tado_get, 'tlsres': __import__('tlsres'), 'tado_st': {}, 'gc': __import__('gc'), 'asyncio': asyncio, 'json': json, 'os': os}
+     'web_quiet': quiet, 'tado_get': tado_get, 'tlsres': __import__('tlsres'), 'tado_st': {}, 'gc': __import__('gc'), 'asyncio': _Aio, 'json': json, 'os': os}
 exec(compile(ast.Module(keep, []), 'core.py', 'exec'), g)
 os.chdir(tempfile.mkdtemp())
 TD.BACK = 10
 today = (NOW[0] - D2000) // 86400
 asyncio.run(g['tado_fetch']())
+nreq = len([p for p in asked if 'dayReport' in p or p.endswith('/schedule')])
+ok(nreq > 20 and len([t for t in naps if t >= 1]) >= nreq and 0 not in naps,
+   'a pause of a second or more after every day report and schedule asked for (%d requests, %d pauses): the pages get their turn' % (nreq, len([t for t in naps if t >= 1])))
 s = TD.load_state()
 ok(s['done'] == [[today - TD.BACK, today - 1]], 'night one (2 rooms: 2 requests a day): yesterday and the 9 days before, within the allowance (%d used)' % s['used'][1])
 for k in range(5):  # the nights that follow fill in the rest, back to BACK days before the first
