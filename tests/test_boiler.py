@@ -276,6 +276,28 @@ async def scenario():
     worst = max(abs(dt(est, h, h + 24) - dt(truth, h, h + 24)) / 60 for h in range(T0 // 3600, h1 - 11 * 24, 24))
     ok(worst < 12, 'estimated days within 12 minutes of the truth (worst %.1f)' % worst)
     ok(await B.backfill(c, s) == 0, 'filled once only')
+    # a state from before v1.3.85 (no 'm'): the last 10 days counted again over the pump's line, the older hours estimated again
+    s.pop('m', None)
+    calls = ha.hist_calls
+    n_re = await B.catch_up(c, s, now)
+    ok(n_re >= 9 * 24 and s.get('m') == 2 and s['k'] is None and s['bf'][0] is None and ha.hist_calls > calls, 'a state from before v1.3.85: the last 10 days counted again (%d hours), the calibration and older hours to do again' % n_re)
+    ok(await B.backfill(c, s) > 0 and s['k'], '...and the older hours estimated again')
+    ok(await B.catch_up(c, s, now) == 0, '...once only')
+    # the recount cut short (the first read fails): carried on next time, not lost
+    s.pop('m', None)
+    real_readings = B.readings
+
+    async def fail_readings(*a):
+        raise OSError('no reply')
+    B.readings = fail_readings
+    try:
+        await B.catch_up(c, s, now)
+    except OSError:
+        pass
+    B.readings = real_readings
+    s = B.load_state(c['ent'])
+    ok(s.get('m') == 2 and await B.catch_up(c, s, now) >= 9 * 24, 'a recount cut short by a failed read: carried on next time (%s)' % s.get('upto'))
+    await B.backfill(c, s)
     # an hour later: only the new hour
     calls = ha.hist_calls
     n2 = await B.catch_up(c, s, now + 3600)
@@ -463,5 +485,77 @@ async def scenario():
 
 
 asyncio.run(scenario())
+# v1.3.85: firing over the pump's own line, the pump's draw drifting (30 W at night to 110 W in the morning, as on a
+# real house), the burner about 175 W over it: counted to within a few percent; and where the levels were learnt with
+# the pump fast but the evening's is slow (as on that house), fixed levels miss a fifth or more and the line doesn't
+def synth(seed, burns, pump_rng, idle_rng, fire_rng, slow):
+    import random
+    rnd = random.Random(seed)
+    sec, t = [], 1795000000 - 1795000000 % 3600
+    pump = sum(pump_rng) / 2
+    for burn in range(burns):
+        pump = min(pump_rng[1], max(pump_rng[0], pump + rnd.uniform(-25, 25)))
+        for k in range(rnd.randint(*idle_rng)):
+            sec.append((t, pump, 0)); t += 1
+        n = rnd.randint(*fire_rng)
+        for k in range(n):
+            sec.append((t, pump * (1 - slow * k / n) + 172, 1)); t += 1
+    mins = [(sec[i][0] + 60, sum(x[1] for x in sec[i:i + 60]) / 60) for i in range(0, len(sec) - 59, 60)]
+    g = B.grid(mins, mins[0][0], mins[-1][0] + 60)
+    h0, h1 = g[0][0] // 3600 + 1, g[-1][0] // 3600  # (whole hours inside the readings; a minute's average is reported as it ends)
+    truth = sum(1 for x in sec if h0 * 3600 - 60 <= x[0] < h1 * 3600 - 60 and x[2])
+    return g, h0, h1, truth
+g, h0, h1, tr = synth(4, 40, (30.0, 110.0), (300, 1500), (120, 1800), 0.3)
+lvd = [2.0, 70.0, 245.0]
+st = B.step_add({}, g, lvd)
+ok(abs(B.step_of(st, lvd) - 172) < 12, "the burner's own power learnt from the minutes: %.1f W (true 172)" % B.step_of(st, lvd))
+fn = sum(r[0] for r in B.hours(g, lvd, h0, h1, False, B.step_of(st, lvd))[0].values())
+ok(abs(fn - tr) / tr < 0.05, 'a drifting pump: firing within 5%% of the truth (%.0f s against %d)' % (fn, tr))
+g, h0, h1, tr = synth(9, 14, (25.0, 40.0), (400, 1200), (150, 400), 0.0)
+lvm = [2.0, 92.0, 272.0]
+fe = sum(r[0] for r in B.hours(g, lvm, h0, h1, False, 172.0)[0].values())
+fo = sum(r[0] for r in B.hours(g, lvm, h0, h1)[0].values())
+ok(abs(fe - tr) / tr < 0.06 and (fo - tr) / tr < -0.15, 'a slow-pump evening on levels learnt in a fast-pump morning: %+.0f%% over the pump\'s line, %+.0f%% by the fixed levels' % (100 * (fe - tr) / tr, 100 * (fo - tr) / tr))
+# another load on the circuit through some burns (100 W more in a third of them): the middle of the spread holds
+stc = B.step_add({}, g, lvd)
+base_step = B.step_of(stc, lvd)
+ok(abs(base_step - 172) < 15, '(the evening alone: %.1f W)' % base_step)
+gc2, nhi = [], 0
+for t, v in g:
+    hi = v is not None and v > 182
+    nhi += hi
+    gc2.append((t, v + 100 if hi and nhi % 3 == 0 else v))
+cst = B.step_of(B.step_add({}, gc2, lvd), lvd)
+ok(abs(cst - base_step) < 12, 'another load (100 W) through a third of the firing minutes: the power learnt holds (%.1f W against %.1f)' % (cst, base_step))
+# readings thinned as they come (per): a sensor changing every second can't fill the Pico with them
+async def thin_case():
+    real = B.http
+
+    async def fake_http(c, m, path, body=None, cap=0, timeout=15):
+        return json.dumps([[{'last_changed': B.t_iso(1000 + k), 'state': str(k)} for k in range(300)]]).encode()
+    B.http = fake_http
+    try:
+        return await B.readings({'ent': 'sensor.x', 'kind': 'w', 'scale': 1}, 1000, 1300, 60)
+    finally:
+        B.http = real
+r = asyncio.run(thin_case())
+ok(len(r) == 7 and r[0] == (1000, 0.0) and r[-1] == (1299, 299.0) and all((r[i][0] - 1) // 60 != (r[i + 1][0] - 1) // 60 for i in range(1, len(r) - 1)),
+   'readings thinned to the last of each minute as they come (300 a second: %d kept)' % len(r))
+async def thin_boundary():
+    real = B.http
+
+    async def fake_http(c, m, path, body=None, cap=0, timeout=15):
+        return json.dumps([[{'last_changed': B.t_iso(t), 'state': str(v)} for t, v in ((1020, 5), (1080, 280), (1081, 70), (1140, 9))]]).encode()
+    B.http = fake_http
+    try:
+        return await B.readings({'ent': 'sensor.x', 'kind': 'w', 'scale': 1}, 1000, 1200, 60)
+    finally:
+        B.http = real
+rb = asyncio.run(thin_boundary())
+raw = [(1000, None), (1020, 5.0), (1080, 280.0), (1081, 70.0), (1140, 9.0)]
+ok(B.grid(rb, 1020, 1200) == B.grid([x for x in raw if x[1] is not None], 1020, 1200), 'a reading on a minute boundary kept for that minute: the thinned readings grid as the raw ones (%s)' % rb)
+# grid: a value a minute, each reading holding until the next
+gg = B.grid([(100, 5.0), (250, None), (300, 7.0)], 60, 420)
+ok(gg == [(60, None), (120, 5.0), (180, 5.0), (240, 5.0), (300, 7.0), (360, 7.0)], 'grid: a value a minute, held, None before the first reading and where one was None (%s)' % gg)
 print('\n%d failed' % fails if fails else '\nall passed')
 sys.exit(1 if fails else 0)

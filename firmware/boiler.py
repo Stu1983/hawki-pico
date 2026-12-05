@@ -167,11 +167,129 @@ def frac(v, lv):
     return f, p
 
 
-def hours(samples, lv, h0, h1, on=False):
+PAD = 3600   # seconds of readings either side of a piece, for the pump's line (fire_shares; the longest burns measured: 38 min)
+
+
+def grid(samples, t0, t1):
+    """The readings as a value a minute from t0 to t1, each holding until the next (Home Assistant keeps a reading only
+    when it changes: a median 92 s apart and hours apart at night on one house, so a reading's neighbours could be
+    minutes away; learnt from the raw readings the burner's power came out 201 W, from a value a minute 172, against
+    170-178 measured to the second). None before the first reading, or where one was None."""
+    out = []
+    k = -1
+    t = t0 - t0 % 60
+    while t < t1:
+        while k + 1 < len(samples) and samples[k + 1][0] <= t:
+            k += 1
+        out.append((t, samples[k][1] if k >= 0 else None))
+        t += 60
+    return out
+
+
+def pump_max(lv):
+    """The highest a reading may be and still be the pump alone: halfway from the pump's level to firing's."""
+    return lv[1] + 0.5 * (lv[2] - lv[1]) if lv[1] > lv[0] else lv[0] + 0.5 * (lv[2] - lv[0])
+
+
+def _pump_line(samples, lv, pmax):
+    # for each reading, the pump's own level under it: the straight line between the nearest readings either side
+    # that are the pump alone (at most pump_max, and so are their neighbours: a minute a burn started or ended in is
+    # neither), up to PAD seconds away; None for the pump-alone readings themselves and readings with the heating off
+    n = len(samples)
+    v = [x[1] for x in samples]
+    on = [x is not None and x > lv[0] + 8 for x in v]
+    po = [on[i] and v[i] <= pmax and (i == 0 or v[i - 1] is None or v[i - 1] <= pmax)
+          and (i == n - 1 or v[i + 1] is None or v[i + 1] <= pmax) for i in range(n)]
+    prv, nxt = [-1] * n, [-1] * n
+    j = -1
+    for i in range(n):
+        if po[i]:
+            j = i
+        prv[i] = j
+    j = -1
+    for i in range(n - 1, -1, -1):
+        if po[i]:
+            j = i
+        nxt[i] = j
+    out = [None] * n
+    for i in range(n):
+        if not on[i] or po[i]:
+            continue
+        t = samples[i][0]
+        a, b = prv[i], nxt[i]
+        a = a if a >= 0 and t - samples[a][0] <= PAD else -1
+        b = b if b >= 0 and samples[b][0] - t <= PAD else -1
+        if a >= 0 and b >= 0 and samples[b][0] > samples[a][0]:
+            out[i] = v[a] + (v[b] - v[a]) * (t - samples[a][0]) / (samples[b][0] - samples[a][0])
+        elif a >= 0:
+            out[i] = v[a]
+        elif b >= 0:
+            out[i] = v[b]
+        else:
+            out[i] = lv[1] if lv[1] > lv[0] else lv[0]  # (no pump-alone reading near: the usual pump level)
+    return out, on, po
+
+
+def fire_shares(samples, lv, step):
+    """Each reading's share of firing, by how far it stands over the pump's own level just then, in steps of the
+    burner's own power (step). The pump's draw changes with the heating's speed (20-130 W measured on one house: low
+    at night, high in the morning), so firing can't be one fixed level: a reading at 205 W is full firing over a pump
+    at 30 W and two-thirds over one at 90. Checked against two 3-hour 1-second exports (v1.3.85): -5% and +1% of the
+    true firing time, where the fixed levels read -6% and -38%."""
+    base, on, po = _pump_line(samples, lv, pump_max(lv))
+    out = []
+    for i in range(len(samples)):
+        v = samples[i][1]
+        out.append(0.0 if base[i] is None else min(1.0, max(0.0, (v - base[i]) / step)))
+    return out, on
+
+
+def step_add(st, samples, lv, t0=None, t1=None):  # (learns from fully-firing minutes: a burn under 3 minutes gives none)
+    """Learn the burner's own power from the readings: over each reading fully firing (it and both neighbours over
+    pump_max) between t0 and t1 (a piece's own minutes, not the padding shared with the next), how far it stands over
+    the pump's line. st: {5 W step: minutes}, a spread whose middle is the power (another load on the circuit through
+    some burns can't drag a middle as it would an average), kept small (halved past 3000)."""
+    pm = pump_max(lv)
+    base, on, po = _pump_line(samples, lv, pm)
+    v = [x[1] for x in samples]
+    if not isinstance(st, dict):
+        st = {}
+    for i in range(1, len(samples) - 1):
+        t = samples[i][0]
+        if (t0 is not None and t < t0) or (t1 is not None and t >= t1):
+            continue
+        if base[i] is not None and v[i - 1] is not None and v[i + 1] is not None and v[i - 1] > pm and v[i] > pm and v[i + 1] > pm:
+            d = v[i] - base[i]
+            if 0.3 * (lv[2] - lv[0]) < d < 1.5 * (lv[2] - lv[0]):  # (a reading far off it is something else)
+                k = str(int(d // 5))
+                st[k] = st.get(k, 0) + 1
+    if sum(st.values()) > 3000:
+        st = dict((k, n / 2) for k, n in st.items() if n >= 1)
+    return st
+
+
+def step_of(st, lv):
+    """The burner's power: the middle of what step_add learnt once there are 30 fully-firing minutes, else firing's
+    level less the pump's."""
+    if isinstance(st, dict):
+        tot = sum(st.values())
+        if tot >= 30:
+            acc = 0
+            for k in sorted(st, key=int):
+                acc += st[k]
+                if acc >= tot / 2:
+                    return int(k) * 5 + 2.5
+    return lv[2] - lv[1] if lv[1] > lv[0] else lv[2] - lv[0]
+
+
+def hours(samples, lv, h0, h1, on=False, step=None):
     """Hour records for the whole hours h0..h1-1: {hour: [firing s, pump s, starts, covered s]}, and whether the
-    burner was firing at the end (carried to the next call, so a start across two calls is counted once)."""
+    burner was firing at the end (carried to the next call, so a start across two calls is counted once). step: the
+    burner's power (power sensors): each reading's firing from the pump's line under it (fire_shares); without it
+    (an on/off sensor), the fixed levels (frac). samples may run past h0..h1 either side: the line needs them."""
     out = {}
     t0, t1 = h0 * 3600, h1 * 3600
+    fs = fire_shares(samples, lv, step) if step else None
     for k in range(len(samples)):
         t, v = samples[k]
         e = samples[k + 1][0] if k + 1 < len(samples) else t1
@@ -181,7 +299,11 @@ def hours(samples, lv, h0, h1, on=False):
         if v is None:
             on = False
             continue
-        f, p = frac(v, lv)
+        if fs:
+            f = fs[0][k]
+            p = (1.0 - f) if fs[1][k] else 0.0
+        else:
+            f, p = frac(v, lv)
         now_on = f >= 0.5
         if now_on and not on:
             h = int(a // 3600)
@@ -509,9 +631,10 @@ async def sensors(c):
     return out[:300]
 
 
-async def readings(c, t0, t1):
+async def readings(c, t0, t1, per=None):
     """[(t, value or None)] from t0 to t1, the one in force at t0 first (HA leads with it). Too many for one reply:
-    asked for again in halves."""
+    asked for again in halves. per: only the last reading of each per seconds kept, as they come (a power sensor
+    counted a value a minute: one that changes every second can't fill the Pico's memory with them)."""
     # (from a second early: Home Assistant leaves out a change exactly at the start, and leads with the reading in
     # force before it)
     path = ('/api/history/period/%s?filter_entity_id=%s&end_time=%s&minimal_response&no_attributes&significant_changes_only=0'
@@ -522,8 +645,8 @@ async def readings(c, t0, t1):
         if t1 - t0 <= 300:
             raise OSError('the sensor changes too often for the Pico (more than about 1000 times in 5 minutes)')
         m = (t0 + t1) // 2
-        a = await readings(c, t0, m)
-        b = await readings(c, m, t1)
+        a = await readings(c, t0, m, per)
+        b = await readings(c, m, t1, per)
         b = [x for x in b if x[0] >= m]
         if a and b and b[0][1] == a[-1][1]:
             b = b[1:]  # (the second half leads with the reading in force at its start: already there)
@@ -539,6 +662,8 @@ async def readings(c, t0, t1):
         v = value(x.get('state'), c.get('kind', 'w'), c.get('scale', 1))
         if t <= t0:
             out = [(t0, v)]  # (the one in force at t0: only the last before it counts)
+        elif per and out and out[-1][0] > t0 and int((out[-1][0] - 1) // per) == int((t - 1) // per):
+            out[-1] = (t, v)  # (the same stretch, from just after one boundary up to and including the next: the later reading is the one in force at that boundary, as grid() takes it)
         else:
             out.append((t, v))
     return out
@@ -674,6 +799,16 @@ async def catch_up(c, s, now, pause=_nap):
     lo = h1 - KEEP_DAYS * 24 + 1
     orig = s.get('upto')
     up = lo if orig is None or orig < lo else orig
+    if s.get('m') != 2 and s.get('lv') and c.get('kind', 'w') == 'w':
+        # v1.3.85: firing counted over the pump's own line, not fixed levels: the last KEEP_DAYS counted again, and
+        # the older hours estimated again from a new calibration against them (backfill)
+        s['m'] = 2
+        s['st'] = {}
+        up = lo
+        s['upto'] = lo  # (saved with the mark: a read that fails, or a restart, carries on with the recount)
+        s['k'] = None
+        s['bf'] = [None, lo]
+        save_state(s)
     if up >= h1:
         return 0
     if c.get('kind') == 'on' and not s.get('lv'):
@@ -685,23 +820,32 @@ async def catch_up(c, s, now, pause=_nap):
         s['tried'] = now
         s['sp'] = {}
         t = up * 3600
+        pw0 = c.get('kind', 'w') == 'w'
         while t < h1 * 3600:
             e = min(h1 * 3600, t + CHUNK)
-            spread_add(s['sp'], await readings(c, t, e), t, e)
+            if pw0:  # (power: a value a minute, the spread from those, each standing for its minute)
+                spread_add(s['sp'], grid(await readings(c, t, e, 60), t, e), t, e)
+            else:
+                spread_add(s['sp'], await readings(c, t, e), t, e)
             t = e
             await pause()
         s['lv'] = levels(s['sp'])
         if s['lv'] is None:
             save_state(s)
             return 0
+        s['m'] = 2  # (counted the v1.3.85 way from the start: nothing to count again)
     n = 0
     t = up * 3600
+    pw = c.get('kind', 'w') == 'w'
     while t < h1 * 3600:
         e = min(h1 * 3600, t + CHUNK)
-        smp = await readings(c, t, e)
+        smp = await readings(c, t - PAD, e + PAD, 60) if pw else await readings(c, t, e)  # (power: either side too, for the pump's line; a value a minute)
+        if pw:
+            smp = grid(smp, t - PAD, min(e + PAD, now))  # (a value a minute: see grid)
+            s['st'] = step_add(s.get('st'), smp, s['lv'], t, e)
         if not fresh:
-            spread_add(s['sp'], smp, t, e)
-        recs, s['on'] = hours(smp, s['lv'], t // 3600, e // 3600, s.get('on', False))
+            spread_add(s['sp'], smp, t, e)  # (power: from the minutes, each standing for its own minute)
+        recs, s['on'] = hours(smp, s['lv'], t // 3600, e // 3600, s.get('on', False), step_of(s.get('st'), s['lv']) if pw else None)
         smp = None
         got = [h for h, r in recs.items() if r[3] > 0]
         if got and n == 0 and (orig is None or min(got) > orig):
