@@ -149,16 +149,27 @@ def tado_token():
     return tado_st['tok'][0]
 
 
-def tado_get(host, path, s, today):
+def tado_get(host, path, s, today, sess=None):
+    # sess: a kept-open connection (tado.Session) for the night's day reports: one handshake for them all
     tado.spend(s, today)
     tado.save_state(s)  # (counted before it's sent: a restart part-way never forgets requests made)
+    fn = (lambda h, p, t: tado.sget(sess, p, t)) if sess else tado.api
+    t = tado_st['tok']
+    if sess and not (t and time.time() + 30 < t[1]):  # (30 s spare: tado_token's own look at the clock comes after)
+        sess.close()  # (a login renewed needs its own secure connection: never two open at once; reopened after)
     try:
-        r = tado_call(tado.api, host, path, tado_token())
+        r = tado_call(fn, host, path, tado_token())
     except tado.Expired:
         tado_st['tok'] = None  # (renewed once, then asked again)
+        if sess:
+            sess.close()
         tado.spend(s, today)
         tado.save_state(s)
-        r = tado_call(tado.api, host, path, tado_token())
+        r = tado_call(fn, host, path, tado_token())
+    if sess and sess.extra:  # (asked again after tado closed an idle connection: it may have counted the first too)
+        s['used'][1] += sess.extra
+        sess.extra = 0
+        tado.save_state(s)
     if tado.QUOTA[0]:  # (tado's allowance, from the reply: the budget follows it, and its "left today" is kept for spend())
         s['quota'] = [tado.QUOTA[0], tado.QUOTA[1], int(time.time())]
         tado.save_state(s)
@@ -210,6 +221,17 @@ async def tado_fetch():
         if isinstance(s.get(k), dict):
             s[k] = dict((r, v) for r, v in s[k].items() if r in s['names'])
     tado.save_state(s)
+    sess = tado.Session(tado.API)  # (one secure connection kept open for every day report tonight: v1.3.62)
+    try:
+        await _days(s, today, sess)
+        await tado_q_fill(s, today, sess)
+    finally:
+        sess.close()
+    await tado_sched(s, today)
+    tado.tidy(today)
+
+
+async def _days(s, today, sess=None):
     for day in tado.plan(s, today, len(s['names'])):
         got, hc, ha, ab, qb = {}, [], [], None, []
         nb = s.setdefault('none', {})  # room -> the newest day it had no report (added since): never asked for before it
@@ -218,7 +240,7 @@ async def tado_fetch():
                 continue
             await web_quiet()
             try:
-                rep = tado_get(tado.API, '/api/v2/homes/%d/zones/%s/dayReport?date=%s' % (s['home'], rid, tado.ymd(day)), s, today)
+                rep = tado_get(tado.API, '/api/v2/homes/%d/zones/%s/dayReport?date=%s' % (s['home'], rid, tado.ymd(day)), s, today, sess)
             except tado.NoReport:
                 rep = None
             fill = bool(rep) and bool((rep.get('callForHeat') or {}).get('dataIntervals')) and tado.filler(rep)
@@ -243,7 +265,7 @@ async def tado_fetch():
             ha += calls + lows
             ab = (a, b)
             gc.collect()
-            await asyncio.sleep(2)  # (a gap between reports: connections closed have a minute's wait on them)
+            await asyncio.sleep(0 if sess else 2)  # (a gap between connections: closed ones have a minute's wait on them)
         if ab:
             tado.save_day(day, got, hc, ha, ab[0], ab[1])
             if qb:
@@ -251,12 +273,9 @@ async def tado_fetch():
         qb = None
         s['done'] = sorted(set(s.get('done') or ()) | {day})  # (all of them: tado.plan looks back to the first day)
         tado.save_state(s)
-    await tado_q_fill(s, today)
-    await tado_sched(s, today)
-    tado.tidy(today)
 
 
-async def tado_q_fill(s, today):
+async def tado_q_fill(s, today, sess=None):
     # the last month's days without their 15-minute file (days read before v1.3.61, or before a bigger allowance):
     # read again for that alone, newest first, while today's budget lasts (a free allowance: a few a night)
     have, done = tado.q_days(today), set(s.get('done') or ())
@@ -273,7 +292,7 @@ async def tado_q_fill(s, today):
                 continue
             await web_quiet()
             try:
-                rep = tado_get(tado.API, '/api/v2/homes/%d/zones/%s/dayReport?date=%s' % (s['home'], rid, tado.ymd(day)), s, today)
+                rep = tado_get(tado.API, '/api/v2/homes/%d/zones/%s/dayReport?date=%s' % (s['home'], rid, tado.ymd(day)), s, today, sess)
             except tado.NoReport:
                 continue
             pq = tado.parse_q(rep)
@@ -282,7 +301,7 @@ async def tado_q_fill(s, today):
                 a = pq[0]
                 qb.append(tado.room_q(int(rid), pq))
             gc.collect()
-            await asyncio.sleep(2)
+            await asyncio.sleep(0 if sess else 2)
         if qb:
             tado.save_q(day, a, qb)
         else:
@@ -369,8 +388,10 @@ async def tado_task():
                 except Exception as ex:  # (never logged out over a 'now' reading: the night's run says if the login's gone)
                     print('tado now', repr(ex))
             if (c.get('rt') and not tado_st['pending'] and wlan.isconnected() and now > 1.7e9 and tado_st['ran'] != today
-                    and (time.gmtime(now)[3] >= 2 or tado_st['ran'] is None)):
+                    and (time.gmtime(now)[3] >= 2 or tado_st['ran'] is None or tado_st.get('again'))
+                    and now >= (tado_st.get('again') or 0)):
                 tado_st['ran'] = today  # (once a day, from 2 am; and straight after connecting)
+                tado_st['again'] = None  # (a retry due: taken now, whatever the hour)
                 tado_st['busy'] = True  # (its fetches are marked 'internet fetch': with_room)
                 try:
                     await tado_fetch()
@@ -380,9 +401,17 @@ async def tado_task():
                     save_cfg(cfg)
                     tado_st['err'] = str(ex)
                 except Exception as ex:
-                    tado_st['err'] = ('the monitor ran short of memory reading tado: it tries again tonight, from 2 am'
+                    tries = tado_st.get('tries') or [today, 0]
+                    tries = [today, tries[1] + 1 if tries[0] == today else 1]
+                    tado_st['tries'] = tries
+                    soon = not isinstance(ex, tado.Limit) and tries[1] < 6  # (short of memory, a dropped connection: again in
+                    if soon:                                                 # 15 minutes, carrying on where it stopped)
+                        tado_st['ran'] = today - 1
+                        tado_st['again'] = now + 900
+                    later = ' in 15 minutes' if soon else ' tonight, from 2 am'
+                    tado_st['err'] = ('the monitor ran short of memory reading tado: it tries again' + later
                                       if is_oom(ex) else str(ex) if isinstance(ex, tado.Limit)
-                                      else (str(ex) or repr(ex)) + ' (it tries again tonight, from 2 am)')
+                                      else (str(ex) or repr(ex)) + ' (it tries again' + later + ')')
                     print('tado', repr(ex))
                 finally:
                     tado_st['busy'] = False

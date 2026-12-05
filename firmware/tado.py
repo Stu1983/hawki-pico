@@ -936,13 +936,162 @@ def get_json(host, path, token, deadline=60):
         s.close()
 
 
-def api(host, path, token):
-    """GET one of tado's API answers (JSON). Limit when tado says too many; Expired on 401 (the caller renews)."""
-    if '/dayReport' in path:
-        st, b = get_json(host, path, token)
-    else:  # (the small answers: the home, the room list)
-        st, b = req(host, 'GET', path, token=token)
-        b = json.loads(b) if st == 200 else None
+class _Chunked:
+    # a reply body framed in chunks (HTTP/1.1 Transfer-Encoding: chunked), read as one stream: b'' at its end
+    def __init__(self, rd, t0, deadline, host):
+        self.rd, self.left, self.done, self.t0, self.dl, self.host = rd, 0, False, t0, deadline, host
+
+    def _r(self, n):
+        if time.time() - self.t0 > self.dl:
+            raise OSError(self.host + ' took too long')
+        b = self.rd(n)
+        if not b:
+            raise OSError(self.host + ' closed the connection part-way')
+        return b
+
+    def _line(self):
+        b = b''
+        while not b.endswith(b'\r\n'):
+            b += self._r(1)
+            if len(b) > 200:
+                raise OSError('bad reply from ' + self.host)
+        return b[:-2]
+
+    def read(self, n):
+        if self.done:
+            return b''
+        if self.left == 0:
+            self.left = int(self._line().split(b';')[0], 16)
+            if self.left == 0:
+                while self._line():  # (trailers, then the blank line)
+                    pass
+                self.done = True
+                return b''
+        b = self._r(min(n, self.left))
+        self.left -= len(b)
+        if self.left == 0:
+            self._r(2)  # (the chunk's own end of line)
+        return b
+
+
+class _Sized:
+    def __init__(self, rd, n, t0, deadline, host, to_end=False):
+        self.rd, self.left, self.t0, self.dl, self.host, self.end = rd, n, t0, deadline, host, to_end
+
+    def read(self, n):
+        if self.left <= 0:
+            return b''
+        if time.time() - self.t0 > self.dl:
+            raise OSError(self.host + ' took too long')
+        b = self.rd(min(n, self.left))
+        if not b:
+            if self.end:  # (a body without a length: its end)
+                self.left = 0
+                return b''
+            raise OSError(self.host + ' closed the connection part-way')
+        self.left -= len(b)
+        return b
+
+
+class Session:
+    """One secure connection kept open for many requests (HTTP/1.1 keep-alive): a night's day reports over a single
+    handshake. Each handshake needs about 16 KB of memory in one piece, which a Pico that has been running a while may
+    not have: a new one per report failed after a few (v1.3.61). Reopened by itself if tado closed it meanwhile."""
+    def __init__(self, host):
+        self.host, self.s, self.extra = host, None, 0  # (extra: requests sent again, for the caller to count)
+
+    def close(self):
+        if self.s:
+            try:
+                self.s.close()
+            except Exception:
+                pass
+        self.s = None
+
+    def _open(self):
+        import socket
+        ai = socket.getaddrinfo(self.host, 443, 0, socket.SOCK_STREAM)[0]
+        s = socket.socket(ai[0], socket.SOCK_STREAM, ai[2])
+        s.settimeout(15)
+        try:
+            s.connect(ai[-1])
+            self.s = _tls(s, self.host)
+        except Exception:
+            s.close()
+            raise
+
+    def get(self, path, token, deadline=60):
+        """GET a day report (or any JSON answer): (status, report or decoded JSON, or None)."""
+        for k in (0, 1):
+            if self.s is None:
+                self._open()
+            s = self.s
+            try:
+                (s.write if hasattr(s, 'write') else s.sendall)(('GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: hawki-pico\r\n'
+                    'Authorization: Bearer %s\r\nConnection: keep-alive\r\n\r\n' % (path, self.host, token)).encode())
+                rd = s.read if hasattr(s, 'read') else s.recv
+                t0, head = time.time(), b''
+                while not head.endswith(b'\r\n\r\n'):
+                    c = rd(1)
+                    if not c:
+                        if not head and k == 0:
+                            raise EOFError()  # (tado closed it while it was idle: opened again, asked again)
+                        raise OSError('no reply from ' + self.host)
+                    head += c
+                    if len(head) > 4000 or time.time() - t0 > deadline:
+                        raise OSError('no reply from ' + self.host)
+                break
+            except EOFError:
+                self.close()
+                self.extra += 1
+                continue
+            except Exception:
+                self.close()
+                raise
+        try:
+            st = int(head.split(b' ', 2)[1])
+        except (IndexError, ValueError):
+            self.close()
+            raise OSError('no reply from ' + self.host)
+        quota(head)
+        hl = head.lower()
+        if b'transfer-encoding: chunked' in hl:
+            body = _Chunked(rd, t0, deadline, self.host)
+        else:
+            n = None
+            for ln in hl.split(b'\r\n'):
+                if ln.startswith(b'content-length:'):
+                    n = int(ln.split(b':')[1])
+            if n is None:  # (no length: the body runs to the connection's end, and the connection goes with it)
+                hl += b'\r\nconnection: close'
+                n = 1 << 30
+            body = _Sized(rd, n, t0, deadline, self.host, n == 1 << 30)
+        try:
+            out = None
+            if st == 200:
+                if '/dayReport' in path:
+                    out = load_report(body.read)
+                else:
+                    b = []
+                    while True:
+                        c = body.read(512)
+                        if not c:
+                            break
+                        b.append(c)
+                    out = json.loads(b''.join(b))
+            while body.read(512):  # (the rest of this reply: the next one starts straight after)
+                pass
+        except Exception:
+            self.close()
+            raise
+        if b'connection: close' in hl:
+            self.close()
+        return st, out
+
+
+def check(st, b, path):
+    """A reply's status as callers want it: Limit (too many), Expired (login refused), NoReport (no day report for
+    that room), OSError (anything else not 200); else the answer."""
     if st == 429:
         raise Limit('tado says too many requests today: it carries on tonight, from 2 am')
     if st == 401:
@@ -952,3 +1101,19 @@ def api(host, path, token):
     if st != 200:
         raise OSError('tado said %d' % st)
     return b
+
+
+def sget(sess, path, token):
+    """GET over a kept-open Session, checked as api() checks."""
+    st, b = sess.get(path, token)
+    return check(st, b, path)
+
+
+def api(host, path, token):
+    """GET one of tado's API answers (JSON). Limit when tado says too many; Expired on 401 (the caller renews)."""
+    if '/dayReport' in path:
+        st, b = get_json(host, path, token)
+    else:  # (the small answers: the home, the room list)
+        st, b = req(host, 'GET', path, token=token)
+        b = json.loads(b) if st == 200 else None
+    return check(st, b, path)

@@ -13,7 +13,7 @@ def ok(c, m):
 
 
 src = open(os.path.join(os.path.dirname(__file__), '..', 'firmware', 'heat.py')).read()  # (the tado tasks: moved out of core.py in v1.3.61)
-keep = [x for x in ast.parse(src).body if isinstance(x, ast.AsyncFunctionDef) and x.name in ('tado_fetch', 'tado_q_fill', 'tado_sched')]
+keep = [x for x in ast.parse(src).body if isinstance(x, ast.AsyncFunctionDef) and x.name in ('tado_fetch', '_days', 'tado_q_fill', 'tado_sched')]
 Z = lambda t: '%04d-%02d-%02dT%02d:%02d:%02d.000Z' % time.gmtime(t)[:6]
 NOW = [calendar.timegm((2026, 12, 5, 3, 0, 0))]
 D2000 = 946684800
@@ -30,7 +30,7 @@ def report(day):
             'measuredData': {'insideTemperature': {'dataPoints': []}}, 'settings': {'dataIntervals': []}}
 
 
-def tado_get(host, path, s, today):
+def tado_get(host, path, s, today, sess=None):
     TD.spend(s, today)
     TD.save_state(s)
     asked.append(path)
