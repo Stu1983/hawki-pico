@@ -191,6 +191,32 @@ def pump_max(lv):
     return lv[1] + 0.5 * (lv[2] - lv[1]) if lv[1] > lv[0] else lv[0] + 0.5 * (lv[2] - lv[0])
 
 
+def _distinct(v):
+    # each value's neighbours as readings: on the minute grid a reading stands for about a minute and a half (Home
+    # Assistant has one from Emporia every ~92 s), so it often comes twice, and its neighbour must be another reading
+    # (measured: a part-firing minute next to its own copy passed as the pump alone, the pump's line rose to it and
+    # every firing minute read two-thirds: -55% one evening). A run of up to four equal minutes is one reading (held
+    # once a poll is missed: 185 s seen); a longer run is a steady level (a sensor reporting no change for longer),
+    # each of its minutes its own neighbour.
+    n = len(v)
+    pd, nd = [None] * n, [None] * n
+    i = 0
+    while i < n:
+        j = i
+        while j + 1 < n and v[j + 1] == v[i]:
+            j += 1
+        before = v[i - 1] if i > 0 else None
+        after = v[j + 1] if j + 1 < n else None
+        for k in range(i, j + 1):
+            if j - i + 1 <= 4:
+                pd[k], nd[k] = before, after
+            else:
+                pd[k] = before if k == i else v[k - 1]
+                nd[k] = after if k == j else v[k + 1]
+        i = j + 1
+    return pd, nd
+
+
 def _pump_line(samples, lv, pmax):
     # for each reading, the pump's own level under it: the straight line between the nearest readings either side
     # that are the pump alone (at most pump_max, and so are their neighbours: a minute a burn started or ended in is
@@ -198,8 +224,8 @@ def _pump_line(samples, lv, pmax):
     n = len(samples)
     v = [x[1] for x in samples]
     on = [x is not None and x > lv[0] + 8 for x in v]
-    po = [on[i] and v[i] <= pmax and (i == 0 or v[i - 1] is None or v[i - 1] <= pmax)
-          and (i == n - 1 or v[i + 1] is None or v[i + 1] <= pmax) for i in range(n)]
+    pd, nd = _distinct(v)
+    po = [on[i] and v[i] <= pmax and (pd[i] is None or pd[i] <= pmax) and (nd[i] is None or nd[i] <= pmax) for i in range(n)]
     prv, nxt = [-1] * n, [-1] * n
     j = -1
     for i in range(n):
@@ -252,13 +278,14 @@ def step_add(st, samples, lv, t0=None, t1=None):  # (learns from fully-firing mi
     pm = pump_max(lv)
     base, on, po = _pump_line(samples, lv, pm)
     v = [x[1] for x in samples]
+    pd, nd = _distinct(v)
     if not isinstance(st, dict):
         st = {}
     for i in range(1, len(samples) - 1):
         t = samples[i][0]
         if (t0 is not None and t < t0) or (t1 is not None and t >= t1):
             continue
-        if base[i] is not None and v[i - 1] is not None and v[i + 1] is not None and v[i - 1] > pm and v[i] > pm and v[i + 1] > pm:
+        if base[i] is not None and pd[i] is not None and nd[i] is not None and pd[i] > pm and v[i] > pm and nd[i] > pm:
             d = v[i] - base[i]
             if 0.3 * (lv[2] - lv[0]) < d < 1.5 * (lv[2] - lv[0]):  # (a reading far off it is something else)
                 k = str(int(d // 5))
@@ -799,10 +826,10 @@ async def catch_up(c, s, now, pause=_nap):
     lo = h1 - KEEP_DAYS * 24 + 1
     orig = s.get('upto')
     up = lo if orig is None or orig < lo else orig
-    if s.get('m') != 2 and s.get('lv') and c.get('kind', 'w') == 'w':
-        # v1.3.85: firing counted over the pump's own line, not fixed levels: the last KEEP_DAYS counted again, and
+    if s.get('m') != 3 and s.get('lv') and c.get('kind', 'w') == 'w':
+        # v1.3.85-86: firing counted over the pump's own line, not fixed levels: the last KEEP_DAYS counted again, and
         # the older hours estimated again from a new calibration against them (backfill)
-        s['m'] = 2
+        s['m'] = 3
         s['st'] = {}
         up = lo
         s['upto'] = lo  # (saved with the mark: a read that fails, or a restart, carries on with the recount)
@@ -833,7 +860,7 @@ async def catch_up(c, s, now, pause=_nap):
         if s['lv'] is None:
             save_state(s)
             return 0
-        s['m'] = 2  # (counted the v1.3.85 way from the start: nothing to count again)
+        s['m'] = 3  # (counted the v1.3.86 way from the start: nothing to count again)
     n = 0
     t = up * 3600
     pw = c.get('kind', 'w') == 'w'

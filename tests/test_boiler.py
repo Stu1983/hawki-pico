@@ -280,7 +280,7 @@ async def scenario():
     s.pop('m', None)
     calls = ha.hist_calls
     n_re = await B.catch_up(c, s, now)
-    ok(n_re >= 9 * 24 and s.get('m') == 2 and s['k'] is None and s['bf'][0] is None and ha.hist_calls > calls, 'a state from before v1.3.85: the last 10 days counted again (%d hours), the calibration and older hours to do again' % n_re)
+    ok(n_re >= 9 * 24 and s.get('m') == 3 and s['k'] is None and s['bf'][0] is None and ha.hist_calls > calls, 'a state from before v1.3.85: the last 10 days counted again (%d hours), the calibration and older hours to do again' % n_re)
     ok(await B.backfill(c, s) > 0 and s['k'], '...and the older hours estimated again')
     ok(await B.catch_up(c, s, now) == 0, '...once only')
     # the recount cut short (the first read fails): carried on next time, not lost
@@ -296,7 +296,7 @@ async def scenario():
         pass
     B.readings = real_readings
     s = B.load_state(c['ent'])
-    ok(s.get('m') == 2 and await B.catch_up(c, s, now) >= 9 * 24, 'a recount cut short by a failed read: carried on next time (%s)' % s.get('upto'))
+    ok(s.get('m') == 3 and await B.catch_up(c, s, now) >= 9 * 24, 'a recount cut short by a failed read: carried on next time (%s)' % s.get('upto'))
     await B.backfill(c, s)
     # an hour later: only the new hour
     calls = ha.hist_calls
@@ -554,6 +554,24 @@ async def thin_boundary():
 rb = asyncio.run(thin_boundary())
 raw = [(1000, None), (1020, 5.0), (1080, 280.0), (1081, 70.0), (1140, 9.0)]
 ok(B.grid(rb, 1020, 1200) == B.grid([x for x in raw if x[1] is not None], 1020, 1200), 'a reading on a minute boundary kept for that minute: the thinned readings grid as the raw ones (%s)' % rb)
+# Home Assistant's readings ~92 s apart on the minute grid: a reading often comes twice; a part-firing reading next
+# to its own copy is not the pump alone (it was, v1.3.85: the line rose to it and the burn read two-thirds)
+hs = [(0, 30.0), (92, 32.0), (184, 84.0), (276, 212.0), (368, 210.0), (460, 107.0), (552, 29.0), (644, 31.0)]
+gd = B.grid(hs, 0, 736)
+fsd, ond = B.fire_shares(gd, [2.0, 92.0, 272.0], 177.0)
+full = [round(f, 2) for (t, v), f in zip(gd, fsd) if v in (212.0, 210.0)]
+part = [round(f, 2) for (t, v), f in zip(gd, fsd) if v == 84.0]
+ok(min(full) > 0.95 and all(0.2 < f < 0.4 for f in part), 'a part-firing reading next to its own copy: not the pump alone; the burn reads whole (%s), the part minute in part (%s)' % (full, part))
+# ...but a steady pump reported once and held twenty minutes is a pump level all through (Codex's case)
+gs = B.grid([(0, 2.0), (60, 30.0), (1260, 210.0), (1860, 30.0), (3060, 2.0)], 0, 3060)
+fss, _ = B.fire_shares(gs, [2.0, 92.0, 272.0], 180.0)
+fw = [round(f, 2) for (t, v), f in zip(gs, fss) if v == 210.0]
+ok(min(fw) > 0.95, 'a steady pump held twenty minutes either side of a burn: still the pump\'s level, the burn whole (%s)' % fw[:3])
+# ...and a part-firing reading held three minutes (a poll missed) is still one reading (Codex's case)
+gm = B.grid([(0, 2.0), (180, 30.0), (360, 90.0), (540, 210.0), (1080, 90.0), (1260, 30.0), (1440, 2.0)], 0, 1620)
+fsm, _ = B.fire_shares(gm, [2.0, 92.0, 272.0], 180.0)
+fwm = [round(f, 2) for (t, v), f in zip(gm, fsm) if v == 210.0]
+ok(min(fwm) > 0.95, 'a part-firing reading held three minutes (a poll missed): not the pump\'s level, the burn whole (%s)' % fwm[:3])
 # grid: a value a minute, each reading holding until the next
 gg = B.grid([(100, 5.0), (250, None), (300, 7.0)], 60, 420)
 ok(gg == [(60, None), (120, 5.0), (180, 5.0), (240, 5.0), (300, 7.0), (360, 7.0)], 'grid: a value a minute, held, None before the first reading and where one was None (%s)' % gg)
