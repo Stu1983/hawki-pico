@@ -66,8 +66,8 @@ ok(share.area(cfg2) == {'pc': None, 'lat': 55.0, 'lon': -6.5} and share.clean_st
    'no postcode district: the rounded place only; no location at all: nothing')
 
 # ---- app.py: switching on and off, when it uploads, retries, deletes
-src = open(os.path.join(FW, 'core.py')).read()
-names = ('SHARE_EVERY', 'share_host', 'ok_host', 'share_state', 'share_view', 'set_share', 'share_dels', 'share_due', 'share_files', 'share_size_guess', 'share_step')
+src = open(os.path.join(FW, 'core.py')).read() + '\n' + open(os.path.join(FW, 'services.py')).read()  # (the services: services.py since v1.3.76)
+names = ('SHARE_EVERY', 'share_host', 'ok_host', 'share_state', 'share_view', 'set_share', 'share_dels', 'share_due', 'share_files', 'share_size_guess', '_share_step')  # (share_step is _share_step, marked as a step by services.bind)
 keep = [x for x in ast.parse(src).body if isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef)) and x.name in names
         or isinstance(x, ast.Assign) and getattr(x.targets[0], 'id', None) in names]
 T = [1795000000.0]
@@ -114,6 +114,7 @@ g = {**__import__('_phstub').STUB, 'cfg': {'tanks': {'aa:bb:cc:dd:ee:01': {}}}, 
      'installing': [False], 'free_bytes': lambda: 10 ** 7, 'rm': lambda n: None, 'share_build': lambda now: 1234, 'os': os, 'hist_name': lambda m: 'h.bin',
      'weather': type('w', (), {'FILE': 'wx.bin', 'FFILE': 'wxf.bin', 'WFILE': 'wxw.bin', 'FWFILE': 'wxfw.bin'}), 'price': type('p', (), {'FILE': 'p.bin'}), 'boiler': type('b', (), {'FILE': 'boil.bin', 'HFILE': 'boilh.bin'}), 'tado': type('t', (), {'HFILE': 'tadoh.bin'})}
 exec(compile(ast.Module(keep, []), 'app.py', 'exec'), g)
+g['share_step'] = g['_share_step']
 step = lambda: asyncio.run(g['share_step']())
 step()
 ok(calls == [], 'off: nothing sent')
