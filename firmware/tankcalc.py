@@ -77,11 +77,78 @@ def _rib_rate(t, z):
     return k * per * rd / 1e6
 
 
+# what the measured table is worked out from, and nothing else (tests/test_tank_table.py holds _win_rate and _rib_rate to it)
+SHAPE_KEYS = ('windows', 'outlet_cm', 'win_bottom_cm', 'win_top_cm', 'win_outer_w_cm', 'win_inner_w_cm', 'win_inner_h_cm',
+              'width_cm', 'length_cm', 'ribs_cm', 'rib_h_cm', 'rib_depth_cm')
+
+
+def _rates(t):
+    """z -> ribs minus windows (L per mm) at height z: _rib_rate(t, z) - _win_rate(t, z) to the last bit, with the
+    settings read once and not at every height. Measured on the Pico (v1.3.116): a table (266 heights, each reading
+    ~20 settings and walking 24 slices of the window) took 6.7 s, with every page waiting, at the first reading after
+    each restart and each settings change; this way, a fraction of a second."""
+    n = int(_f(t, 'windows'))
+    zc, half, term, sums, down = 0.0, (), (), (), True
+    if n > 0:  # (each setting read only where the old, per-height way read it: an odd one fails, or not, as it did)
+        base = _f(t, 'outlet_cm') * 10
+        zb, zt = _f(t, 'win_bottom_cm') * 10 - base, _f(t, 'win_top_cm') * 10 - base
+        if not zt <= zb:
+            zc, ho = (zb + zt) / 2, zt - zb
+            wo = _f(t, 'win_outer_w_cm') * 10
+            wi = _f(t, 'win_inner_w_cm', wo / 10) * 10
+            hi = _f(t, 'win_inner_h_cm', ho / 10) * 10
+            W = _f(t, 'width_cm') * 10
+            steps = 24
+            fs = [(i + 0.5) / steps for i in range(steps)]
+            half = [(ho + (hi - ho) * f) / 2 for f in fs]  # (each slice of the window: half its height...)
+            term = [(wo + (wi - wo) * f) * (W / 2 / steps) for f in fs]  # (...and what it takes out)
+            # The slices a height lies within are the first few (a window narrowing inwards) or the last few (one
+            # widening): their sum, added up in the same order as one by one, is worked out here for each count.
+            down = hi <= ho
+            sums = [0.0]
+            if down:
+                for x in term:
+                    sums.append(sums[-1] + x)  # (sums[k]: slices 0..k-1)
+            else:
+                for k in range(steps - 1, -1, -1):
+                    a = 0.0
+                    for x in term[k:]:
+                        a += x
+                    sums.append(a)  # (sums[j]: the last j slices)
+    ribs = t.get('ribs_cm') or []
+    if ribs:
+        base = _f(t, 'outlet_cm') * 10
+        ribs = [float(c) * 10 - base for c in ribs]
+        rh2 = _f(t, 'rib_h_cm', 12) * 10 / 2
+        rk = 2 * (_f(t, 'length_cm') + _f(t, 'width_cm')) * 10
+        rd = _f(t, 'rib_depth_cm', 1.5) * 10
+
+    def rate(z):
+        r = 0.0
+        if ribs:
+            k = 0
+            for c in ribs:
+                if abs(z - c) <= rh2:
+                    k += 1
+            r = k * rk * rd / 1e6
+        if term:
+            dz, k = abs(z - zc), 0
+            if down:
+                while k < 24 and dz <= half[k]:
+                    k += 1
+            else:
+                while k < 24 and dz <= half[23 - k]:
+                    k += 1
+            return r - n * 2 * sums[k] / 1e6
+        return r - 0.0
+    return rate
+
+
 def _measured_table(t, H, cap):
     # Litres at every STEP mm, kept as 4-byte floats: a list of boxed floats cost ~13 KB a table, and a
     # few of those chopped the heap up so much that HTTPS (one ~40 KB block) failed with ENOMEM.
-    key = (H, cap) + tuple((k, str(t.get(k))) for k in sorted(t) if k not in PER_MONITOR)  # (linked tanks: one table)
-    tbl = _tables.get(key)
+    key = (H, cap) + tuple([repr(t.get(k)) for k in SHAPE_KEYS])  # (linked tanks: one table. Only what it is made from:
+    tbl = _tables.get(key)                                         # every setting, sorted, cost ~20 ms a reading)
     if tbl:
         return tbl
     n = int(H / STEP) + 1
@@ -89,9 +156,10 @@ def _measured_table(t, H, cap):
     if zs[-1] < H:
         zs.append(H)
     vs = array('f', bytes(4 * len(zs)))
-    prev_r, c = _rib_rate(t, 0) - _win_rate(t, 0), 0.0
+    rate = _rates(t)
+    prev_r, c = rate(0), 0.0
     for i in range(1, len(zs)):  # cumulative ribs - windows, then add the body
-        r = _rib_rate(t, zs[i]) - _win_rate(t, zs[i])
+        r = rate(zs[i])
         c += (r + prev_r) / 2 * (zs[i] - zs[i - 1])
         vs[i] = c
         prev_r = r
@@ -347,8 +415,25 @@ def restore_groups(tanks, incoming):
 
 
 def reading(tank, level_mm):
-    v = litres(tank, level_mm)
-    if v is None:
+    """(usable litres, % of the usable capacity): litres() and above(), with the whole tank's settings put together
+    once and the oil under the outlet looked up once, not three times each (v1.3.116: ~45 ms a reading on the Pico)."""
+    if tank.get('tank_l') in (None, ''):
+        v = _litres(tank, level_mm)
+        if v is None:
+            return None, None
+        cap = float(tank['capacity_l'])
+    elif level_mm is None or level_mm == 16383:
         return None, None
-    cap = above(tank)
+    else:
+        w = whole(tank)
+        if level_mm == 16382:
+            v = 0.0
+            b = _litres(w, float(tank['height_cm']) * 10.0) or 0.0
+        else:
+            v = _litres(w, level_mm)
+            b = _litres(w, float(tank['height_cm']) * 10.0) or 0.0
+            if v is None:
+                return None, None
+            v = max(0.0, v - b)
+        cap = float(tank['tank_l']) - b
     return round(v, 1), (round(100.0 * v / cap, 1) if cap > 0 else None)  # (nothing usable: no percentage)
