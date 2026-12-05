@@ -280,7 +280,7 @@ async def scenario():
     s.pop('m', None)
     calls = ha.hist_calls
     n_re = await B.catch_up(c, s, now)
-    ok(n_re >= 9 * 24 and s.get('m') == 3 and s['k'] is None and s['bf'][0] is None and ha.hist_calls > calls, 'a state from before v1.3.85: the last 10 days counted again (%d hours), the calibration and older hours to do again' % n_re)
+    ok(n_re >= 9 * 24 and s.get('m') == 4 and s['k'] is None and s['bf'][0] is None and ha.hist_calls > calls, 'a state from before v1.3.85: the last 10 days counted again (%d hours), the calibration and older hours to do again' % n_re)
     ok(await B.backfill(c, s) > 0 and s['k'], '...and the older hours estimated again')
     ok(await B.catch_up(c, s, now) == 0, '...once only')
     # the recount cut short (the first read fails): carried on next time, not lost
@@ -296,7 +296,7 @@ async def scenario():
         pass
     B.readings = real_readings
     s = B.load_state(c['ent'])
-    ok(s.get('m') == 3 and await B.catch_up(c, s, now) >= 9 * 24, 'a recount cut short by a failed read: carried on next time (%s)' % s.get('upto'))
+    ok(s.get('m') == 4 and await B.catch_up(c, s, now) >= 9 * 24, 'a recount cut short by a failed read: carried on next time (%s)' % s.get('upto'))
     await B.backfill(c, s)
     # an hour later: only the new hour
     calls = ha.hist_calls
@@ -572,6 +572,11 @@ gm = B.grid([(0, 2.0), (180, 30.0), (360, 90.0), (540, 210.0), (1080, 90.0), (12
 fsm, _ = B.fire_shares(gm, [2.0, 92.0, 272.0], 180.0)
 fwm = [round(f, 2) for (t, v), f in zip(gm, fsm) if v == 210.0]
 ok(min(fwm) > 0.95, 'a part-firing reading held three minutes (a poll missed): not the pump\'s level, the burn whole (%s)' % fwm[:3])
+# an hour at the boiler's standby power fired none (the calibration's line starts near 0 W, so standby read as ~33 s)
+ok(B.estimate(2.5, [-0.4, 317.4], 2.5) == 0 and B.estimate(2.5, [-0.4, 317.4]) == 33 and B.estimate(3.94, [2.5, 300.0]) > 15,
+   'an hour at standby: no firing (it was 33 s); an hour with a short burn still counts it')
+kc = B.calibrate([(2.5, 0)] * 50 + [(2.5 + 300 * f, f * 3600) for f in (0.05, 0.1, 0.2, 0.3, 0.5) for _ in range(6)], [2.5, 90.0, 270.0])
+ok(kc == [2.5, 300.0], 'the calibration starts at standby and adds up to the firing: %s' % kc)
 # grid: a value a minute, each reading holding until the next
 gg = B.grid([(100, 5.0), (250, None), (300, 7.0)], 60, 420)
 ok(gg == [(60, None), (120, 5.0), (180, 5.0), (240, 5.0), (300, 7.0), (360, 7.0)], 'grid: a value a minute, held, None before the first reading and where one was None (%s)' % gg)

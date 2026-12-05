@@ -348,30 +348,34 @@ def hours(samples, lv, h0, h1, on=False, step=None):
     return out, on
 
 
-def estimate(mean, k):
-    """Firing seconds in an hour from its average power alone (an hour before the detail starts). k: [from W, W per hour of firing]"""
+def estimate(mean, k, idle=None):
+    """Firing seconds in an hour from its average power alone (an hour before the detail starts). k: [from W, W per hour
+    of firing]: from the boiler's standby power (calibrate), so an hour at standby fired none. idle: the standby power,
+    for a k from before v1.3.87 whose line started below it (near 0 W: standby alone read as ~33 s an hour, 6-7 h a
+    month that never were)."""
     if mean is None:
         return None
-    return int(round(3600 * min(1.0, max(0.0, (mean - k[0]) / k[1]))))
+    a = k[0] if idle is None else max(k[0], idle)
+    return int(round(3600 * min(1.0, max(0.0, (mean - a) / k[1]))))
 
 
 def calibrate(pairs, lv):
     """[from W, W per hour of firing]: how an hour's average power maps to its firing, from hours known both ways
-    [(mean W, firing s)]. A straight line through the hours that fired or ran the pump (the controls' standby and the
-    pump running on add power without firing, so it doesn't start at idle); without 24 hours that fired, idle and
-    the gap between firing and idle."""
-    xs = [(m, f / 3600) for m, f in pairs if f > 0 or m > (lv[0] + lv[1]) / 2 or m > lv[0] + 10]
+    [(mean W, firing s)]. The line starts at the boiler's standby power (an hour at standby fired none) and its slope
+    makes the hours that fired or ran the pump add up to their firing: the total of their power over standby over the
+    total of their firing (a least-squares line ran its intercept below standby, so every idle hour read ~33 s, and
+    weighted the busiest hours, +2.6% in all; this matches the hours' total by its making). Without 24 hours that fired:
+    standby and the gap from standby to firing."""
+    a = lv[0]
+    xs = [(m, f / 3600) for m, f in pairs if f > 0 or m > a + 10]
     if sum(1 for _, y in xs if y > 0.02) >= 24:
-        mx = sum(x for x, _ in xs) / len(xs)
-        my = sum(y for _, y in xs) / len(xs)
-        sxx = sum((x - mx) ** 2 for x, _ in xs)
-        sxy = sum((x - mx) * (y - my) for x, y in xs)
-        if sxx > 0 and sxy > 0:
-            k = sxx / sxy
-            a = mx - my * k
-            if lv[0] - 50 < a < lv[2] and 0.3 * (lv[2] - lv[0]) < k < 3 * (lv[2] - lv[0]):
+        sy = sum(y for _, y in xs)
+        sx = sum(x - a for x, _ in xs)
+        if sy > 0 and sx > 0:
+            k = sx / sy
+            if 0.3 * (lv[2] - lv[0]) < k < 3 * (lv[2] - lv[0]):
                 return [round(a, 1), round(k, 1)]
-    return [lv[0], round(lv[2] - lv[0], 1)]
+    return [round(a, 1), round(lv[2] - lv[0], 1)]
 
 
 # ---------- files ----------
@@ -826,10 +830,10 @@ async def catch_up(c, s, now, pause=_nap):
     lo = h1 - KEEP_DAYS * 24 + 1
     orig = s.get('upto')
     up = lo if orig is None or orig < lo else orig
-    if s.get('m') != 3 and s.get('lv') and c.get('kind', 'w') == 'w':
-        # v1.3.85-86: firing counted over the pump's own line, not fixed levels: the last KEEP_DAYS counted again, and
+    if s.get('m') != 4 and s.get('lv') and c.get('kind', 'w') == 'w':
+        # v1.3.85-87: firing counted over the pump's own line, not fixed levels (v1.3.87: standby hours estimated as none): the last KEEP_DAYS counted again, and
         # the older hours estimated again from a new calibration against them (backfill)
-        s['m'] = 3
+        s['m'] = 4
         s['st'] = {}
         up = lo
         s['upto'] = lo  # (saved with the mark: a read that fails, or a restart, carries on with the recount)
@@ -860,7 +864,7 @@ async def catch_up(c, s, now, pause=_nap):
         if s['lv'] is None:
             save_state(s)
             return 0
-        s['m'] = 3  # (counted the v1.3.86 way from the start: nothing to count again)
+        s['m'] = 4  # (counted the v1.3.87 way from the start: nothing to count again)
     n = 0
     t = up * 3600
     pw = c.get('kind', 'w') == 'w'
@@ -927,7 +931,7 @@ async def backfill(c, s, pause=_nap):
         while hi > lo:
             a = max(lo, hi - 7 * 24)
             got = await S.hourly(a * 3600, hi * 3600)
-            est = [(h, estimate(m, s['k'])) for h, m in got if m is not None and a <= h < hi]
+            est = [(h, estimate(m, s['k'], s['lv'][0])) for h, m in got if m is not None and a <= h < hi]
             append_est(est)
             n += len(est)
             hi = a
