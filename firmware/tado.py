@@ -709,22 +709,23 @@ CA = 'ca_tado.pem'  # (tado's servers: Amazon Root CA 1 and 3 only: less to pars
 def _tls(s, host):
     """The secure connection, checked against tado's roots. Out of memory (the Pico's heap broken up): collected and
     tried again, up to 3 times - safe, as nothing has been sent yet, so no request is made (or counted) twice."""
-    import ssl, gc
+    import ssl, gc, tlsres
     with open(CA, 'rb') as f:
         ca = f.read()
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)  # (made once, before the block is let go: on a retry nothing new
+    ctx.verify_mode = ssl.CERT_REQUIRED             # lands in its hole ahead of the connection's buffers)
+    try:
+        ctx.load_verify_locations(cadata=ca)
+    except Exception:  # (CPython wants text)
+        ctx.load_verify_locations(cadata=ca.decode())
+    ca = None
     for k in range(3):
         try:
-            ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-            ctx.verify_mode = ssl.CERT_REQUIRED
-            try:
-                ctx.load_verify_locations(cadata=ca)
-            except Exception:  # (CPython wants text)
-                ctx.load_verify_locations(cadata=ca.decode())
+            tlsres.free()  # (the block held for TLS, let go just now: its hole for the connection's big buffers)
             return ctx.wrap_socket(s, server_hostname=host)
         except (OSError, MemoryError) as ex:
             if k == 2 or not (isinstance(ex, MemoryError) or (ex.args and ex.args[0] == 12)):
                 raise
-            ctx = None
             gc.collect()
 
 
@@ -1053,6 +1054,7 @@ class Session:
                 self.s.close()
             except Exception:
                 pass
+            __import__('tlsres').closed()
         self.s = None
 
     def _open(self):
@@ -1066,6 +1068,7 @@ class Session:
         except Exception:
             s.close()
             raise
+        __import__('tlsres').opened()  # (open: the block held for TLS stays let go till it's closed)
 
     def get(self, path, token, deadline=60):
         """GET a day report (or any JSON answer): (status, report or decoded JSON, or None)."""

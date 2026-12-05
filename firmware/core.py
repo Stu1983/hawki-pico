@@ -38,6 +38,7 @@
 import bluetooth, binascii, json, time, network, machine, asyncio, gc, os, struct, sys
 sys.modules['app'] = sys.modules.get(__name__) or sys.modules.get('app')  # (loaded by app.py, the front door: maintenance
 # scripts that look for the app as sys.modules['app'] get this module, as before the split)
+import tlsres; tlsres.take()  # (40 KB held for TLS from the very start, while memory is whole: tlsres.py)
 from hawki_decode import decode, mfr_from_adv
 from tankcalc import reading, litres, litres_many, link, restore_groups, SHAPES, below, above, tank_equiv, total, whole
 import histstore
@@ -228,6 +229,10 @@ def prune_seen(all_others=False):
                 seen.pop(k, None)
 
 
+def mem_view():
+    return {'free': gc.mem_free(), 'tls_held': tlsres.held(), 'tls': tlsres.stats}
+
+
 def make_room():
     # before a TLS connection: drop the debug list and collect, so the biggest free block is as big as it gets
     try:
@@ -307,6 +312,8 @@ def with_room(fn, *a):
             if is_oom(ex2):
                 note_oom(True)
             raise
+    finally:
+        tlsres.take()  # (the connection is done: the block held again, if its hole is still whole)
     note_oom(False)
     return r
 boot = time.time()
@@ -1785,6 +1792,7 @@ async def _send_alert(title, msg, urgent, force, mark):
         res = notify.send(cfg.get('notify'), title, msg, urgent)  # blocks ~1-2 s per channel (TLS)
     finally:
         ph_off(7)
+        tlsres.take()  # (the block held for TLS, back after the alert's connections)
     print('notify', title, res)
     if 'ok' in res.values():
         alert_back[0] = alert_back[1] = 0
@@ -2264,7 +2272,7 @@ def state(peer=''):
             'ip': wlan.ifconfig()[0] if wlan.isconnected() else None,
             'wifi_rssi': wlan.status('rssi') if wlan.isconnected() else None,
             'ap': AP_NAME if ap.active() else None, 'update': update_info(),
-            'pin_set': bool(cfg.get('pin')), 'maint': bool(cfg.get('maint')),
+            'pin_set': bool(cfg.get('pin')), 'maint': bool(cfg.get('maint')), 'mem': mem_view(),
             'primary': cfg.get('primary') if cfg.get('primary') in cfg['tanks'] or cfg.get('primary') == 'all' and len(tanks) > 1
                        else (tanks[0]['mac'] if tanks else None),
             'hostname': HOSTNAME, 'net': net_view(), 'scan': scan_mode[0], 'notify': notify_view(), 'wx': wx_view(), 'price': price_view(), 'year_l': cfg.get('year_l'), 'mqtt': mqtt_view(), 'boiler': boiler_view(), 'tado': tado_view(), 'share': share_view(), 'mac': ':'.join('%02x' % c for c in wlan.config('mac')),

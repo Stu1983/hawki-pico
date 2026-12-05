@@ -5,6 +5,7 @@ Both are a single HTTPS POST, checked against ca.pem (Pushover: DigiCert Global 
   ntfy:     free, no account: subscribe to a hard-to-guess topic in the ntfy app (ntfy.sh, or your own server).
 """
 import socket, ssl, time
+import tlsres
 
 POOL = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-'
 
@@ -56,7 +57,9 @@ def _post(host, path, body, headers, deadline=20):
     s.settimeout(15)
     try:
         s.connect(ai[-1])
-        raw, s = s, _ctx().wrap_socket(s, server_hostname=host)
+        ctx = _ctx()
+        tlsres.free()  # (the block held for TLS, let go just now: its hole for the connection's big buffers)
+        raw, s = s, ctx.wrap_socket(s, server_hostname=host)
         h = 'POST %s HTTP/1.0\r\nHost: %s\r\nUser-Agent: hawki-pico\r\nContent-Length: %d\r\nConnection: close\r\n' % (path, host, len(body))
         for k, v in headers.items():
             h += '%s: %s\r\n' % (k, _clean(v, 200))

@@ -9,6 +9,7 @@ quarter of a degree (about 15 miles by 10). Only this Pico can change or delete 
 key (made here, never shown). Runs on CPython and MicroPython.
 """
 import binascii, json, os, socket, time
+import tlsres
 
 HOST = 'hawki-share.northcoast.workers.dev'  # the share server (cloud/share-worker)
 FILE = 'share.up'
@@ -130,7 +131,9 @@ def _send(method, host, path, key, body_file=None, deadline=60, invite=None):
     s.settimeout(15)
     try:
         s.connect(ai[-1])
-        raw, s = s, notify._ctx().wrap_socket(s, server_hostname=host)
+        ctx = notify._ctx()
+        tlsres.free()  # (the block held for TLS, let go just now: its hole for the connection's big buffers)
+        raw, s = s, ctx.wrap_socket(s, server_hostname=host)
         w = s.write if hasattr(s, 'write') else s.sendall
         w(('%s %s HTTP/1.0\r\nHost: %s\r\nUser-Agent: hawki-pico\r\nX-Key: %s\r\nContent-Type: application/json\r\n'
            '%sContent-Length: %d\r\nConnection: close\r\n\r\n'

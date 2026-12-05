@@ -9,6 +9,7 @@ wxw.bin, the forecast's in wxfw.bin (replaced whole each time, as wxf.bin): thei
 every copy of it already shared) stays.
 """
 import json, socket, ssl, struct, time
+import tlsres
 
 HOST = 'archive-api.open-meteo.com'
 FHOST = 'api.open-meteo.com'  # the forecast (next 16 days, plus the last week the archive hasn't caught up on)
@@ -160,6 +161,7 @@ def get(host, path, deadline=25):
             ctx.load_verify_locations(cadata=ca)
         except Exception:
             ctx.load_verify_locations(cadata=ca.decode())
+        tlsres.free()  # (the block held for TLS, let go just now: its hole for the connection's big buffers)
         raw, s = s, ctx.wrap_socket(s, server_hostname=host)
         req = 'GET %s HTTP/1.0\r\nHost: %s\r\nUser-Agent: hawki-pico\r\nConnection: close\r\n\r\n' % (path, host)
         (s.write if hasattr(s, 'write') else s.sendall)(req.encode())

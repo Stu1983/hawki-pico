@@ -7,7 +7,7 @@ Wi-Fi, the "wait until no page is loading" helper...) are then the very same obj
 start, and never replaces them). Runs on MicroPython (the Pico) only.
 """
 import asyncio, gc, json, os, time
-import boiler, tado, weather
+import boiler, tado, tlsres, weather
 
 cfg = save_cfg = wlan = web_quiet = make_room = is_oom = ph_on = ph_off = None  # (from core.py: bind)
 
@@ -148,6 +148,7 @@ def tado_call(fn, *a):
         return fn(*a)
     finally:
         ph_off(6)
+        tlsres.take()  # (done, or failed: the block held for TLS back; not while the night's kept-open connection is)
 
 
 def tado_token():
@@ -225,9 +226,9 @@ async def tado_fetch():
         s['names'] = dict((str(r['id']), str(r.get('name') or r['id'])[:40]) for r in rooms)
         tado_st['now'] = (int(time.time()), tado.now_parse(rooms))  # (each room now: the same answer)
         s['gen'] = 'x'
-    except tado.Limit:
-        raise
-    except Exception:
+    except OSError as ex:
+        if not str(ex).startswith('tado said 4'):  # (short of memory, a dropped connection: not a V3+ home. Only tado
+            raise                                  # saying no to the hops room list means the older zones instead)
         zs = tado_get(tado.API, '/api/v2/homes/%d/zones' % s['home'], s, today)  # (V3+: zones)
         s['gen'] = 'v3'  # (no hops room list there: no 'now' readings, no hops schedules)
         s['names'] = dict((str(z['id']), str(z.get('name') or z['id'])[:40]) for z in zs if z.get('type') == 'HEATING')
@@ -242,6 +243,7 @@ async def tado_fetch():
         await tado_q_fill(s, today, sess)
     finally:
         sess.close()
+        tlsres.take()
     await tado_sched(s, today)
     tado.tidy(today)
 
@@ -435,4 +437,6 @@ async def tado_task():
                     gc.collect()
         except Exception as ex:
             print('tado task', repr(ex))
+        if not tado_st['busy']:
+            tlsres.take()  # (once a minute: the block held for TLS back, once a hole for it has come free)
         await asyncio.sleep(2 if tado_st['pending'] else 60)

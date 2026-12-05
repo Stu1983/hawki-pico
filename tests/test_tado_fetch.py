@@ -59,7 +59,7 @@ async def quiet():
 
 
 g = {'tado': TD, 'time': type('t', (), {'time': staticmethod(lambda: NOW[0])}), 'weather': __import__('weather'),
-     'web_quiet': quiet, 'tado_get': tado_get, 'tado_st': {}, 'gc': __import__('gc'), 'asyncio': asyncio, 'json': json, 'os': os}
+     'web_quiet': quiet, 'tado_get': tado_get, 'tlsres': __import__('tlsres'), 'tado_st': {}, 'gc': __import__('gc'), 'asyncio': asyncio, 'json': json, 'os': os}
 exec(compile(ast.Module(keep, []), 'core.py', 'exec'), g)
 os.chdir(tempfile.mkdtemp())
 TD.BACK = 10
@@ -97,6 +97,33 @@ n0 = len(asked)
 NOW[0] += 3600
 asyncio.run(g['tado_q_fill'](TD.load_state(), t2))
 ok(os.path.exists('tq_%d.bin' % (t2 - 3)) and 0 < len(asked) - n0 <= 3, 'a day of the last month without its 15 minutes: read again for them alone (%d requests)' % (len(asked) - n0))
+# the room list failing: short of memory is not a V3+ home (no fallback, no 'gen' change); tado saying 404 to it is
+FAIL_ROOMS = [None]
+real_get = tado_get
+
+
+def flaky_get(host, path, s, today, sess=None):
+    if path.endswith('/rooms') and FAIL_ROOMS[0]:
+        TD.spend(s, today)
+        raise FAIL_ROOMS[0]
+    if path.endswith('/zones'):
+        TD.spend(s, today)
+        return [{'id': 2, 'name': 'A', 'type': 'HEATING'}]
+    return real_get(host, path, s, today, sess)
+
+
+g['tado_get'] = flaky_get
+FAIL_ROOMS[0] = MemoryError('memory allocation failed')
+NOW[0] += 86400
+try:
+    asyncio.run(g['tado_fetch']())
+    ok(False, 'the room list short of memory: the run stops')
+except MemoryError:
+    ok(TD.load_state().get('gen') == 'x', 'the room list short of memory: the run stops, still a tado X home (no V3+ fallback)')
+FAIL_ROOMS[0] = OSError('tado said 404')
+asyncio.run(g['tado_fetch']())
+ok(TD.load_state().get('gen') == 'v3', 'tado saying 404 to the room list: the older zones instead (V3+)')
+g['tado_get'] = real_get
 used = s['used']
 ok(used[1] <= TD.BUDGET, 'never past the day\'s allowance (%d)' % used[1])
 
