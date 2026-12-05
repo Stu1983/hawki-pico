@@ -41,6 +41,35 @@ def wx_err(part, ex):
         wx_back[part] = b
 
 
+WX_KEPT = 'wxst.json'  # when the weather was last brought up to date, kept through a restart
+
+
+def wx_kept_load(now, today):
+    """What a restart would otherwise forget: the day the history was last brought up to date and when the forecast was
+    last fetched, so they aren't fetched again straight after every restart. Each fetch opens a secure connection to
+    Open-Meteo, which takes the Pico ~9 s (measured, v1.3.112: three 384-bit signature checks on its certificates), every
+    page waiting meanwhile. Only what makes sense is taken: nothing from the future (a clock that was wrong)."""
+    try:
+        with open(WX_KEPT) as f:
+            k = json.load(f)
+        d, t = k.get('done'), k.get('fat')
+    except (OSError, ValueError, AttributeError):
+        return
+    if isinstance(d, int) and d <= today and wx_state['done'] is None:
+        wx_state['done'] = d
+    if isinstance(t, (int, float)) and 0 < t <= now and not wx_state['fat']:
+        wx_state['fat'] = t
+
+
+def wx_kept_save():
+    try:
+        with open(WX_KEPT + '.tmp', 'w') as f:
+            json.dump({'done': wx_state['done'], 'fat': int(wx_state['fat'] or 0)}, f)
+        os.rename(WX_KEPT + '.tmp', WX_KEPT)
+    except OSError as ex:
+        print('weather kept', ex)
+
+
 def wx_due(part):
     b = wx_back.get(part)
     return b is None or mono_s() >= b[0]
@@ -59,7 +88,7 @@ def set_location(b):
     else:
         name = ''.join(c for c in str(b.get('name') or '') if ' ' <= c and c != '\x7f')[:60]
         cfg['wx'] = {'lat': num(b.get('lat'), -90, 90), 'lon': num(b.get('lon'), -180, 180), 'name': name}
-    for f in (weather.FILE, weather.FFILE, weather.NFILE, weather.WFILE, weather.FWFILE):
+    for f in (weather.FILE, weather.FFILE, weather.NFILE, weather.WFILE, weather.FWFILE, WX_KEPT):
         rm(f)  # a new place (or none): its history, forecast and usual weather are fetched afresh
     wx_state['done'] = None
     wx_state['errs'] = {}
@@ -104,12 +133,20 @@ async def weather_task():
                 print('weather normals', ex)
                 break
         await asyncio.sleep(5)
+    kept = False
     while True:
         w = cfg.get('wx')
         now = time.time()
         today = weather.day_of(now)
         yr = time.gmtime(now)[0]
         ready = w and now > 1.7e9 and wlan.isconnected()
+        if not kept and now > 1.7e9:
+            kept = True
+            wx_kept_load(now, today)  # (once the clock is right: what was fetched before this restart)
+        if wx_state['fat'] and wx_state['fat'] > now:
+            wx_state['fat'] = 0  # (the clock went back since: a mark from the future would hold the forecast up)
+        if wx_state['done'] is not None and wx_state['done'] > today:
+            wx_state['done'] = None
         if ready and wx_state['done'] != today and wx_due('archive'):
             have = None
             try:
@@ -131,6 +168,7 @@ async def weather_task():
                     await asyncio.sleep(1)
                 if cfg.get('wx') is w and len(todo) <= 6:
                     wx_state['done'] = today
+                    wx_kept_save()
                 wx_err('archive', None)
             except Exception as ex:
                 wx_err('archive', ex)
@@ -144,6 +182,7 @@ async def weather_task():
                     weather.save(got[0], weather.FFILE)
                     weather.save_w(got[1], weather.FWFILE)  # (replaced whole, as the temperatures: the page takes a day's wind from where it took its temperature)
                     wx_state['fat'] = time.time()
+                    wx_kept_save()
                 wx_err('forecast', None)
             except Exception as ex:
                 wx_err('forecast', ex)
