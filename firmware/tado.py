@@ -846,12 +846,34 @@ RKEEP = (('id',), ('name',), ('sensorDataPoints', 'insideTemperature', 'value'),
 # now_parse and the room names use, of a 9 KB reply for 18 rooms read every 15 minutes: never joined whole nor decoded)
 
 
+DKEEP = (('rooms', 'roomId'), ('rooms', 'devices', 'type'))  # (hops /roomsAndDevices: each room's devices' types only)
+KINDS = {'RU04': 'wall', 'SU04': 'sensor'}  # (tado X: RU04 a wall thermostat, SU04 a free-standing sensor; VA04 a radiator valve)
+
+
+def kinds_parse(j):
+    """hops /roomsAndDevices -> {room: 'wall' | 'sensor' | 'valves'}: what the room is run by (a wall thermostat before a
+    free-standing sensor before its radiator valves). A wall thermostat asks the boiler straight away where radiator valves
+    mostly only open first (measured on a house: 45% of calls asked the boiler against 12%)."""
+    out = {}
+    for r in (j or {}).get('rooms') or ():
+        try:
+            ts = [d.get('type') for d in r.get('devices') or ()]
+            k = 'wall' if 'RU04' in ts else 'sensor' if 'SU04' in ts else 'valves' if 'VA04' in ts else None
+            if k:  # (no devices, or none of these: not said rather than guessed)
+                out[str(r['roomId'])] = k
+        except (KeyError, TypeError, AttributeError):
+            continue
+    return out
+
+
 def keep_for(path):
     """What to keep of a reply, by its path: a day report's KEEP, the hops room list's RKEEP, else None (all of it)."""
     p = path.split('?')[0]
     q = p.split('/')
     if p.endswith('/dayReport'):
         return KEEP
+    if len(q) == 4 and q[1] == 'homes' and q[2].isdigit() and q[3] == 'roomsAndDevices':
+        return DKEEP
     return RKEEP if len(q) == 4 and q[1] == 'homes' and q[2].isdigit() and q[3] == 'rooms' else None
 
 

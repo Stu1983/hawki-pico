@@ -245,6 +245,7 @@ async def tado_fetch():
         sess.close()
         tlsres.take()
     await tado_sched(s, today)
+    await tado_kinds(s, today)
     tado.tidy(today)
 
 
@@ -342,11 +343,48 @@ async def tado_sched(s, today):
             print('tado schedule', rid, repr(ex))
         gc.collect()
     if out:
+        try:
+            with open(tado.SCHED) as f:
+                k = json.load(f).get('_kinds')  # (each room's kind, read on its own: kept)
+            if k:
+                out['_kinds'] = k
+        except (OSError, ValueError, AttributeError):
+            pass
         with open(tado.SCHED + '.tmp', 'w') as f:
             json.dump(out, f)
         os.rename(tado.SCHED + '.tmp', tado.SCHED)
     s['sched_at'] = today  # (tried this week, whatever came of it: never a request a room every night)
     tado.save_state(s)
+
+
+async def tado_kinds(s, today):
+    # what each room is run by (wall thermostat, free-standing sensor, radiator valves), once a week: one request; kept
+    # in the schedules' file as '_kinds' for the Rooms page (a room's calls read differently by its kind)
+    if today - (s.get('kinds_at') or 0) < 7 or s.get('gen') != 'x':
+        return
+    if tado.budget(s) - (s['used'][1] if s['used'][0] == today else 0) < 10:
+        return
+    s['kinds_at'] = today  # (tried this week, whatever comes of it)
+    tado.save_state(s)
+    await web_quiet()
+    try:
+        k = tado.kinds_parse(tado_get(tado.HOPS, '/homes/%d/roomsAndDevices' % s['home'], s, today))
+    except tado.Limit:
+        raise
+    except Exception as ex:
+        print('tado kinds', repr(ex))
+        return
+    if not k:
+        return
+    try:
+        with open(tado.SCHED) as f:
+            sc = json.load(f)
+    except (OSError, ValueError):
+        sc = {}
+    sc['_kinds'] = k
+    with open(tado.SCHED + '.tmp', 'w') as f:
+        json.dump(sc, f)
+    os.rename(tado.SCHED + '.tmp', tado.SCHED)
 
 
 async def tado_now():

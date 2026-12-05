@@ -227,5 +227,10 @@ d = tempfile.mkdtemp()
 with open(d + '/' + T.SFILE, 'w') as f:
     json.dump({'done': [5, 3, 4, 9], 'used': [0, 0]}, f)
 ok(T.load_state(d)['done'] == [[3, 5], [9, 9]], "an old state file's list of days: read as runs")
+# each room's kind (hops /roomsAndDevices): a wall thermostat before a free-standing sensor before radiator valves
+j = {'rooms': [{'roomId': 2, 'devices': [{'type': 'RU04'}, {'type': 'VA04'}]}, {'roomId': 40, 'devices': [{'type': 'SU04'}, {'type': 'VA04'}]},
+               {'roomId': 5, 'devices': [{'type': 'VA04'}]}, {'roomId': 7, 'devices': []}, {'bad': 1}], 'otherDevices': [{'type': 'IB02'}]}
+ok(T.kinds_parse(j) == {'2': 'wall', '40': 'sensor', '5': 'valves'} and T.kinds_parse(None) == {}, 'each room\'s kind from its devices (wall thermostat, free-standing sensor, radiator valves); a room without devices not guessed')
+ok(T.keep_for('/homes/7/roomsAndDevices') == T.DKEEP, 'the rooms-and-devices reply read as it arrives, types only')
 print('\n%d failed' % fails if fails else '\nall passed')
 sys.exit(1 if fails else 0)
