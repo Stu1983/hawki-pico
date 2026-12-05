@@ -39,6 +39,22 @@ import bluetooth, binascii, json, time, network, machine, asyncio, gc, os, struc
 sys.modules['app'] = sys.modules.get(__name__) or sys.modules.get('app')  # (loaded by app.py, the front door: maintenance
 # scripts that look for the app as sys.modules['app'] get this module, as before the split)
 import tlsres; tlsres.take()  # (memory for TLS held from the very start, while it is still whole: tlsres.py)
+GC_EVERY = 8192  # (collect after every 8 KB allocated, not only when memory runs out: see gc_every())
+
+
+def gc_every():
+    # MicroPython collects only when an allocation fails, unless told otherwise: the heap then fills right up with
+    # garbage among the live objects before anything is freed, each new long-lived object lands higher and higher
+    # (the low holes still hold garbage), and the free space at the top ends up dotted with small objects every KB or
+    # two. Collecting every GC_EVERY bytes keeps new objects in the low holes and the top in one piece (v1.3.75,
+    # measured on the Pico: see the commit).
+    try:
+        gc.threshold(GC_EVERY)
+    except Exception:
+        pass
+
+
+gc_every()
 from hawki_decode import decode, mfr_from_adv
 from tankcalc import reading, litres, litres_many, link, restore_groups, SHAPES, below, above, tank_equiv, total, whole
 import histstore
