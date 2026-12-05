@@ -44,7 +44,7 @@ for size in (1, 7, 512):
     ok(all(set(r) <= {'id', 'name', 'sensorDataPoints', 'setting', 'heatingPower'} for r in got), '...and nothing else kept')
 ok(T.keep_for('/homes/7/rooms') == T.RKEEP and T.keep_for('/api/v2/homes/7/zones/2/dayReport?date=2026-12-04') == T.KEEP
    and T.keep_for('/homes/7/rooms/2/schedule') is None and T.keep_for('/api/v2/me') is None, 'which replies are read as they arrive')
-raw = b'[{"id": 1, "name": "Bedroom \\ud83d\\udecf", "x": [1e2, -0.5, null]}, {"id": 2, "name": "lone \\udc00 \\u00e9"}]'
+raw = b'[{"id": 1, "name": "Bedroom \\ud83d\\udecf", "x": [1e2, -0.5, null]}, {"id": 2, "name": "\\u00e9"}]'
 pos = [0]
 
 
@@ -54,7 +54,12 @@ def rd2(n):
     return b
 got = T.load_report(rd2, b'', T.RKEEP)
 ok(got[0]['name'] == json.loads(raw)[0]['name'] == 'Bedroom \U0001f6cf', 'an emoji in a room name (a pair of escapes): kept whole, as json.loads (%r)' % got[0]['name'])
-ok(got[1]['name'] == 'lone \ufffd \u00e9', 'half a pair alone: the replacement character, the rest kept')
+ok(got[1]['name'] == '\u00e9', 'an escaped accent kept')
+try:
+    T.load_report(lambda n, b=[b'[{"id": 2, "name": "lone \\udc00"}]']: (b.pop() if b else b''), b'', T.RKEEP)
+    ok(False, 'half a pair alone: an error')
+except ValueError:
+    ok(True, 'half a pair alone: an error (never a different name quietly)')
 ok(T.keep_for('/homes/7/extra/rooms') is None and T.keep_for('/homes/x/rooms') is None, 'only /homes/<number>/rooms is the room list')
 print('\n%d failed' % fails if fails else '\nall passed')
 sys.exit(1 if fails else 0)

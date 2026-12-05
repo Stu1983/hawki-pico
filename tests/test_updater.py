@@ -43,12 +43,20 @@ def release(ver, files, corrupt=None, tamper=False, unsigned=False):
     return json.dumps(out).encode(), served
 
 
-def serve(raw, served):
-    def _get(path, sink=None, limit=200000):
+def serve(raw, served, chunk=7):
+    def _get(path, sink=None, limit=200000, load=None):
         n = path.rsplit('/', 1)[1]
         b = raw if n == 'manifest.json' else served[n]
         if len(b) > limit:
             raise OSError('file too big')
+        if load:  # (read as it arrives, a few bytes at a time, as _get1 hands it over)
+            pos = [0]
+
+            def rd(k):
+                c = b[pos[0]:pos[0] + min(k, chunk)]
+                pos[0] += len(c)
+                return c
+            return load(rd)
         if sink:
             sink(b)
             return len(b)
@@ -367,11 +375,11 @@ def test_leftovers_tidied():
     real_get = updater._get
     n = [0]
 
-    def cut(path, sink=None, limit=200000):
+    def cut(path, sink=None, limit=200000, load=None):
         n[0] += 1
         if n[0] == 3:
             raise KeyboardInterrupt('power cut')
-        return real_get(path, sink, limit)
+        return real_get(path, sink, limit, load)
     updater._get = cut
     try:
         updater.install(m, '1.0.0')
@@ -507,9 +515,9 @@ def test_only_changed_files():
     m = updater.check('1.0.0')['manifest']
     real_get, fetched = updater._get, []
 
-    def spy(path, sink=None, limit=200000):
+    def spy(path, sink=None, limit=200000, load=None):
         fetched.append(path.rsplit('/', 1)[1])
-        return real_get(path, sink, limit)
+        return real_get(path, sink, limit, load)
     updater._get = spy
     updater.install(m, '1.0.0')
     ok_files = sorted(fetched)
@@ -555,7 +563,7 @@ def test_one_tls_context_per_install():
             pass
     open('ca.pem', 'wb').write(b'x')
 
-    def get(path, sink=None, limit=200000):
+    def get(path, sink=None, limit=200000, load=None):
         updater._ctx()
         b = served[path.rsplit('/', 1)[1]]
         sink(b)
@@ -569,6 +577,51 @@ def test_one_tls_context_per_install():
     assert updater._CTX == [None, False], 'not kept after the install'
 
 
+def test_manifest_streamed():
+    # v1.3.72: the manifest read as it arrives, only its signed part kept: the same trusted body; a doctored readable
+    # copy beside it is never used; a tampered signed body still refused; without jsonstream.py, read whole as before
+    setup(OLD)
+    raw, served = release('1.0.1', NEW)
+    whole = updater.parse(raw)
+    for chunk in (1, 5, 512):
+        serve(raw, served, chunk)
+        ok_ = updater.check('1.0.0')
+        assert ok_['manifest'] == whole and ok_['newer'] and ok_['latest'] == '1.0.1', chunk
+    m = json.loads(raw)
+    m['files'] = {'app.py': ['0' * 64, 1]}
+    m['version'] = '9.9.9'
+    serve(json.dumps(m).encode(), served)
+    assert updater.check('1.0.0')['manifest'] == whole, 'the readable copy is never used'
+    m = json.loads(raw)
+    m['signed']['body'] = m['signed']['body'].replace('1.0.1', '1.0.2')
+    serve(json.dumps(m).encode(), served)
+    try:
+        updater.check('1.0.0')
+        raise AssertionError('a tampered signed body was accepted')
+    except ValueError:
+        pass
+    serve(raw + b' junk', served)
+    try:
+        updater.check('1.0.0')
+        raise AssertionError('junk after the manifest was accepted')
+    except ValueError:
+        pass
+    import builtins
+    real_import = builtins.__import__
+
+    def no_js(name, *a, **k):
+        if name == 'jsonstream':
+            raise ImportError(name)
+        return real_import(name, *a, **k)
+    builtins.__import__ = no_js
+    try:
+        serve(raw, served)
+        assert updater.check('1.0.0')['manifest'] == whole, 'without jsonstream.py: read whole'
+    finally:
+        builtins.__import__ = real_import
+    print('ok   the manifest read as it arrives: the same trusted body, the readable copy ignored, tampering refused')
+
+
 def test_built_copy_counts_as_its_download():
     # app.py deletes X.mpy.html once it has copied it to b/X.mpy: an unchanged module isn't fetched again
     built = b'M' + bytes([6, 0, 31]) + b'core'
@@ -579,7 +632,7 @@ def test_built_copy_counts_as_its_download():
     raw, served = release('1.0.1', dict(NEW, **{'core.py': b'src', 'core.mpy.html': built}))
     serve(raw, served)
     real = updater._get
-    updater._get = lambda path, sink=None, limit=200000: (got.append(path.rsplit('/', 1)[1]), real(path, sink, limit))[1]
+    updater._get = lambda path, sink=None, limit=200000, load=None: (got.append(path.rsplit('/', 1)[1]), real(path, sink, limit, load))[1]
     updater.install(updater.check('1.0.0')['manifest'], '1.0.0')
     assert 'core.mpy.html' not in got and 'core.py' not in got, got
     assert not os.path.exists('core.mpy.html') and read('b/core.mpy') == built
@@ -588,7 +641,7 @@ def test_built_copy_counts_as_its_download():
     got.clear()
     serve(raw, served)
     real = updater._get
-    updater._get = lambda path, sink=None, limit=200000: (got.append(path.rsplit('/', 1)[1]), real(path, sink, limit))[1]
+    updater._get = lambda path, sink=None, limit=200000, load=None: (got.append(path.rsplit('/', 1)[1]), real(path, sink, limit, load))[1]
     updater.install(updater.check('1.0.0')['manifest'], '1.0.0')
     assert 'core.mpy.html' in got and read('core.mpy.html') == built
 
@@ -615,6 +668,7 @@ def test_room_needed():
 
 if __name__ == '__main__':
     test_signature(); test_rejects_unsigned_tampered_and_protected(); test_update_rollback_commit()
+    test_manifest_streamed()
     test_bad_download_changes_nothing(); test_power_cut_mid_swap(); test_boot_loop_rolls_back(); test_refuses_without_new_recovery_files(); test_one_install_at_a_time(); test_old_main_py_refused(); test_swap_error_is_undone_at_once(); test_out_of_memory_retried(); test_https_github()
     test_power_cut_during_commit(); test_undo_keeps_journal_when_a_restore_fails(); test_unreadable_journal(); test_leftovers_tidied(); test_journal_write_failure_leaves_nothing()
     test_power_cut_during_undo(); test_commit_keeps_backups_if_journal_stays(); test_undo_with_a_stuck_journal_does_not_loop()

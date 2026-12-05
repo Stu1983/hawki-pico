@@ -91,13 +91,13 @@ def _oom(ex):
     return isinstance(ex, MemoryError) or isinstance(ex, OSError) and (getattr(ex, 'errno', None) == 12 or bool(ex.args and ex.args[0] == 12))
 
 
-def _get(path, sink=None, limit=200000):
+def _get(path, sink=None, limit=200000, load=None):
     """HTTPS GET https://HOST/path. Returns the body, or feeds it to sink(chunk) and returns its size.
     TLS needs one big unbroken block of memory: collect first, and try once more if it still ran out."""
     for attempt in (0, 1):
         gc.collect()
         try:
-            return _get1(path, sink, limit)
+            return _get1(path, sink, limit, load=load) if load else _get1(path, sink, limit)
         except Exception as ex:
             if attempt or sink or not _oom(ex):  # (a file being written is retried by install(), from scratch)
                 raise
@@ -117,7 +117,8 @@ def _within(s, raw, t0, deadline, what, cap=20):
             pass
 
 
-def _get1(path, sink, limit, deadline=120):
+def _get1(path, sink, limit, deadline=120, load=None):
+    # load: read the body as it arrives (load(rd) -> the value), never joined: the manifest (see check)
     t0 = time.time()
     ai = socket.getaddrinfo(HOST, 443, 0, socket.SOCK_STREAM)[0]
     s = socket.socket(ai[0], socket.SOCK_STREAM, ai[2])
@@ -142,6 +143,22 @@ def _get1(path, sink, limit, deadline=120):
         status = int(head.split(b' ', 2)[1])
         if status != 200:
             raise OSError('GitHub said %d for %s' % (status, path))
+        if load:
+            got = [len(body)]
+
+            def rd(n, first=[body]):
+                if first[0]:  # (what came with the headers, first)
+                    b, first[0] = first[0], b''
+                    return b
+                _within(s, raw, t0, deadline, 'GitHub')
+                b = (s.read if hasattr(s, 'read') else s.recv)(n)
+                got[0] += len(b)
+                if got[0] > limit:
+                    raise OSError('file too big')
+                return b
+            if got[0] > limit:
+                raise OSError('file too big')
+            return load(rd)
         out, n = [], 0
         while True:
             if body:
@@ -174,8 +191,8 @@ def ok_name(n):
 
 
 def parse(raw):
-    """Signed manifest text -> trusted body dict, or raise."""
-    m = json.loads(raw)
+    """Signed manifest text (or the manifest already decoded: a dict) -> trusted body dict, or raise."""
+    m = raw if isinstance(raw, dict) else json.loads(raw)
     s = m.get('signed') or {}
     body = s.get('body')
     if not isinstance(body, str) or not verify(body.encode(), s.get('sig')):
@@ -190,8 +207,25 @@ def parse(raw):
     return b
 
 
+def _load_signed(rd):
+    # the manifest read as it arrives, keeping only its signed part: the readable copy of the file list beside it (half
+    # the file) is never built, nor the reply joined into one block (v1.3.72). Without jsonstream.py (the updater must
+    # work whatever else is on the flash): read whole, as before.
+    try:
+        import jsonstream
+    except ImportError:
+        b = []
+        while True:
+            c = rd(1024)
+            if not c:
+                break
+            b.append(c)
+        return json.loads(b''.join(b))
+    return jsonstream.load(rd, b'', (('signed',),), (), True)
+
+
 def check(current):
-    m = parse(_get('/%s/%s/manifest.json' % (REPO, BRANCH), limit=20000))
+    m = parse(_get('/%s/%s/manifest.json' % (REPO, BRANCH), limit=20000, load=_load_signed))
     return {'current': current, 'latest': m['version'], 'notes': m.get('notes', ''),
             'newer': vtuple(m['version']) > vtuple(current), 'verified': True, 'manifest': m}
 

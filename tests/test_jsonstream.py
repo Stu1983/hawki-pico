@@ -63,6 +63,70 @@ try:
     ok(False, 'whole: junk after the value is an error')
 except ValueError:
     ok(J.load(reader(b'{"a": 1}  \n', 3), b'', None, (), True) == {'a': 1} and J.load(reader(b'7 ', 3), b'', None, (), True) == 7, 'whole: junk after the value is an error, white space is fine')
+# as strict as json.loads: every document it refuses is refused, skipped parts included (the updater relies on this)
+bad = [b'{"a": "\\v"}', b'{"a": 1 "b": 2}', b'{"a": 1,}', b'[1,]', b'[,1]', b'{,"a": 1}', b'{"a" 1}', b'[1 2]',
+       b'{"a": tru}', b'{"a": nul}', b'[01]', b'[1.]', b'[.5]', b'[+1]', b'[1e]', b'[-]', b'["\\udc00"]', b'["\\ud800\\u0041"]',
+       b'["\\ud800"]', b'["a\x01"]', b'["\\u12g4"]', b'["\\u+123"]', b'["\xff"]', b'["\xc3"]', b'{"a": [1, 2}', b'[NaN]',
+       b'{1: 2}', b'{"a": 1} 2', b'[1]]', b'["\xe0\x80\x80"]', b'["\xf0\x80\x80\x80"]', b'["\xf4\x90\x80\x80"]',
+       b'["\xed\xa0\x80"]', b'["\xc0\xaf"]', b'["\xc1\xbf"]', b'["\xf5\x80\x80\x80"]']
+refused = []
+for b in bad:
+    for keep in (None, (('zz',),)):  # (kept, and skipped)
+        try:
+            J.load(reader(b, 3), b'', keep, (), True)
+            refused.append((b, keep))
+        except ValueError:
+            pass
+ok(not refused, 'invalid JSON refused, kept or skipped (%d cases): %s' % (len(bad), refused[:3]))
+same, extra = True, []
+docs = [json.dumps(val()).encode() for _ in range(60)]
+for d in docs:
+    for i in range(len(d)):
+        for x in (b'"', b',', b'\\', b'}', b']', b'0', b'.', b'e', b' ', b'\x01', b'\xff', b'\xe0', b'\xed', b'\xf4', b'\x80'):
+            m = d[:i] + x + d[i + 1:]
+            try:
+                want = json.loads(m)
+                if '\ud800' <= str(want) and any(0xD800 <= ord(ch) < 0xE000 for ch in json.dumps(want, ensure_ascii=False)):
+                    continue
+            except (ValueError, UnicodeDecodeError, RecursionError):
+                want = ValueError
+            try:
+                got = J.load(reader(m, 7), b'', None, (), True)
+            except ValueError:
+                got = ValueError
+            try:
+                J.load(reader(m, 5), b'', (('zz',),), (), True)  # (everything skipped: refused all the same)
+                skipped_ok = True
+            except ValueError:
+                skipped_ok = False
+            if want is ValueError and (got is not ValueError or skipped_ok):
+                extra.append(m)
+            elif want is not ValueError and got is not ValueError and got != want:
+                same = False
+ok(not extra, 'single-byte mutations of 60 documents: nothing json.loads refuses is accepted (%s)' % extra[:3])
+ok(same, '...and where both accept, the same value')
+# UTF-8 in strings (skipped ones too): every 2-byte sequence, and every lead with every second byte for 3 and 4
+diff = []
+seqs = [bytes([a, b]) for a in range(0x80, 0x100) for b in range(0x100)]
+seqs += [bytes([a, b, 0x80]) for a in range(0xE0, 0xF0) for b in range(0x100)]
+seqs += [bytes([a, b, 0x80, 0x80]) for a in range(0xF0, 0xF8) for b in range(0x100)]
+for q in seqs:
+    try:
+        q.decode()
+        want = True
+    except UnicodeDecodeError:
+        want = False
+    doc = b'{"z": "' + q + b'"}'
+    if b'"' in q[1:] or b'\\' in q[1:]:
+        continue
+    try:
+        J.load(reader(doc, 512), b'', (('zz',),), (), True)
+        got = True
+    except ValueError:
+        got = False
+    if got != want:
+        diff.append(q)
+ok(not diff, 'UTF-8 checked as strictly as Python decodes it, for %d byte sequences (%s)' % (len(seqs), diff[:3]))
 # weather.get_json against a fake server
 import weather as W
 days = ['2026-%02d-%02d' % (m, d) for m in range(1, 13) for d in range(1, 29)]

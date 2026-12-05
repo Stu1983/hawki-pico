@@ -42,43 +42,107 @@ class _Reader:
         return c
 
 
+_HEX = b'0123456789abcdefABCDEF'
+_ESC = {34: 34, 92: 92, 47: 47, 98: 8, 102: 12, 110: 10, 114: 13, 116: 9}
+
+
+def _hex4(r):
+    b = bytes([r.ch(), r.ch(), r.ch(), r.ch()])
+    for x in b:
+        if x not in _HEX:
+            raise ValueError('bad JSON: a \\u escape')
+    return int(b, 16)
+
+
 def _string(r, keep):
+    # as strict as json.loads (v1.3.72: the updater reads its manifest with this): only JSON's escapes, no control
+    # characters, no half of a surrogate pair alone, UTF-8 that is whole (checked even for strings skipped)
     out = bytearray() if keep else None
+    more, lo, hi = 0, 0x80, 0xBF  # (UTF-8 continuation bytes still due, and the range the next one must be in)
     while True:
         c = r.ch()
-        if c == 34:  # "
+        if more:
+            if not lo <= c <= hi:
+                raise ValueError('bad JSON: not UTF-8')
+            more, lo, hi = more - 1, 0x80, 0xBF
+        elif c >= 0x80:
+            more = 1 if 0xC2 <= c < 0xE0 else 2 if 0xE0 <= c < 0xF0 else 3 if 0xF0 <= c < 0xF5 else -1
+            if more < 0:
+                raise ValueError('bad JSON: not UTF-8')
+            # (the second byte's own limits: no overlong forms, no surrogates, nothing past U+10FFFF)
+            lo, hi = {0xE0: (0xA0, 0xBF), 0xED: (0x80, 0x9F), 0xF0: (0x90, 0xBF), 0xF4: (0x80, 0x8F)}.get(c, (0x80, 0xBF))
+        elif c == 34:  # "
             return out.decode() if keep else None
-        if c == 92:  # backslash
+        elif c < 32:
+            raise ValueError('bad JSON: a control character in a string')
+        elif c == 92:  # backslash
             c = r.ch()
             if c == 117:  # \uXXXX
-                h = int(bytes([r.ch(), r.ch(), r.ch(), r.ch()]), 16)
+                h = _hex4(r)
                 if 0xD800 <= h < 0xDC00:  # (the first half of a pair: an emoji in a room's name, say)
-                    if r.ch() == 92 and r.ch() == 117:
-                        lo = int(bytes([r.ch(), r.ch(), r.ch(), r.ch()]), 16)
-                        h = 0x10000 + ((h - 0xD800) << 10) + (lo - 0xDC00) if 0xDC00 <= lo < 0xE000 else 0xFFFD
-                    else:
-                        raise ValueError('bad JSON')
+                    if r.ch() != 92 or r.ch() != 117:
+                        raise ValueError('bad JSON: half a surrogate pair')
+                    lo = _hex4(r)
+                    if not 0xDC00 <= lo < 0xE000:
+                        raise ValueError('bad JSON: half a surrogate pair')
+                    h = 0x10000 + ((h - 0xD800) << 10) + (lo - 0xDC00)
                 elif 0xDC00 <= h < 0xE000:
-                    h = 0xFFFD  # (a second half alone)
+                    raise ValueError('bad JSON: half a surrogate pair')
                 if keep:
                     out.extend(chr(h).encode())
                 continue
-            c = {98: 8, 102: 12, 110: 10, 114: 13, 116: 9}.get(c, c)
+            if c not in _ESC:
+                raise ValueError('bad JSON: an escape')
+            c = _ESC[c]
         if keep:
             out.append(c)
 
 
+def _number(t):
+    # JSON's number syntax exactly: -?(0|[1-9][0-9]*)(.[0-9]+)?([eE][+-]?[0-9]+)?
+    i, n = 0, len(t)
+    if i < n and t[i] == '-':
+        i += 1
+    if i < n and t[i] == '0':
+        i += 1
+    elif i < n and '1' <= t[i] <= '9':
+        while i < n and '0' <= t[i] <= '9':
+            i += 1
+    else:
+        return False
+    if i < n and t[i] == '.':
+        i += 1
+        j = i
+        while i < n and '0' <= t[i] <= '9':
+            i += 1
+        if i == j:
+            return False
+    if i < n and t[i] in 'eE':
+        i += 1
+        if i < n and t[i] in '+-':
+            i += 1
+        j = i
+        while i < n and '0' <= t[i] <= '9':
+            i += 1
+        if i == j:
+            return False
+    return i == n
+
+
 def _value(r, c, path, mode, keep, drop):
     """The value starting with character c: built (mode 2), looked inside (1) or skipped (0); returns (value, the
-    character after it if one had to be read to find its end, else None)."""
+    character after it if one had to be read to find its end, else None). Anything json.loads would refuse is an error,
+    skipped parts too."""
     if c == 34:
         return _string(r, mode), None
     if c == 123:  # {
         out = {} if mode else None
         c = r.nb()
-        while c != 125:
-            if c == 44:
-                c = r.nb()
+        if c == 125:
+            return out, None
+        while True:
+            if c != 34:
+                raise ValueError('bad JSON: a key')
             k = _string(r, True)
             if r.nb() != 58:
                 raise ValueError('bad JSON')
@@ -90,13 +154,17 @@ def _value(r, c, path, mode, keep, drop):
                 out[k] = v
             if c is None:
                 c = r.nb()
-        return out, None
+            if c == 125:
+                return out, None
+            if c != 44:
+                raise ValueError('bad JSON: , or } expected')
+            c = r.nb()
     if c == 91:  # [
         out = [] if mode else None
         c = r.nb()
-        while c != 93:
-            if c == 44:
-                c = r.nb()
+        if c == 93:
+            return out, None
+        while True:
             v, c = _value(r, c, path, mode, keep, drop)
             if c == -1:
                 raise ValueError('the reply ended early')
@@ -104,7 +172,13 @@ def _value(r, c, path, mode, keep, drop):
                 out.append(v)
             if c is None:
                 c = r.nb()
-        return out, None
+            if c == 93:
+                return out, None
+            if c != 44:
+                raise ValueError('bad JSON: , or ] expected')
+            c = r.nb()
+    if c in (44, 58, 93, 125, -1):
+        raise ValueError('bad JSON: a value expected')
     s = bytearray([c])  # a number, true, false or null: up to the next , } ] or space
     while True:
         c = r.ch(True)
@@ -113,11 +187,13 @@ def _value(r, c, path, mode, keep, drop):
         s.append(c)
     if c in (32, 9, 10, 13):
         c = r.nb(True)
-    if not mode:
-        return None, c
     t = s.decode()
     if t in ('true', 'false', 'null'):
-        return {'true': True, 'false': False, 'null': None}[t], c
+        return ({'true': True, 'false': False, 'null': None}[t] if mode else None), c
+    if not _number(t):
+        raise ValueError('bad JSON: %s' % t[:20])
+    if not mode:
+        return None, c
     return (float(t) if '.' in t or 'e' in t or 'E' in t else int(t)), c
 
 
