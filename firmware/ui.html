@@ -826,9 +826,30 @@ async function anLoad(mac,ck,get){const k=mac+'|'+ck;if(AN&&(AN.mac!==mac||AN.ck
  const id=ANW=++ANN;ANP={k,id,p:get().then(a=>{if(ANW===id){AN=a;ANF=null}},e=>{if(ANW===id)ANF={k,at:Date.now()/1000}}).finally(()=>{if(ANP&&ANP.id===id)ANP=null})};
  return ANP.p}
 /* the forecast for the dashboard: worked out again only when something it uses changed (the view and its settings, the readings, the live level, the weather, the reorder level), or every 10 minutes; each caller gets its own copy (dash() clears fc on its copy) */
-let AC=null;function anCached(vk,P,o,WV){const a=P[0]||[0,0],z=P[P.length-1]||[0,0],k=[vk,AN&&AN.t,P.length,a[0],Math.round(z[0]/300),z[1],o.reserve,o.yearL,WV&&WV.heat?WXC.key+WXC.at:'-',Math.floor(o.now/600),new Date(o.now*1000).toDateString()].join('|');  /* (the live reading's time is rebuilt from its age each poll, so it jitters by milliseconds: rounded; and a new local day is a new forecast) */
+let AC=null;function anCached(vk,P,o,WV){const a=P[0]||[0,0],z=P[P.length-1]||[0,0],k=[vk,AN&&AN.t,P.length,a[0],Math.round(z[0]/300),z[1],o.reserve,o.yearL,WV&&WV.heat?WXC.key+WXC.at:'-',o.blend?'b'+HB.at:'-',Math.floor(o.now/600),new Date(o.now*1000).toDateString()].join('|');  /* (the live reading's time is rebuilt from its age each poll, so it jitters by milliseconds: rounded; and a new local day is a new forecast) */
  if(!AC||AC.k!==k)AC={k,A:analyse(P,o)};return Object.assign({},AC.A)}
-function anReset(){AN=ANF=ANP=null;ANW=0}  /* the history changed (backup imported, another tank): forget it all, including a download still on its way */
+function anReset(){AN=ANF=ANP=null;ANW=0}
+/* the house's heating, for the forecast's daily oil (common.js: analyse's o.blend): the burner's firing hours and tado's
+   hours asked, whole days, fetched at most every 10 minutes while either is set up; null without both */
+let HB={at:0,days:null,p:null,k:'',ok:false};
+async function heatBlend(S){const on=S&&(S.boiler&&S.boiler.on||S.tado&&S.tado.on);if(!on)return null;const nw=Date.now()/1000;
+ /* fetched again after 10 minutes, on a new day (yesterday is then whole), after the Pico restarted, and a minute after a failure */
+ const k=new Date(nw*1000).toDateString()+'|'+(S.update&&S.update.boot);if(HB.k===k&&nw-HB.at<(HB.ok?600:60))return HB.days;if(HB.p&&HB.pk===k)return HB.p;
+ const get=u=>{const c=typeof AbortController!=='undefined'?new AbortController():null,tm=c&&setTimeout(()=>c.abort(),20000);
+  return fetch(u,c?{signal:c.signal}:{}).then(r=>{if(!r.ok)throw new Error(r.status);return r.arrayBuffer()}).finally(()=>tm&&clearTimeout(tm))};
+ HB.p=Promise.all([get('/api/boiler'),get('/api/boiler?f=h'),get('/api/tado?f=h')]).then(([b,bh,th])=>{const BL=boilParse(b,bh),TH=tadoParse(th),
+   d=heatDays(Object.keys(BL.d).length||Object.keys(BL.e).length?BL:null,Object.keys(TH).length?TH:null,nw,400);
+   const days=Object.keys(d.boiler).length&&Object.keys(d.tado).length?d:null;if(HB.pk===k)HB={at:nw,k,ok:true,days,p:null,pk:''};return days})
+  .catch(()=>{if(HB.pk===k)HB={at:nw,k,ok:false,days:null,p:null,pk:''};return null});  /* (a fetch from before a new day or a restart: its answer goes only to its own caller) */
+ HB.pk=k;return HB.p}
+/* the blend for a view: the house's heating stands for the oil of the whole house, so only for a view of every tank
+   together (or the only tank): today's settings can't say which tanks fed the house months ago, and an isolated tank's
+   held level would read as no oil used while the heating ran from the other */
+function blendFor(S,ts){if(!S||!S.tanks||!S.tanks.length)return false;const macs=new Set(ts.map(t=>t.mac));
+ /* every tank in use in the view (a switched-off one's readings count for nothing anyway), and one of them not isolated */
+ return S.tanks.every(t=>macs.has(t.mac)||modeOf(t.cfg)==='off')&&ts.some(t=>modeOf(t.cfg)!=='off'&&!t.cfg.isolated)}
+function blendNote(A){const b=A&&A.blend;if(!b)return['',''];const p=x=>Math.round(x*100)+'%';
+ return[' · tank + burner + tado','Each day\'s oil blended from the tank ('+p(b.w.tank)+'), the burner\'s firing time ('+p(b.w.boiler)+', at '+b.rates.boiler.toFixed(1)+' L an hour) and tado\'s heat demand ('+p(b.w.tado)+', at '+b.rates.tado.toFixed(2)+' L an hour asked): each weighted by how steady it has been over the last '+b.n+' days']}  /* the history changed (backup imported, another tank): forget it all, including a download still on its way */
 const anFailed=(mac,ck)=>!AN&&!!ANF&&ANF.k===mac+'|'+ck;
 /* "Looks like you've switched": the Pico saw a standby tank go down while the tank in use held steady. Only a hint: the button opens that tank's settings, nothing changes until it's saved. Its room is kept while any tank is on standby, so nothing below moves when it comes and goes */
 function swHint(){const el=$('d_sw'),h=S.switch,sb=S.tanks.some(x=>modeOf(x.cfg)==='standby'),to=h&&S.tanks.find(x=>x.mac===h.to),fr=h&&S.tanks.find(x=>x.mac===h.from);el.style.height=sb?'2.4em':'0';el.textContent='';if(!to||!fr)return;  /* one line, always the same height: the text is cut short (all of it on hover) rather than wrapping */
@@ -838,7 +859,7 @@ async function dash(){if(!S.update)return;await dlvLoad();swHint();const act=S.t
  if(S.primary==='all'&&act.length>1)return dashAll(act);const t=S.primary==='all'?act[0]:S.tanks.find(x=>x.mac===S.primary);
  $('d_name').textContent=t?t.name:S.tanks.length?'All tanks are off':'No tanks yet';
  $('navHist').href=t?'/history?mac='+okMac(t.mac):'/history';
- if(!t){ANK='none';  /* (an older render still loading stops: it would fill in a forecast for no tank) */['d_l','d_r','d_w','d_c'].forEach(i=>$(i).textContent='–');$('d_c2').textContent=$('d_c3').textContent=' ';$('d_l2').textContent=S.tanks.length?'Set a tank to In use: Tanks → Edit.':'Add a tank under Config → Sensors nearby.';$('d_r2').textContent=$('d_r3').textContent=$('d_w1').textContent=$('d_w2').textContent=$('d_w3').textContent=NB;DKEY='';drawTank(null);drawRate(null);drawLvl(null);return}
+ if(!t){ANK='none';  /* (an older render still loading stops: it would fill in a forecast for no tank) */['d_l','d_r','d_w','d_c'].forEach(i=>$(i).textContent='–');$('d_c2').textContent=$('d_c3').textContent=' ';$('d_l2').textContent=S.tanks.length?'Set a tank to In use: Tanks → Edit.':'Add a tank under Config → Sensors nearby.';$('d_r2').textContent=$('d_r3').textContent=$('d_w1').textContent=$('d_w2').textContent=$('d_w3').textContent=NB;$('d_r3').title='';DKEY='';drawTank(null);drawRate(null);drawLvl(null);return}
  const ck=JSON.stringify(t.cfg),fresh=AN&&AN.mac===t.mac&&AN.ck===ck&&Date.now()/1000-AN.t<600,vk=t.mac+'|'+ck;ANK=vk;if(fresh)ANW=0;
  const cv0=AN&&AN.mac===t.mac&&AN.ck===ck?AN.cv:null;  /* the curve only changes with the settings: keep it */
  if(!fresh)await anLoad(t.mac,ck,()=>Promise.all([fetch('/api/hist?mac='+okMac(t.mac)).then(r=>{if(!r.ok)throw Error(r.status);return r.arrayBuffer()}),cv0||fetch('/api/curve?mac='+okMac(t.mac)).then(r=>r.json())])
@@ -847,7 +868,7 @@ async function dash(){if(!S.update)return;await dlvLoad();swHint();const act=S.t
  const now=Date.now()/1000;let P=AN?AN.base.slice():[];
  if(t.level!=null&&t.age!=null&&t.age<1800&&t.level!==16383&&AN){const lt=now-t.age;if(!P.length||lt>P[P.length-1][0])P.push([lt,toL(t.level,AN.cv)])}  /* (only if newer than the last saved one) */
  if(t.cfg.isolated)P=holdIsolated(P,t.cfg.isolated);  /* valve closed: its readings never count as use */
- const WV=await wxLoad(S);if(ANK!==vk)return;const reserve=t.cfg.reserve_l??200,A=anCached(vk,P,{now,reserve,heat:WV&&WV.heat,wxName:WV&&WV.name,yearL:yearFor(S,[t.mac])},WV);
+ const WV=await wxLoad(S);if(ANK!==vk)return;const BD=blendFor(S,[t])?await heatBlend(S):null;if(ANK!==vk)return;const reserve=t.cfg.reserve_l??200,A=anCached(vk,P,{now,reserve,heat:WV&&WV.heat,wxName:WV&&WV.name,yearL:yearFor(S,[t.mac]),blend:BD},WV);
  // oil left (+ unusable)
  $('d_l').textContent=t.litres==null?'–':L0(t.litres);
  const u=t.unusable;$('d_l2').textContent=(t.percent!=null?t.percent+'% · ':'')+(u?'(+ '+(u[1]==='estimate'?'about ':'')+L0(u[0])+' unusable below the outlet)':'(unusable amount not set: Tanks → Edit)');
@@ -857,7 +878,7 @@ async function dash(){if(!S.update)return;await dlvLoad();swHint();const act=S.t
  const av=d=>ok&&A.avgs&&A.avgs[d]!=null?A.avgs[d].toFixed(1):'–',big3=ok&&A.avgs&&A.avgs[3]!=null;
  $('d_r').textContent=!ok?'–':(big3?A.avgs[3]:A.recent).toFixed(1)+' L/day';
  $('d_r2').textContent=ok?(big3?'3':+A.recentDays.toFixed(1))+'-day average':(P.length?'needs 2 days of readings':HF?'could not load the readings':'no readings yet');
- $('d_r3').textContent=ok?'7-day '+av(7)+' · '+(+A.recentDays.toFixed(1))+'-day '+A.recent.toFixed(1):' ';
+ {const bn=blendNote(ok?A:null);$('d_r3').textContent=ok?'7-day '+av(7)+' · '+(+A.recentDays.toFixed(1))+'-day '+A.recent.toFixed(1)+bn[0]:' ';$('d_r3').title=bn[1]}
  todayCost(A,ok,t?t.mac:null);
  const wt=$('d_wt');wt.className='card tile';const off=modeOf(t.cfg)==='off';  /* off: no forecast, no order date */
  if(fo&&!off){const c=A.fc,wk=x=>(x-now)/(7*DAY);
@@ -896,14 +917,14 @@ async function dashAll(ts){$('d_name').textContent=ts.length>2?'All tanks':'Both
    .then(got=>({mac:'all',ck,t:Date.now()/1000,cvs:got.map(g=>g[1]),bases:got.map(([buf,cv])=>parse(buf,cv.h).map(([ts,mm])=>[ts,toL(mm,cv)]))})));
  if(ANK!==vk)return;const HF=anFailed('all',ck);
  const now=Date.now()/1000,series=AN?AN.bases.map((b,k)=>{const s=b.slice(),t=ts[k];if(t.level!=null&&t.age!=null&&t.age<1800&&t.level!==16383)s.push([now-t.age,toL(t.level,AN.cvs[k])]);return s}):[];
- const P=AN?combine(series,ts.map(t=>t.cfg.isolated)):[],reserve=Math.max(...ts.map(t=>t.cfg.reserve_l??200)),WV=await wxLoad(S);if(ANK!==vk)return;const A=anCached(vk,P,{now,reserve,heat:WV&&WV.heat,wxName:WV&&WV.name,yearL:yearFor(S,ts.map(t=>t.mac))},WV);
+ const P=AN?combine(series,ts.map(t=>t.cfg.isolated)):[],reserve=Math.max(...ts.map(t=>t.cfg.reserve_l??200)),WV=await wxLoad(S);if(ANK!==vk)return;const BD=blendFor(S,ts)?await heatBlend(S):null;if(ANK!==vk)return;const A=anCached(vk,P,{now,reserve,heat:WV&&WV.heat,wxName:WV&&WV.name,yearL:yearFor(S,ts.map(t=>t.mac)),blend:BD},WV);
  const sum=f=>ts.reduce((a,t)=>a+(f(t)||0),0),lit=sum(t=>t.litres),cap=sum(t=>+t.cfg.capacity_l),un=sum(t=>t.unusable&&t.unusable[0]),known=ts.every(t=>t.litres!=null);
  $('d_l').textContent=known?L0(lit):'–';$('d_l2').textContent=(known&&cap?Math.round(lit/cap*1000)/10+'% · ':'')+ts.map(t=>t.name+' '+(t.litres==null?'–':L0(t.litres))+(modeOf(t.cfg)==='standby'?' (standby)':'')).join(' + ')+(un?' (+ about '+L0(un)+' unusable)':'');
  $('d_bar').style.width=(known&&cap?Math.max(0,Math.min(100,lit/cap*100)):0)+'%';
  const ok=A.recent!=null&&A.span>=2,av=d=>ok&&A.avgs&&A.avgs[d]!=null?A.avgs[d].toFixed(1):'–',big3=ok&&A.avgs&&A.avgs[3]!=null,fo=hasFc(A);fcSend('all',A,fo,reserve);
  $('d_r').textContent=!ok?'–':(big3?A.avgs[3]:A.recent).toFixed(1)+' L/day';
  $('d_r2').textContent=ok?(big3?'3':+A.recentDays.toFixed(1))+'-day average, both tanks':(P.length?'needs 2 days of readings':HF?'could not load the readings':'no readings yet');
- $('d_r3').textContent=ok?'7-day '+av(7)+' · '+(+A.recentDays.toFixed(1))+'-day '+A.recent.toFixed(1):' ';
+ {const bn=blendNote(ok?A:null);$('d_r3').textContent=ok?'7-day '+av(7)+' · '+(+A.recentDays.toFixed(1))+'-day '+A.recent.toFixed(1)+bn[0]:' ';$('d_r3').title=bn[1]}
  todayCost(A,ok,null);
  const wt=$('d_wt');wt.className='card tile';
  if(fo){const c=A.fc,wk=x=>(x-now)/(7*DAY);

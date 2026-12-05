@@ -215,6 +215,24 @@ function analyse(pts,o){
   for(let d=0,t=t0;d<nd;d++,t=addDays(t,1)){out.days[t]=per;if(nd>2)out.gap[t]=1}}
  /* the monthly totals only (never the forecast): days in a long gap with no midnight near a reading (one typed in weeks before the Pico's own, say), a straight line across it */
  const across=t=>{let lo=0,hi=n-1;while(lo<hi){const m=(lo+hi)>>1;if(pts[m][0]<t)lo=m+1;else hi=m}return lo>0&&pts[lo][0]>t?sm[lo-1]+(sm[lo]-sm[lo-1])*(t-pts[lo-1][0])/(pts[lo][0]-pts[lo-1][0]):null};
+ /* the daily oil blended from three sources (o.blend: {boiler: {day: firing h}, tado: {day: hours asked}}, the house's
+    whole days; v1.3.78): the burner's and tado's figures turned to litres by rates fitted to the tank over the last 120
+    days, each source's own noise found from the pairs (threeHat), and each tank day replaced by the weighted mean of
+    what it has (blendUse: the tank never under 15%, none over 70%), so everything from here on (months, the recent
+    rate, the weather fit, the forecast) works from the less noisy figures; out.tankDays keeps the tank's own. Not on
+    days in a long gap (estimated across it), and none at all without the three. */
+ out.tankDays=out.days;
+ if(o.blend&&o.blend.boiler&&o.blend.tado){const t1=midnight(tnow),ds=[];for(let t=addDays(t1,-120);t<t1;t=addDays(t,1))if(out.days[t]!=null&&!out.gap[t])ds.push(t);
+  /* a sudden loss (out.drops: a leak, a theft) is oil the heating never burnt: taken out of its day for the fit and the
+     blend, and put back after, so it is neither smoothed away nor counted as heating */
+  const lost={};for(const d of out.drops){const t=midnight(d.t-1);lost[t]=(lost[t]||0)+d.amt}  /* (the day whose fall it is: one at a midnight reading is the day before's, as the tank's own days have it) */
+  const tk={};for(const t in out.days)tk[t]=out.days[t]-(lost[t]||0);
+  const rb=useRate(tk,o.blend.boiler,ds),rt=useRate(tk,o.blend.tado,ds);
+  if(rb&&rt){const est={tank:tk,boiler:{},tado:{}};for(const t in o.blend.boiler)est.boiler[t]=o.blend.boiler[t]*rb.r;for(const t in o.blend.tado)est.tado[t]=o.blend.tado[t]*rt.r;
+   const vars=threeHat(est,ds);
+   if(vars){const all=Object.keys(out.days).map(Number).filter(t=>!out.gap[t]),b=blendUse(est,vars,all),nd=Object.assign({},out.days);let k=0;
+    for(const t of all)if(b[t]!=null&&(est.boiler[t]!=null||est.tado[t]!=null)){nd[t]=b[t]+(lost[t]||0);k++}
+    out.days=nd;out.blend={rates:{boiler:rb.r,tado:rt.r},w:blendWeights(vars,['tank','boiler','tado']),noise:{tank:Math.sqrt(vars.tank),boiler:Math.sqrt(vars.boiler),tado:Math.sqrt(vars.tado)},n:vars.n,days:k}}}}
  const fill={};for(let t=midnight(pts[0][0]);t<pts[n-1][0];t=addDays(t,1)){const t1=addDays(t,1);if(out.days[t]!=null||t<pts[0][0]||t1>pts[n-1][0])continue;
   const a=at(t)??across(t),b=at(t1)??across(t1);if(a!=null&&b!=null)fill[t]=(a-b)*DAY/(t1-t)}
  out.fill=fill;
@@ -236,7 +254,9 @@ function analyse(pts,o){
  // the plain average of the last d full days: the same days, and the same figures, as the bars on the charts
  const fullDays=d=>{const today=midnight(tnow),v=[];for(let k=1;k<=d;k++){const t=addDays(today,-k);if(out.days[t]==null)return null;v.push(out.days[t])}return Math.max(0,mean(v))};
  out.recent=win>=(moved?2:1)&&a0!=null?Math.max(0,slope(tStart,a0)):null;out.recentDays=win;  /* (after a gap: 2 days of readings since it, as for a first start) */
- if(!moved){const f14=fullDays(14);if(f14!=null){out.recent=f14;out.recentDays=14}}  /* (not after a gap: those 14 days would be partly filled in across it, and the weather fit below is over the days since) */  /* 14 full days: their average (else the line, over what there is) */
+ let got14=false;if(!moved){const f14=fullDays(14);if(f14!=null){out.recent=f14;out.recentDays=14;got14=true}}
+ if(out.blend&&!got14){const v=[];let t0b=midnight(tStart);if(t0b<tStart)t0b=addDays(t0b,1);for(let t=t0b;addDays(t,1)<=tEnd;t=addDays(t,1))if(out.days[t]!=null&&!out.gap[t])v.push(out.days[t]);  /* (blended: the recent rate from the blended days of the window too, not the tank's level alone; the window's own whole days, whenever the readings stopped) */
+  if(v.length>=2){out.recent=Math.max(0,mean(v));out.recentDays=v.length}}  /* (not after a gap: those 14 days would be partly filled in across it, and the weather fit below is over the days since) */  /* 14 full days: their average (else the line, over what there is) */
  // shorter averages for the Using tile (same smoothed level, so 5 mm steps don't swing them)
  out.avgs={};for(const d of[3,7])out.avgs[d]=fullDays(d);
  if(out.recent==null&&!(o.yearL>0))return out;  /* too few readings for a rate: with a typical year given, the forecast still goes by that (out.fromYear) */
@@ -441,3 +461,23 @@ function blendWeights(vars,have){if(!vars)return null;const ks=have.filter(k=>va
  const o={};let t=0;for(const k of ks){o[k]=Math.min(hi(k),Math.max(lo(k),b*p[k]));t+=o[k]}for(const k of ks)o[k]/=t;return o}
 function blendUse(src,vars,days){const out={},ks=Object.keys(src).filter(k=>src[k]);for(const t of days){const have=ks.filter(k=>src[k][t]!=null);
   const w=blendWeights(vars,have);if(w){let s=0;for(const k in w)s+=w[k]*src[k][t];out[t]=s}else if(src.tank&&src.tank[t]!=null)out[t]=src.tank[t]}return out}
+/* ---- the house's heating, for the daily oil's blend (shared by the Heating page and the dashboard) ---- */
+/* day blocks (dayblk.py): a 4-letter mark, then blocks <H day (UTC days since 2000)><3 bytes: the hours present> and those hours' figures */
+function dayBlocks(buf,mag,size,fn){const u=new Uint8Array(buf);if(u.length<4||String.fromCharCode(u[0],u[1],u[2],u[3])!==mag)return false;const H0=946684800/3600;let i=4;
+ while(i+5<=u.length){const day=u[i]|u[i+1]<<8,m=u[i+2]|u[i+3]<<8|u[i+4]<<16;i+=5;let n=0;for(let k=0;k<24;k++)if(m>>k&1)n++;if(i+n*size>u.length)break;
+  for(let k=0;k<24;k++)if(m>>k&1){fn(H0+day*24+k,u,i);i+=size}}return true}
+/* the boiler's hours (boiler.py): d {hour: [firing s, pump s, starts, % of the hour read]} from every reading, e {hour: firing s}
+   estimated from hourly averages; the files before day blocks too */
+function boilParse(b,bh){const d={},e={};
+ if(!dayBlocks(b,'HKB1',4,(h,u,o)=>{d[h]=[u[o]*15,u[o+1]*15,u[o+2],u[o+3]]})){const v=new DataView(b);for(let i=0;i+10<=b.byteLength;i+=10)d[v.getUint32(i,true)]=[v.getUint16(i+4,true),v.getUint16(i+6,true),v.getUint8(i+8),v.getUint8(i+9)]}
+ if(!dayBlocks(bh,'HKE1',1,(h,u,o)=>{e[h]=u[o]*15})){const v=new DataView(bh);for(let i=0;i+6<=bh.byteLength;i+=6)e[v.getUint32(i,true)]=v.getUint16(i+4,true)}
+ return{d,e}}
+/* tado's house hours (tado.py): {hour: [asked the boiler s, any call s]} */
+function tadoParse(b){const h={};if(!dayBlocks(b,'HKT1',2,(hh,u,o)=>{h[hh]=[u[o]*60,u[o+1]*60]})){const v=new DataView(b);for(let i=0;i+8<=b.byteLength;i+=8)h[v.getUint32(i,true)]=[v.getUint16(i+4,true),v.getUint16(i+6,true)]}return h}
+/* each local day's firing hours and tado's hours asked, whole days only (firing: every hour read but one, as the Boiler
+   tab's rate; tado: every hour), the days before today back to `back` days: {boiler: {day: h}, tado: {day: h}} */
+function heatDays(BL,TH,tnow,back){const out={boiler:{},tado:{}},t1=midnight(tnow);
+ for(let t=addDays(t1,-(back||400));t<t1;t=addDays(t,1)){const h0=Math.floor(t/3600),h1=Math.floor(addDays(t,1)/3600),n=h1-h0;
+  if(BL){let f=0,cov=0;for(let h=h0;h<h1;h++){const x=BL.d[h];if(x&&x[3]>=50){f+=x[0]/3600;cov+=x[3]/100}else if(BL.e[h]!=null){f+=BL.e[h]/3600;cov++}}if(cov>=n-1)out.boiler[t]=f}
+  if(TH){let a=0,k=0;for(let h=h0;h<h1;h++){const x=TH[h];if(x){a+=x[0]/3600;k++}}if(k>=n)out.tado[t]=a}}
+ return out}
