@@ -2570,10 +2570,10 @@ async def send(w, code, body, ctype='application/json'):
     await asyncio.wait_for(w.drain(), 20)  # a client that stops reading can't hold a slot forever
 
 
-async def send_file(w, name, ctype, cache='no-store', etag=None):
+async def send_file(w, name, ctype, cache='no-store', etag=None, more=''):
     size = os.stat(name)[6]
-    w.write(('HTTP/1.0 200 OK\r\nContent-Type: %s\r\nContent-Length: %d\r\nCache-Control: %s\r\n%sConnection: close\r\n\r\n'
-             % (ctype, size, cache, 'ETag: %s\r\n' % etag if etag else '')).encode())
+    w.write(('HTTP/1.0 200 OK\r\nContent-Type: %s\r\nContent-Length: %d\r\nCache-Control: %s\r\n%s%sConnection: close\r\n\r\n'
+             % (ctype, size, cache, 'ETag: %s\r\n' % etag if etag else '', more)).encode())
     with open(name, 'rb') as f:
         while True:
             chunk = f.read(1024)
@@ -2583,16 +2583,55 @@ async def send_file(w, name, ctype, cache='no-store', etag=None):
             await asyncio.wait_for(w.drain(), 20)
 
 
-async def send_page(w, name, ctype, inm=''):
+def takes_gzip(v):
+    # an Accept-Encoding value (lower case, bytes): gzip named and not refused (gzip;q=0)
+    for tok in v.split(b','):
+        p = tok.split(b';')
+        if p[0].strip() in (b'gzip', b'x-gzip'):
+            for q in p[1:]:
+                q = q.strip()
+                if q.startswith(b'q='):
+                    try:
+                        return float(q[2:]) > 0
+                    except ValueError:
+                        return False
+            return True
+    return False
+
+
+def gz_of(name):
+    """The ready-compressed copy of a page (X.gz.html beside X.html, made by tools/release.py: the Pico can't compress),
+    if it is this page's: its own record of the size it unpacks to (gzip's last 4 bytes) is the page's size. A page put
+    on by hand loses its copy (PUT /file); one that changed some other way and kept its size is the release's to get right."""
+    g = name[:-5] + '.gz.html'
+    try:
+        n = os.stat(g)[6]
+        if n < 18:
+            return None
+        with open(g, 'rb') as f:
+            if f.read(2) != b'\x1f\x8b':
+                return None
+            f.seek(n - 4)
+            t = f.read(4)
+        return g if t[0] | t[1] << 8 | t[2] << 16 | t[3] << 24 == os.stat(name)[6] else None
+    except OSError:
+        return None
+
+
+async def send_page(w, name, ctype, inm='', gz=False):
     # the pages and common.js only change with an update: the browser keeps its copy and asks each time
-    # (no-cache + ETag), and gets a tiny 304 instead of up to 87 KB over weak Wi-Fi when nothing changed
+    # (no-cache + ETag), and gets a tiny 304 instead of up to 87 KB over weak Wi-Fi when nothing changed.
+    # gz: the browser takes gzip: the ready-compressed copy goes instead (v1.3.101: the dashboard and its script
+    # 233 KB -> 82 KB, measured on the Pico: 3.6 s of a first load's 7 down to about 1.3)
+    g = gz_of(name) if gz else None
     st = os.stat(name)  # (version, size and modified time: a file put on by maintenance, or swapped in by an update
-    tag = '"%s-%d-%d"' % (VERSION, st[6], st[8])  # before the restart, gets a new tag; littlefs keeps mtimes, checked on the Pico)
+    tag = '"%s-%d-%d%s"' % (VERSION, st[6], st[8], 'z' if g else '')  # before the restart, gets a new tag; littlefs keeps mtimes, checked on the Pico)
+    vary = 'Vary: Accept-Encoding\r\n'
     if inm and (tag in inm or inm.strip() == '*'):  # (a W/ weak tag or a list of them match too)
-        w.write(('HTTP/1.0 304 Not Modified\r\nETag: %s\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n' % tag).encode())
+        w.write(('HTTP/1.0 304 Not Modified\r\nETag: %s\r\nCache-Control: no-cache\r\n%sConnection: close\r\n\r\n' % (tag, vary)).encode())
         await asyncio.wait_for(w.drain(), 20)
         return
-    await send_file(w, name, ctype, 'no-cache', tag)
+    await send_file(w, g or name, ctype, 'no-cache', tag, vary + ('Content-Encoding: gzip\r\n' if g else ''))
 
 
 class BadRequest(Exception):
@@ -2659,7 +2698,7 @@ async def handle(r, w):
             peer = ''
         line = (await rl()).decode()
         method, path, _ = line.split(' ', 2)
-        clen, auth, inm, host = 0, '', '', ''
+        clen, auth, inm, host, gz = 0, '', '', '', False
         for _ in range(100):
             h = await rl()
             if h in (b'\r\n', b'\n', b''):
@@ -2675,6 +2714,8 @@ async def handle(r, w):
                 inm = h.split(b':', 1)[1].strip().decode()
             elif hl.startswith(b'host:'):
                 host = h.split(b':', 1)[1].strip().decode()
+            elif hl.startswith(b'accept-encoding:'):
+                gz = takes_gzip(hl.split(b':', 1)[1])  # (every browser: the pages go compressed, a third of the size)
         else:  # (no blank line after 100: never take headers for the body)
             return await send(w, 431, '"too many headers"')
         to = None if me else captive_to(method, path, host, peer)
@@ -2698,6 +2739,8 @@ async def handle(r, w):
                 if got != clen:
                     return await send(w, 400, '"short upload %d/%d"' % (got, clen))
                 os.rename(name + '.part', name)
+                if name.endswith('.html') and not name.endswith(('.gz.html', '.mpy.html')):
+                    rm(name[:-5] + '.gz.html')  # (a page put on by hand: its compressed copy is the old page's)
                 if name.endswith('.py'):  # a module put on by hand: its ready-built copy (app.py's b/) never used
                     rm('b/%s.mpy' % name[:-3])  # instead (the next start sees it changed), and for the rest of this
                     if '/b' in sys.path:        # run every module still to be imported comes from source (even if
@@ -2745,7 +2788,7 @@ async def handle(r, w):
                 body += await asyncio.wait_for(r.readexactly(clen - len(body)), 20)
 
         if path in ('/', '/index.html'):
-            return await send_page(w, 'ui.html', 'text/html; charset=utf-8', inm)
+            return await send_page(w, 'ui.html', 'text/html; charset=utf-8', inm, gz)
         if path in ICON_PATHS:  # (iPhones ask for /apple-touch-icon.png by themselves, even without the page's link)
             import icon
             png = binascii.a2b_base64(icon.B64)
@@ -3162,9 +3205,9 @@ async def handle(r, w):
         if path == '/hawki':
             return await send(w, 200, hawki_json())
         if path in ('/history', '/heating'):  # (one page: oil by tank, or the house's heating)
-            return await send_page(w, 'hist.html', 'text/html; charset=utf-8', inm)
+            return await send_page(w, 'hist.html', 'text/html; charset=utf-8', inm, gz)
         if path == '/common.js':
-            return await send_page(w, 'common.js.html', 'text/javascript; charset=utf-8', inm)
+            return await send_page(w, 'common.js.html', 'text/javascript; charset=utf-8', inm, gz)
         if path in ('/api/hist', '/api/curve'):
             mac = q.get('mac', '').replace('%3A', ':').replace('%3a', ':').lower()
             if mac not in cfg['tanks']:

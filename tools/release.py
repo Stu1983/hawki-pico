@@ -64,6 +64,37 @@ def build_mpy(fw=FW):
     return src
 
 
+GZ_PAGES = ('ui.html', 'hist.html', 'common.js.html')  # the big pages: also shipped compressed (X.gz.html), for the
+# Pico to send to browsers (it can't compress): a name every updater accepts and the web server never serves by name
+
+
+def gz_bytes(b):
+    import gzip, io
+    o = io.BytesIO()
+    with gzip.GzipFile(fileobj=o, mode='wb', compresslevel=9, mtime=0, filename='') as g:  # (the same bytes every time)
+        g.write(b)
+    return o.getvalue()
+
+
+def build_gz(fw=FW):
+    for n in GZ_PAGES:
+        with open(os.path.join(fw, n[:-5] + '.gz.html'), 'wb') as f:
+            f.write(gz_bytes(open(os.path.join(fw, n), 'rb').read()))
+
+
+def gz_stale(fw=FW):
+    """Pages whose compressed copy is missing or not of the page as it is (a release must have none)."""
+    out = []
+    for n in GZ_PAGES:
+        try:
+            ok = open(os.path.join(fw, n[:-5] + '.gz.html'), 'rb').read() == gz_bytes(open(os.path.join(fw, n), 'rb').read())
+        except OSError:
+            ok = False
+        if not ok:
+            out.append(n)
+    return out
+
+
 def built_stale(fw=FW):
     """Modules whose built copy is missing or not from the source as it is (a release must have none)."""
     try:
@@ -163,6 +194,7 @@ def main():
     if vt(ver) <= vt(old):
         sys.exit('version %s must be newer than %s' % (ver, old))
     build_mpy()  # (first: the tests check the built copies too)
+    build_gz()
     for t in sorted(os.listdir(os.path.join(ROOT, 'tests'))):
         if t.startswith('test_') and t.endswith('.py'):
             subprocess.run([sys.executable, os.path.join(ROOT, 'tests', t)], check=True)
@@ -180,6 +212,8 @@ def main():
             f.write("VERSION = '%s'\n" % ver)
         if built_stale():
             raise SystemExit('built copies not up to date: %s' % ', '.join(built_stale()))
+        if gz_stale():
+            raise SystemExit('compressed pages not up to date: %s' % ', '.join(gz_stale()))
         text = build(ver, notes, KEY)
         m = check_text(text)
         with open(mp + '.tmp', 'w') as f:
