@@ -117,7 +117,7 @@ dialog::backdrop{background:#0008}
 
 <section id="p_tanks" hidden>
 <div id="tanks"><div class="empty">Loading…</div></div>
-<div id="tk0" hidden><div class="card"><b>No tanks yet</b><div class="mut" style="margin-top:4px">Add yours from the HAWKi sensors the monitor can hear. Yours is usually the strongest signal (the number nearest zero); neighbours' may show too. A new one can take a minute to appear.</div></div>
+<div id="tk0" hidden><div class="card"><b>No tanks yet</b><div class="mut" style="margin-top:4px"><div>· Add yours from the HAWKi sensors the monitor can hear</div><div>· Yours is usually the strongest signal (the number nearest zero); neighbours' may show too</div><div>· A new one can take a minute to appear</div></div></div>
 <h2>Sensors nearby</h2><div id="found2"><div class="empty">Loading…</div></div></div>
 <div class="mut" id="tk1" style="margin-top:4px">New sensors show under <a class="lnk" href="#sys" style="margin:0">Config → Sensors nearby</a>.</div>
 </section>
@@ -143,59 +143,59 @@ dialog::backdrop{background:#0008}
 <h2>Security</h2>
 <div class="card"><div class="row"><div><div id="secT">…</div><div class="mut" id="secM">&nbsp;</div></div><span><button id="secB" onclick="secClick()">Set PIN</button> <button id="secOut" onclick="signOut()" style="visibility:hidden">Sign out</button></span></div>
 <label style="display:flex;gap:8px;align-items:center;margin-top:10px;color:var(--fg)"><input type="checkbox" id="maint" style="width:auto;margin:0" onchange="setMaint(this)"> Allow maintenance uploads</label>
-<div class="hint">Lets someone with this Pico's maintenance token (it's in config.json, readable over USB) upload files and run code over Wi-Fi. Leave it off unless you're fixing something.</div></div>
+<div class="hint"><div>· Lets someone with this Pico's maintenance token upload files and run code over Wi-Fi</div><div>· The token is in config.json, readable over USB</div><div>· Leave it off unless you're fixing something</div></div></div>
 
 <h2>Backup</h2>
-<div class="card"><div class="mut">A backup holds every tank's settings, deliveries (supplier and price) and all saved readings. It doesn't include the Wi-Fi password. Importing one onto this or a new Pico replaces those tanks' settings and deliveries and merges the readings.</div>
+<div class="card"><div class="mut"><div>· Holds every tank's settings, deliveries (supplier and price) and all saved readings</div><div>· Not the Wi-Fi password</div><div>· Importing one, onto this or a new Pico, replaces those tanks' settings and deliveries, and merges the readings</div></div>
 <div class="acts" style="justify-content:flex-start;flex-wrap:wrap"><button onclick="exportBackup()">Export backup</button><button onclick="exportCsv()">Export readings (CSV)</button><button onclick="$('impf').click()">Import backup</button>
 <input type="file" id="impf" accept=".json,application/json" hidden onchange="importBackup(this.files[0])"></div><div class="mut" id="bkst" style="min-height:18px;margin-top:6px"></div></div>
 
 <h2>Online backup</h2>
-<div class="card"><div class="mut">Keeps a copy of this Pico's readings, tank settings and deliveries online, updated three times a day, so months or years of history aren't lost if the Pico breaks or is replaced: on the new one, type the backup ID under Restore. Keep the ID somewhere safe. You can also give it to someone helping you: they see these same pages, read only. Tank names and delivery notes are kept as you typed them. Never sent: the Wi-Fi name or password, the PIN, notification keys, network details or the place name. Where you are goes only as your postcode district (if set under Oil prices) and to within about 15 miles. Turning it off deletes the online copy.</div>
+<div class="card"><div class="mut"><div>· A copy of this Pico's readings, tank settings and deliveries, online, updated three times a day</div><div>· If the Pico breaks or is replaced: on the new one, type the backup ID under Restore</div><div>· Keep the ID safe. Anyone you give it to sees these same pages, read only</div><div>· Tank names and delivery notes go as you typed them</div><div>· Never sent: the Wi-Fi name or password, the PIN, notification keys, network details, the place name</div><div>· Where you are: only your postcode district (if set under Oil prices), and to within about 15 miles</div><div>· Turning it off deletes the online copy</div></div>
 <div class="row" style="margin-top:10px;align-items:center;gap:10px;min-height:40px"><b id="shId" style="font:700 20px ui-monospace,monospace;letter-spacing:1px;user-select:all;-webkit-user-select:all">–</b><button id="shCopy" onclick="shCopy()" style="visibility:hidden">Copy</button></div>
 <div id="shNote" style="min-height:40px;font-weight:600;color:#b45309"></div>
 <div class="mut" id="shSt" style="min-height:38px"></div>
 <div class="row" id="shInvRow" style="gap:8px;flex-wrap:wrap;align-items:center;min-height:40px"><label for="shInv">Invite code</label><input id="shInv" placeholder="from whoever runs the backup server" style="width:15em" autocapitalize="characters" spellcheck="false" autocomplete="off"></div>
 <div class="acts" style="justify-content:flex-start;flex-wrap:wrap"><button class="pri" id="shBtn" onclick="shToggle()">Turn on</button><button id="shNow" onclick="shNow()">Back up now</button></div>
 <div class="row" style="margin-top:12px;gap:8px;flex-wrap:wrap;align-items:center"><label for="shIn">Restore from a backup ID</label><input id="shIn" placeholder="HK-7QM2-XFD9" style="width:9em" autocapitalize="characters" spellcheck="false"><button id="shRes" onclick="shRestore()">Restore</button></div>
-<details style="margin-top:12px"><summary class="mut">Backup server: <span id="shHost">–</span></summary><div class="mut" style="margin:6px 0">Backups go to a free server run by whoever looks after this software, for people they've given an invite code. You can run your own instead (a free Cloudflare account; see cloud/share-worker in the project) and put its name here. It can only be changed while backup is off.</div>
+<details style="margin-top:12px"><summary class="mut">Backup server: <span id="shHost">–</span></summary><div class="mut" style="margin:6px 0"><div>· Backups go to a free server run by whoever looks after this software, for people with an invite code</div><div>· Or run your own (a free Cloudflare account; see cloud/share-worker in the project) and put its name here</div><div>· It can only be changed while backup is off</div></div>
 <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center"><input id="shHostIn" placeholder="hawki-share.example.workers.dev" style="width:17em" autocapitalize="none" spellcheck="false"><button id="shHostBtn" onclick="shSetHost()">Save</button><button id="shHostDef" onclick="shSetHost(1)">Use the usual one</button></div></details></div>
 </div>
 <div id="p_fc" hidden>
 <h2>Forecast</h2>
-<div class="card"><div>Oil used in a typical year</div><div class="mut" style="margin:4px 0 10px">Optional. It stands in for last year until you have one of your own: each month is forecast from it, scaled by how you are running against it so far, and it is the average year on the history page. A month you have real readings for goes by those from then on, never mixed with this. Leave it empty if you don't know.</div>
+<div class="card"><div>Oil used in a typical year</div><div class="mut" style="margin:4px 0 10px"><div>· Optional: leave it empty if you don't know</div><div>· Stands in for last year until you have one of your own</div><div>· Each month is forecast from it, scaled by how you are running against it so far</div><div>· It is the average year on the history page</div><div>· A month with real readings goes by those from then on, never mixed with this</div></div>
 <div class="row" style="gap:8px;justify-content:flex-start"><input id="yr_l" type="number" inputmode="numeric" min="100" max="50000" step="50" placeholder="Litres, e.g. 2100" style="flex:1;margin:0" onkeydown="if(event.key==='Enter')yrSave()"><button onclick="yrSave()">Save</button></div>
 <div class="mut" id="yr_st" style="min-height:18px;margin-top:6px"></div></div>
 
 <h2>Weather</h2>
 <div class="card"><div class="row"><div><div id="wx1">…</div><div class="mut" id="wx2">&nbsp;</div></div><button id="wxRm" onclick="wxClear()" style="visibility:hidden">Remove</button></div>
-<div class="mut" style="margin:10px 0 6px">Daily lowest and highest outside temperature from Open-Meteo (free, no account), to compare your oil use with the weather on the history page. Only the town you pick is sent to it.</div>
+<div class="mut" style="margin:10px 0 6px"><div>· Daily lowest and highest outside temperature, from Open-Meteo (free, no account)</div><div>· To compare your oil use with the weather, on the history page</div><div>· Only the town you pick is sent to it</div></div>
 <div class="row" style="gap:8px;justify-content:flex-start"><input id="wxq" placeholder="Town, e.g. Coleraine" style="flex:1;margin:0" onkeydown="if(event.key==='Enter')wxFind()"><button onclick="wxFind()">Find</button></div>
 <div id="wxr" style="min-height:4px;margin-top:6px"></div></div>
 
 <h2>Oil prices</h2>
 <div class="card"><div class="row"><div><div id="pr1">…</div><div class="mut" id="pr2">&nbsp;</div></div><button id="prOffB" onclick="prOff()" style="visibility:hidden">Turn off</button></div>
-<div class="mut" style="margin:10px 0 6px">Northern Ireland only. Once a day, the cheapest and average price for 900 L from cheapestoil.co.uk, for your postcode district: the first half of your postcode, like BT51. Leave it blank for the Northern Ireland average.</div>
+<div class="mut" style="margin:10px 0 6px"><div>· Northern Ireland only</div><div>· Once a day: the cheapest and average price for 900 L, from cheapestoil.co.uk</div><div>· For your postcode district: the first half of your postcode, like BT51</div><div>· Left blank: the Northern Ireland average</div></div>
 <div class="row" style="gap:8px;justify-content:flex-start"><input id="prq" placeholder="e.g. BT51" maxlength="5" autocapitalize="characters" style="flex:1;margin:0" oninput="this.dataset.typed=1" onkeydown="if(event.key==='Enter')prSave()"><button onclick="prSave()">Save</button></div>
 <div class="mut" id="prs" style="min-height:44px;margin-top:6px"></div></div>
 
 <h2>Earlier readings</h2>
-<div class="card"><div class="mut">Readings from before this Pico, from the Magnus app's history, say. One a line: the date, the time and the oil in the tank in litres or % (all of it, as delivered or as the Magnus app shows it: the part below the outlet is taken off), like <b>2026-11-12 08:00 850 L</b> or <b>12/11/2026 8:00pm 64%</b>. They go in with the readings, so the charts and the forecast have more to go on. Times the Pico already has readings for are left out, so it is fine to paste the same list twice. To correct one, type it again with the same date and time.</div>
+<div class="card"><div class="mut"><div>· Readings from before this Pico: the Magnus app's history, say</div><div>· One a line: the date, the time, and the oil in the tank in litres or %</div><div>· Like <b>2026-11-12 08:00 850 L</b> or <b>12/11/2026 8:00pm 64%</b></div><div>· All the oil, as delivered or as the Magnus app shows it: the part below the outlet is taken off</div><div>· The charts and the forecast then have more to go on</div><div>· Times the Pico already has are left out: pasting the same list twice is fine</div><div>· To correct one, type it again with the same date and time</div></div>
 <div class="row" style="margin-top:10px"><label for="pTank">Tank</label><select id="pTank" style="width:auto" onchange="pastePrev()"></select></div>
 <textarea id="pTxt" rows="6" spellcheck="false" autocapitalize="off" style="width:100%;box-sizing:border-box;margin-top:8px;font:inherit;font-size:16px;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg)" placeholder="2026-11-12 08:00 850 L" oninput="pastePrev()"></textarea>
 <div class="mut" id="pPrev" style="min-height:18px;margin-top:6px"></div>
 <div class="acts" style="justify-content:flex-start"><button id="pBtn" onclick="pasteAdd()" disabled>Add readings</button></div></div>
 <h2>Correct earlier readings</h2>
-<div class="card"><div class="mut">Changed the sensor offset in the Magnus app, or moved the monitor? The level jumps then, with nothing used or delivered. This moves every reading before that time by the same amount, so the charts, the use and the forecast carry on without the jump.</div>
+<div class="card"><div class="mut"><div>· For a sensor offset changed in the Magnus app, or a monitor moved: the level jumps, with nothing used or delivered</div><div>· Moves every reading before that time by the same amount</div><div>· The charts, the use and the forecast carry on without the jump</div></div>
 <div class="row" style="margin-top:10px"><label for="cTank">Tank</label><select id="cTank" style="width:auto" onchange="corrLoad()"></select></div>
-<div class="row"><label for="cAt">Readings before</label><input id="cAt" type="datetime-local" style="width:auto;margin:0" oninput="corrPrev()"></div>
+<div class="row"><label for="cAt">Readings before</label><input id="cAt" type="datetime-local" style="width:auto;margin:0;min-width:0" oninput="corrPrev()"></div>
 <div class="row"><label for="cDir">They read</label><span style="display:flex;gap:6px;align-items:center"><select id="cDir" style="width:auto;margin:0" onchange="corrPrev()"><option value="1">too high</option><option value="-1">too low</option></select> by <input id="cCm" type="number" inputmode="decimal" min="0.1" max="100" step="0.1" placeholder="5" style="width:80px;margin:0" oninput="corrPrev()"> cm</span></div>
 <div class="mut" id="cHint" style="min-height:40px;margin-top:6px"></div>
 <div class="mut" id="cPrev" style="min-height:40px;margin-top:6px"></div>
 <div class="acts" style="justify-content:flex-start"><button id="cBtn" onclick="corrApply()" disabled>Correct readings</button></div></div>
 <h2>Boiler run time</h2>
 <div class="card"><div class="row"><div><div id="bl1">…</div><div class="mut" id="bl2" style="min-height:2.6em">&nbsp;</div></div><button id="blOffB" onclick="blOff()" style="visibility:hidden">Turn off</button></div>
-<div class="mut" style="margin:10px 0 6px">If Home Assistant has a power sensor on the boiler's supply (an energy monitor's clamp, or a smart plug or Shelly on its fused spur), or an on/off sensor for its flame, the monitor reads it every hour and shows how long the burner fired beside the oil used, on the Heating page. It learns the boiler's levels (off, pump only, firing) by itself. In Home Assistant, make a token: click your name (bottom left), <b>Security</b>, <b>Long-lived access tokens</b>, <b>Create token</b>.</div>
+<div class="mut" style="margin:10px 0 6px"><div>· Needs a Home Assistant sensor on the boiler: the power of its supply (an energy monitor's clamp, or a smart plug or Shelly on its fused spur), or an on/off sensor for its flame</div><div>· Read every hour: the Heating page shows how long the burner fired, beside the oil used</div><div>· It learns the boiler's levels (off, pump only, firing) by itself</div><div>· The token, in Home Assistant: click your name (bottom left), <b>Security</b>, <b>Long-lived access tokens</b>, <b>Create token</b></div></div>
 <div class="grid">
 <label>Home Assistant's address<input id="bl_url" placeholder="e.g. http://192.168.1.50:8123" autocapitalize="off" spellcheck="false"></label>
 <label>Access token<input id="bl_tok" type="password" autocomplete="new-password"></label>
@@ -207,7 +207,7 @@ dialog::backdrop{background:#0008}
 <div class="mut" id="bl3" style="min-height:1.4em"></div></div>
 <h2>tado° heating</h2>
 <div class="card"><div class="row"><div><div id="td1">…</div><div class="mut" id="td2" style="min-height:2.6em">&nbsp;</div></div><button id="tdOffB" onclick="tdOff()" style="visibility:hidden">Disconnect</button></div>
-<div class="mut" style="margin:10px 0 6px">With tado° smart heating (tado X or V3+), the monitor reads each room's day from tado every night: when it asked the boiler for heat, its temperature and the target it was set to. The Heating page shows it beside the boiler and the oil. It uses your tado login (approved once, on tado's own page) and stays within tado's free allowance of requests.</div>
+<div class="mut" style="margin:10px 0 6px"><div>· For tado° smart heating (tado X or V3+)</div><div>· Reads each room's day from tado every night: when it asked the boiler for heat, its temperature and its target</div><div>· The Heating page shows it beside the boiler and the oil</div><div>· Uses your tado login, approved once on tado's own page</div><div>· Stays within tado's free allowance of requests</div></div>
 <div id="tdP" class="card" style="margin:8px 0;background:var(--bg)" hidden><b>Approve the login on tado's page</b><div class="mut" style="margin:4px 0">Open the link, log in to tado and approve the code <b id="tdCode"></b>. This page notices when you have.</div><a class="lnk" id="tdLink" target="_blank" rel="noopener">Open tado's page</a><div class="mut" id="tdLeft"></div></div>
 <div class="acts"><button class="pri" id="tdOnB" onclick="tdOn()">Connect tado°</button></div>
 <div class="mut" id="td3" style="min-height:1.4em"></div></div>
@@ -232,9 +232,9 @@ dialog::backdrop{background:#0008}
 
 <h2>On your phone</h2>
 <div class="card"><b>An icon on your home screen</b>
-<div class="mut" style="margin-top:4px">iPhone or iPad: in Safari, tap <b>Share</b>, then <b>Add to Home Screen</b>. Android: in Chrome's menu, <b>Add to Home screen</b>. It opens this page full screen; sign in with your PIN once there.</div>
+<div class="mut" style="margin-top:4px"><div>· iPhone or iPad: in Safari, tap <b>Share</b>, then <b>Add to Home Screen</b></div><div>· Android: in Chrome's menu, <b>Add to Home screen</b></div><div>· It opens this page full screen; sign in with your PIN once there</div></div>
 <b style="display:block;margin-top:14px">An icon that works away from home too</b>
-<div class="mut" style="margin-top:4px">Opens a page with two choices: <b>Live</b> (at home, straight from this monitor) or <b>Last backup</b> (anywhere, up to 8 hours old). It needs Online backup turned on (Config, Online backup). On your phone, tap the link below, then on the page that opens add it to your home screen the same way as above.</div>
+<div class="mut" style="margin-top:4px"><div>· Opens a page with two choices</div><div>· <b>Live</b>: at home, straight from this monitor</div><div>· <b>Last backup</b>: anywhere, up to 8 hours old</div><div>· Needs Online backup turned on (Config, Online backup)</div><div>· On your phone: tap the link below, then add the page that opens to your home screen, the same way as above</div></div>
 <div class="acts" style="justify-content:flex-start;align-items:center;min-height:40px"><a class="lnk" id="goLink" target="_blank" rel="noopener" hidden>Open the shortcut page</a><span class="mut" id="goSt"></span></div>
 <b style="display:block;margin-top:14px">A widget showing the oil left (iPhone, iPad)</b>
 <ol class="mut" style="margin:6px 0 0;padding-left:20px">
@@ -245,11 +245,11 @@ dialog::backdrop{background:#0008}
 <li>Lock screen too: press and hold it, <b>Customize</b>, and add Scriptable the same way.</li></ol>
 <div class="acts" style="justify-content:flex-start;align-items:center"><button onclick="copyWidget()">Copy the widget script</button><a class="lnk" href="/widget.js" target="_blank" rel="noopener">Show it</a></div>
 <div class="mut" id="wjst" style="min-height:36px;margin-top:6px"></div>
-<div class="hint">It shows the oil left, % full and the order-by date, and opens this page when tapped. iOS updates it now and then (usually every 15 to 30 minutes) while your phone is on your home Wi-Fi; away from home it shows the last figures it had.</div></div>
+<div class="hint"><div>· Shows the oil left, % full and the order-by date; tap it to open this page</div><div>· iOS updates it now and then (usually every 15 to 30 minutes) while your phone is on your home Wi-Fi</div><div>· Away from home it shows the last figures it had</div></div></div>
 
 <h2>Home Assistant</h2>
 <div class="card"><div class="row"><div><div id="mq1">…</div><div class="mut" id="mq2">&nbsp;</div></div><button id="mqOffB" onclick="mqOff()" style="visibility:hidden">Turn off</button></div>
-<div class="mut" style="margin:10px 0 6px">Sends the readings to Home Assistant over MQTT, and Home Assistant finds each tank by itself. In Home Assistant: install the <b>Mosquitto broker</b> add-on, make a user for the monitor (Settings → People → Users), then enter its details here.</div>
+<div class="mut" style="margin:10px 0 6px"><div>· Sends the readings to Home Assistant over MQTT; Home Assistant finds each tank by itself</div><div>· In Home Assistant: install the <b>Mosquitto broker</b> add-on</div><div>· Make a user for the monitor (Settings → People → Users)</div><div>· Enter its details here</div></div>
 <div class="grid">
 <label>Home Assistant's address<input id="mq_host" placeholder="e.g. 192.168.1.50" autocapitalize="off" spellcheck="false"></label>
 <label>Port<input id="mq_port" type="number" min="1" max="65535" placeholder="1883"></label>
@@ -272,7 +272,7 @@ dialog::backdrop{background:#0008}
 <div style="margin:4px 0 12px"><button type="button" onclick="preset()">Fill in Titan R1225</button><div class="hint">A Titan R1225 as measured on one. Check the heights on yours (Measurements): they depend on how the outlet and monitor were fitted.</div></div>
 <div class="grid">
 <label style="grid-column:1/-1">Reorder below, litres<input id="f_r" type="number" step="10" min="0" max="100000" placeholder="200"><div class="hint">Forecast warns before this.</div></label>
-<label id="f_isoL" style="grid-column:1/-1">Mode<select id="f_mode"><option value="use">In use: the tank you're drawing from</option><option value="standby">Standby: valve shut, oil waiting</option><option value="off">Off: empty, or not wanted</option></select><div class="hint">In use: counted, and warns when it's time to order (or to switch to a standby tank that has oil). Standby: its oil counts in what you have and deliveries to it show, but its readings never count as use. Off: left out of the totals, forecasts and warnings; its readings are still saved.</div></label>
+<label id="f_isoL" style="grid-column:1/-1">Mode<select id="f_mode"><option value="use">In use: the tank you're drawing from</option><option value="standby">Standby: valve shut, oil waiting</option><option value="off">Off: empty, or not wanted</option></select><div class="hint"><div>· <b>In use</b>: counted; warns when it's time to order (or to switch to a standby tank that has oil)</div><div>· <b>Standby</b>: its oil counts in what you have and deliveries to it show; its readings never count as use</div><div>· <b>Off</b>: left out of the totals, forecasts and warnings; its readings are still saved</div></div></label>
 <label style="grid-column:1/-1">Shape<select id="f_shape" onchange="wmShow()"><option value="cuboid">Rectangular (cuboid)</option><option value="horizontal">Horizontal cylinder</option><option value="vertical">Vertical cylinder</option><option value="other">Other (linear)</option></select></label>
 <label class="cub">Windows<select id="f_windows" onchange="wmShow()"><option value="0">None</option><option value="1">1</option><option value="2">2</option></select></label>
 <label class="cub">Ribs<select id="m_nr" onchange="ribInputs()"><option>0</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select></label>
@@ -284,7 +284,7 @@ dialog::backdrop{background:#0008}
 <div class="hint" style="grid-column:1/-1;margin-top:-4px" id="f_hh">&nbsp;</div>
 <label class="cub">Length, cm<input id="f_l" type="number" step="0.1" min="1" max="2000"></label>
 <label class="cub">Width, cm<input id="f_w" type="number" step="0.1" min="1" max="2000"></label>
-<label style="grid-column:1/-1">Tank capacity, litres<input id="f_c" type="number" step="any" min="1" max="200000" required><div class="hint">From the spec sheet (brimful, if it gives one). After a delivery, if you're sure of the heights, adjust this until the “sensor saw” figure on the history page matches the litres on the delivery note.</div></label>
+<label style="grid-column:1/-1">Tank capacity, litres<input id="f_c" type="number" step="any" min="1" max="200000" required><div class="hint"><div>· From the spec sheet (brimful, if it gives one)</div><div>· After a delivery, if you're sure of the heights: adjust this until the “sensor saw” figure on the history page matches the litres on the delivery note</div></div></label>
 </div></div>
 <div class="fpg" data-t="win">
 <label id="wm_row">How the windows are worked out<select id="f_wm" onchange="wmShow()"><option value="standard">Standard (same maths as the Magnus app)</option><option value="measured">From my measurements</option></select></label>
@@ -297,7 +297,7 @@ dialog::backdrop{background:#0008}
 <label style="grid-column:1/-1">Narrowest height (in the middle)<input id="m_hi" type="number" step="0.5" min="0" max="1000" placeholder="half the opening" data-f="inner"></label>
 </div></div>
 <div class="fpg" data-t="rib">
-<div class="hint" style="margin-bottom:8px">Heights up from the base of the tank, in cm, to the <b>top edge</b> of each rib. Rough is fine: the total is always scaled to the capacity, so errors only move litres between heights.</div>
+<div class="hint" style="margin-bottom:8px"><div>· Heights up from the base of the tank, in cm, to the <b>top edge</b> of each rib</div><div>· Rough is fine: the total is always scaled to the capacity, so errors only move litres between heights</div></div>
 <div class="grid">
 <label>Rib band height<input id="m_rh" type="number" step="0.5" min="0" max="1000" placeholder="12" data-f="ribs"></label>
 <label>Rib sticks out by<input id="m_rd" type="number" step="0.1" min="0" max="1000" placeholder="1.5" data-f="ribs"></label>
