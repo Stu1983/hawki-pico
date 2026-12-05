@@ -42,6 +42,14 @@ svg text{font:11px system-ui,sans-serif;fill:var(--mut)}
 .stc{font-size:12px;color:var(--mut);margin:0 0 4px}.warnl{font-size:13px;color:var(--warn);min-height:0;margin:0 0 8px}
 .sch{display:grid;grid-template-columns:44px 1fr;gap:4px 8px;align-items:center;font-size:12px}.sch .bar3{position:relative;height:22px;border-radius:4px;background:var(--grid);overflow:hidden}.sch .blk{position:absolute;top:0;bottom:0;display:flex;align-items:center;justify-content:center;color:#fff;font-size:11px;white-space:nowrap;overflow:hidden;border-right:1px solid var(--card)}.sch .ax2{display:flex;justify-content:space-between;color:var(--mut);font-size:11px}
 .rm{cursor:pointer}.rm:hover b{color:var(--acc)}
+#tdRooms{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:10px;margin-top:8px}
+.rmt{border:1px solid var(--line);border-radius:10px;padding:9px 12px;cursor:pointer;background:var(--card);display:grid;grid-template-columns:5.6em 1fr;column-gap:16px;row-gap:4px}
+.rmh,.rmd{grid-column:1/3}.rmz2{min-width:0}
+.rmt:hover,.rmt:focus{border-color:var(--acc);outline:none}.rmt:hover .go,.rmt:focus .go{color:var(--acc)}
+.rmh{display:flex;justify-content:space-between;align-items:baseline;gap:8px}.rmh b{font-size:15px}.go{font-size:13px;color:var(--mut);white-space:nowrap}
+.rmk{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut);margin-bottom:2px}
+.rmn{min-height:44px}.rmn .big{display:block;font-size:22px;font-weight:600;line-height:1.15;font-variant-numeric:tabular-nums}.rmn .mut{font-size:12px;white-space:nowrap}
+.rmtr{height:8px;border-radius:4px;background:var(--grid);overflow:hidden;margin:4px 0}.rmtr i{display:block;height:100%;background:var(--s1);border-radius:4px}
 .rg[hidden]{display:none}.rg{display:flex;gap:4px;flex-wrap:wrap;margin:2px 0 6px}.rg button{font-size:12px;padding:3px 8px;border-radius:6px}
 #tip{position:fixed;pointer-events:none;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:13px;box-shadow:0 4px 14px #0003;z-index:9;max-width:220px}
 #tip b{display:block;font-size:15px}
@@ -152,9 +160,10 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);co
 <div id="roomList">
 <h2>Rooms</h2>
 <div class="card">
- <div class="stc" id="rmNow">&nbsp;</div>
+ <div class="stc">Tap a room for its day, its temperature against its target, and its schedule.</div>
+ <div class="mut" id="rmNow" style="min-height:1.4em">&nbsp;</div>
  <div id="tdRooms"></div>
- <div class="mut" style="margin-top:8px">Tap a room for its day, its temperature against its target, and its schedule. "Asked for heat": the room wanted the boiler (tado's medium and high calls); "valve just open": tado's low call, the boiler left off.</div>
+ <div class="mut" style="margin-top:10px">"Now": as tado last said (it is read every 15 minutes). "Asked for heat": the room wanted the boiler (tado's medium and high calls); "valve just open": tado's low call, the boiler left off. Both, and the averages, over the days chosen above.</div>
 </div>
 </div>
 <div id="roomOne" hidden>
@@ -423,14 +432,21 @@ function drawRooms(){if(!TD||PG!=='rooms')return;if(!drawRooms.asked){drawRooms.
  const td=new Date(midnight(now)*1000),d1=Math.round(Date.UTC(td.getFullYear(),td.getMonth(),td.getDate())/86400000)-10957,by={};
  for(const [d,rm,a,lw,tp,tg] of TD.r){if(d<d1-nd||d>=d1)continue;const o=by[rm]||(by[rm]={a:0,l:0,t:[],g:[],n:0});o.a+=a*60;o.l+=lw*60;o.n++;if(tp!=null)o.t.push(tp);if(tg!=null)o.g.push(tg)}
  const ids=new Set(Object.keys(TD.n).concat(Object.keys(by))),rows=[...ids].map(rm=>[rm,by[rm]||{a:0,l:0,t:[],g:[],n:0}]).sort((x,y)=>y[1].a-x[1].a),avg=l=>l.length?l.reduce((s,v)=>s+v,0)/l.length:null,mx=Math.max(1,...rows.map(r=>r[1].a));
- $('rmNow').textContent=RN&&RN.at?'Now: as tado said at '+new Date(RN.at*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})+' · bars: asked for heat, last '+(nd===1?'day':nd+' days'):'Bars: asked for heat, last '+(nd===1?'day':nd+' days');
+ $('rmNow').textContent=RN&&RN.at?'Now: as tado said at '+new Date(RN.at*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):' ';  /* (a line of its own, there from the start: nothing moves when it comes) */
  if(!rows.length){t.innerHTML='<div class="empty">No rooms read yet.</div>';return}
- const hm2=v=>Math.floor(v)+'h '+String(Math.round(v%1*60)).padStart(2,'0')+'m';
- for(const [rm,o] of rows){const at=avg(o.t),ag=avg(o.g),nw=RN&&RN.rooms[rm],d=document.createElement('div');d.className='rm';d.tabIndex=0;d.onclick=()=>roomOpen(rm);d.onkeydown=e=>{if(e.key==='Enter')roomOpen(rm)};
-  const r=document.createElement('div');r.className='row';const nm=document.createElement('b');nm.textContent=(TD.n[rm]||'Room '+rm)+(nw&&nw[0]!=null?'  '+nw[0].toFixed(1)+'°'+(nw[1]!=null?' → '+nw[1]+'°':' (off)'):'');
-  const v=document.createElement('span');v.className='r';v.innerHTML='<span class="bar2" style="width:'+Math.max(2,Math.round(70*o.a/mx))+'px"></span>'+hm2(o.a/3600);r.appendChild(nm);r.appendChild(v);
-  const m=document.createElement('div');m.className='mut';m.textContent=(nw&&nw[2]?'heating '+nw[2]+'% now · ':'')+'valve just open '+hm2(o.l/3600)+(at!=null?' · average '+at.toFixed(1)+' °C':'')+(ag!=null?' (target '+ag.toFixed(1)+' °C)':'')+(o.n<nd&&o.n?' · '+o.n+' of '+nd+' days':'');
-  d.appendChild(r);d.appendChild(m);t.appendChild(d)}}
+ const hm2=v=>Math.floor(v)+'h '+String(Math.round(v%1*60)).padStart(2,'0')+'m',per=nd===1?'Yesterday':nd===365?'Last year':'Last '+nd+' days';
+ const mk=(tag,cls,txt,par)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;if(par)par.appendChild(e);return e};
+ /* a tile a room: what it is doing now (tado's latest), then the days chosen, kept apart; the whole tile opens the room */
+ for(const [rm,o] of rows){const at=avg(o.t),ag=avg(o.g),nw=RN&&RN.rooms[rm],name=TD.n[rm]||'Room '+rm,d=mk('div','rmt');d.tabIndex=0;d.setAttribute('role','button');d.setAttribute('aria-label',name+': details');
+  d.onclick=()=>roomOpen(rm);d.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();roomOpen(rm)}};
+  const h=mk('div','rmh',null,d);mk('b','',name,h);mk('span','go','Details ›',h);
+  /* now (left) and the days chosen (right), side by side; the rest of the days' figures under both */
+  const z1=mk('div','',null,d);mk('div','rmk','Now',z1);const n=mk('div','rmn',null,z1);
+  mk('span','big',nw&&nw[0]!=null?nw[0].toFixed(1)+'°':'–',n);if(nw)mk('span','mut',(nw[1]!=null?'set to '+nw[1]+'°':'heating off')+(nw[2]?' · '+nw[2]+'%':''),n);
+  const z2=mk('div','rmz2',null,d);mk('div','rmk',per+(o.n<nd&&o.n?' ('+o.n+' read)':''),z2);
+  mk('div','',hm2(o.a/3600)+' asked for heat',z2);const tr=mk('div','rmtr',null,z2);mk('i','',null,tr).style.width=Math.max(o.a>0?2:0,Math.round(100*o.a/mx))+'%';
+  mk('div','mut rmd','Valve just open '+hm2(o.l/3600)+(at!=null?' · average '+at.toFixed(1)+' °C':'')+(ag!=null?' against '+ag.toFixed(1)+' °C set':''),d);
+  t.appendChild(d)}}
 /* one room's page: its 15 minutes (the last month: /api/tado?f=q), then each day's averages (tador) further back; and its schedule */
 function rqDecode(buf){const u=new Uint8Array(buf),v=new DataView(buf),T=[],G=[],C=[];let i=0;
  while(i+9<=u.length){const day=v.getUint16(i,true),a=v.getUint32(i+2,true),n=u[i+8];i+=9;if(i+n>u.length)break;
