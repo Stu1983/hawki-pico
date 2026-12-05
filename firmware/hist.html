@@ -190,7 +190,7 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);co
 <h2><a href="#rooms" onclick="roomOpen(null);return false" style="color:inherit">‹ Rooms</a> · <span id="r1Name"></span></h2>
 <div class="card">
  <div class="st" id="r1S"></div>
- <div class="st" id="r1H"><div><div class="k">Warms up</div><div class="v">…</div><div class="n">&nbsp;</div></div><div><div class="k">Loses heat</div><div class="v">…</div><div class="n">&nbsp;</div></div><div><div class="k">Oil, last month</div><div class="v">…</div><div class="n">&nbsp;</div></div></div>
+ <div class="st" id="r1H"><div><div class="k">Warms up</div><div class="v">…</div><div class="n">&nbsp;</div></div><div><div class="k">Loses heat</div><div class="v">…</div><div class="n">&nbsp;</div></div><div><div class="k">Oil, last 30 days</div><div class="v">…</div><div class="n">&nbsp;</div></div></div>
  <div class="mut" style="margin-bottom:4px">Temperature against its target</div>
  <svg id="cr1" viewBox="0 0 640 200" role="img" aria-label="The room's temperature and its target over the days chosen"></svg>
  <svg id="cr2" viewBox="0 0 640 60" role="img" aria-label="When the room asked the boiler for heat, or kept its temperature with its valve slightly open"></svg>
@@ -521,48 +521,61 @@ function roomHeat(q,wx){const n=q.T.length,ts=[],Tv=[],Gv=[],Cv=[];let gi=0,ci=0
    if(ok){const om=s/(j-a+1),la=Tv[a]-om,lb=Tv[j]-om,h=(ts[j]-ts[a])/3600;if(la>=4&&lb>=2&&h>0){num+=Math.log(la/lb);den+=h;kN++}}}
   i=j+1}
  return {up:dur?rise/dur:null,upN,k:den?num/den:null,kH:den,kN}}
-/* the oil each room took over the quarter hours read (m: rqaDecode's {room: {T,G,C}}): each hour the burner fired
-   (BL: its own count where read in full, else the estimate from the hour's average), its firing shared among the rooms
-   with their heating on in that hour (asking the boiler or keeping temperature: any call, as tado's own heating
-   activity counts), a quarter hour each, equally. Equal because the calls can't say how much heat each radiator gave;
-   by call strength instead the wall thermostats (switching the boiler for their zones) came out on top again (one
-   house, v1.3.95: by equal shares as tado's app ranks the rooms). Hot water heated while rooms call is shared with
-   them; firing with no room calling is kept apart. -> {s: {room: firing s}, tot, none, h0, h1} */
-function roomOil(m,BLx){const ids=Object.keys(m),C={},KQ={},R0={},R1={};let h0=Infinity,h1=-Infinity;
- /* known: every room expected in the hour (between its own first and last readings: a room added part-way isn't
-    expected before it) has its calls for all four quarters; else the hour's firing is "not known" (a day's reports
-    missing for one room or all, a room's calls cut short), never "no room calling" or another room's */
- for(const k of ids){const q=m[k],o=C[k]={},kq=KQ[k]={};for(const c of q.C){for(let t=c[0];t<c[2];t+=900){kq[t]=1;if(c[1]>=1)o[t]=1}}
-  for(const p of q.T){const h=Math.floor(p[0]/3600);if(R0[k]==null||h<R0[k])R0[k]=h;if(R1[k]==null||h>R1[k])R1[k]=h;if(h<h0)h0=h;if(h>h1)h1=h}}
- const known=h=>{let any=false;for(const k of ids){if(R0[k]==null||h<R0[k]||h>R1[k])continue;any=true;for(let q=0;q<4;q++)if(!KQ[k][h*3600+q*900])return false}return any};
- const out={s:{},tot:0,none:0,unk:0,h0,h1};for(const k of ids)out.s[k]=0;if(!isFinite(h0))return out;
- for(let h=h0;h<=h1;h++){const x=BLx.d[h];let f=null;if(x&&x[3]>=50)f=x[0];else if(BLx.e[h]!=null)f=BLx.e[h];if(f==null||f<=0)continue;
-  if(!known(h)){out.unk+=f;continue}
-  out.tot+=f;
-  let sw=0;const w={};for(const k of ids){let n=0;for(let q=0;q<4;q++)if(C[k][h*3600+q*900])n++;if(n){w[k]=n;sw+=n}}
-  if(!sw){out.none+=f;continue}for(const k in w)out.s[k]+=f*w[k]/sw}
- return out}
 async function drawOil(){const box=$('rmOil');if(!box)return;if(!box.dataset.n){box.style.minHeight=Math.max(120,30*new Set(Object.keys(TD.n).concat(TD.r.map(r=>String(r[1])))).size)+'px';box.dataset.n=1}
- const m=await roomsQ();if(!BL||!Object.keys(m).length){if(!Object.keys(m).length)box.innerHTML='<div class="empty">Needs a month of quarter hours from tado and the burner\'s hours (Config → Forecast → Boiler).</div>';return}
- const o=roomOil(m,BL),R=boilRate(),k=R?R.r/3600:null,rk=Object.keys(o.s).filter(x=>o.s[x]>0).sort((x,y)=>o.s[y]-o.s[x]);box.textContent='';
- if(!o.tot||!rk.length){box.innerHTML='<div class="empty">The burner didn\'t fire while the rooms were read.</div>';$('rmOilN').textContent=o.unk>0?'The burner fired '+hmS(o.unk/3600)+' in hours tado\'s reports are missing for (left out).':'';return}
+ const nd=+rangeRow('rmOil',['7','30','90','365'],'30',drawOil),OH=await roomsHours();if(!BL){return}
+ if(!Object.keys(OH).length){box.innerHTML='<div class="empty">Needs each room\'s hours from tado (read each night) and the burner\'s hours (Config → Forecast → Boiler).</div>';$('rmOilN').textContent='';return}
+ const d1=dayNow()-1,o=roomOilH(OH,BL,d1-nd+1,d1),R=boilRate(),k=R?R.r/3600:null,rk=Object.keys(o.s).filter(x=>o.s[x]>0).sort((x,y)=>o.s[y]-o.s[x]);box.textContent='';
+ $('rmOilT').textContent='The burner\'s firing over the '+(nd===365?'last year':'last '+nd+' days')+' shared among the rooms that had their heating on at the time, in litres: the most first.';
+ if(!o.tot||!rk.length){box.innerHTML='<div class="empty">The burner didn\'t fire on the days read in this range.</div>';$('rmOilN').textContent=o.unk>0?'The burner fired '+hmS(o.unk/3600)+' on days tado\'s reports are missing for (left out).':'';return}
  const mx=o.s[rk[0]];
  for(const id of rk){const r=document.createElement('div');r.className='lsr';const nm=document.createElement('span');nm.textContent=TD.n[id]||'Room '+id;const tr=document.createElement('div');tr.className='rmtr';const b=document.createElement('i');b.style.width=(100*o.s[id]/mx).toFixed(1)+'%';tr.appendChild(b);
-  const vv=document.createElement('span');vv.className='lsv';vv.textContent=(k?(o.s[id]*k).toFixed(1)+' L':hmS(o.s[id]/3600))+' · '+Math.round(100*o.s[id]/o.tot)+'%';r.appendChild(nm);r.appendChild(tr);r.appendChild(vv);r.onclick=()=>roomOpen(id);box.appendChild(r)}
- const days=Math.round((o.h1-o.h0+1)/24);
- $('rmOilN').textContent='The last '+days+' days: the burner fired '+hmS(o.tot/3600)+(o.unk>0?' while the rooms were read (and '+hmS(o.unk/3600)+' in hours tado\'s reports are missing for, left out)':'')+(k?', '+(o.tot*k).toFixed(0)+' L at '+R.r.toFixed(1)+' L an hour (its rate from the tank)':'')+'. Each hour\'s firing is shared equally among the rooms with their heating on then (asking the boiler or keeping temperature), as tado\'s own heating activity counts them; hot water heated while rooms call is shared with them'+(o.none>0?', and '+(k?(o.none*k).toFixed(1)+' L':hmS(o.none/3600))+' fired with no room calling (hot water alone, say) is left out':'')+'.'}
+  const vv=document.createElement('span');vv.className='lsv';vv.textContent=(k?(o.s[id]*k).toFixed(k*o.s[id]>=100?0:1)+' L':hmS(o.s[id]/3600))+' · '+Math.round(100*o.s[id]/o.tot)+'%';r.appendChild(nm);r.appendChild(tr);r.appendChild(vv);r.onclick=()=>roomOpen(id);box.appendChild(r)}
+ $('rmOilN').textContent=(o.days<nd?o.days+' of the '+nd+' days read':'The '+nd+' days')+': the burner fired '+hmS(o.tot/3600)+(k?', '+(o.tot*k).toFixed(0)+' L at '+R.r.toFixed(1)+' L an hour (its rate from the tank)':'')+(o.unk>0?' (and '+hmS(o.unk/3600)+' on days a room\'s report is missing for, left out)':'')+'. Each hour\'s firing is shared among the rooms by their minutes with the heating on (asking the boiler or keeping temperature), as tado\'s own heating activity counts them; hot water heated while rooms call is shared with them'+(o.none>0?', and '+(k?(o.none*k).toFixed(1)+' L':hmS(o.none/3600))+' fired with no room on (hot water alone, say) is left out':'')+'.'}
+/* each room's heating on, hour by hour, every day read (/api/tado?f=o, v1.3.96: blocks <H day><I start><B hours>
+   <B rooms> then each room <H room><I hours its calls cover, a bit each> and a nibble an hour, minutes on / 4) ->
+   {day: {a: start, n: hours, r: {room: [minutes on, or null where not known]}}}, a day's last block winning */
+function ohDecode(buf){const u=new Uint8Array(buf),v=new DataView(buf),out={};if(u.length<4||String.fromCharCode(u[0],u[1],u[2],u[3])!=='HKO1')return out;let i=4;
+ while(i+8<=u.length){const day=v.getUint16(i,true),a=v.getUint32(i+2,true),n=u[i+6],m=u[i+7],w=(n+1)>>1;i+=8;if(i+m*(6+w)>u.length)break;const r={};
+  for(let j=0;j<m;j++){const rid=v.getUint16(i,true),kn=v.getUint32(i+2,true),mm=[];for(let k=0;k<n;k++)mm.push((kn>>>k)&1?((u[i+6+(k>>1)]>>(4*(k&1)))&15)*4:null);r[rid]=mm;i+=6+w}out[day]={a,n,r}}
+ return out}
+let OHP=null;  /* the promise of ohDecode's map, asked for once a page load */
+function roomsHours(){if(OHP)return OHP;OHP=fetch('/api/tado?f=o').then(r=>r.ok?r.arrayBuffer():new ArrayBuffer(0)).catch(()=>new ArrayBuffer(0)).then(ohDecode);return OHP}
+/* the oil each room took over days d0..d1 (days since 2000), from each room's minutes on an hour (OH: ohDecode's) and
+   the burner's hours (BL): each hour's firing shared among the rooms by their minutes on in it (asking the boiler or
+   keeping temperature: equally per minute, as tado's own heating activity counts them; by call strength the wall
+   thermostats came out on top). A day is used only if every room expected then (between its own first and last days
+   read: a room added part-way isn't expected before it) is in it; else its firing is "not known". Firing with no room
+   on is kept apart (hot water alone, say). Checked against the quarter hours over the same month (v1.3.95's roomOil):
+   the same split. -> {s: {room: firing s}, tot, none, unk, days} */
+function roomOilH(OH,BLx,d0,d1){const out={s:{},tot:0,none:0,unk:0,days:0},R0={},R1={};let F=Infinity,L=-Infinity;
+ for(const d in OH){if(+d<F)F=+d;if(+d>L)L=+d;for(const k in OH[d].r){if(R0[k]==null||+d<R0[k])R0[k]=+d;if(R1[k]==null||+d>R1[k])R1[k]=+d}}
+ for(const k in R0)out.s[k]=0;
+ const fire=h=>{const x=BLx.d[h];if(x&&x[3]>=50)return x[0];return BLx.e[h]!=null?BLx.e[h]:null};
+ /* a day missing between days read: its firing not known, its hours from the house's own day boundaries (the day read
+    before it ends where it starts: the Pico's days, whatever the browser's time zone. Known limit: a gap of several days with a clock change in it, cut by
+    the range's edge, can put that one not-known hour on the wrong side of the edge; the shares are never affected) */
+ const prevDay=d=>{for(let p=d-1;p>=F;p--)if(OH[p])return p;return null},nextDay=d=>{for(let q=d+1;q<=L;q++)if(OH[q])return q;return null};
+ for(let d=d0;d<=d1;d++){const b=OH[d];
+  if(!b){if(d>F&&d<L){const p=prevDay(d),P=OH[p],st=P.a+P.n*3600+(d-p-1)*86400,nq=nextDay(d),en=nq===d+1?OH[nq].a:Math.min(st+86400,OH[nq].a);for(let h=Math.floor(st/3600);h<Math.floor(en/3600);h++){const f=fire(h);if(f>0)out.unk+=f}}continue}
+  const exp=[];let dayOk=true;for(const k in R0)if(d>=R0[k]&&d<=R1[k]){if(!b.r[k]){dayOk=false;break}exp.push(k)}
+  out.days++;const h0=Math.floor(b.a/3600);
+  for(let i=0;i<b.n;i++){const f=fire(h0+i);if(f==null||f<=0)continue;
+   if(!dayOk||exp.some(k=>b.r[k][i]==null)){out.unk+=f;continue}  /* (a room expected missing, or its calls not covering this hour) */
+   out.tot+=f;let sw=0;for(const k in b.r)sw+=b.r[k][i]||0;if(!sw){out.none+=f;continue}for(const k in b.r)if(b.r[k][i])out.s[k]+=f*b.r[k][i]/sw}}
+ return out}
+const dayNow=()=>{const td=new Date(midnight(now)*1000);return Math.round(Date.UTC(td.getFullYear(),td.getMonth(),td.getDate())/86400000)-10957};
 let RHT=null;  /* the promise of every room's roomHeat: {room: {...}} */
 function roomsHeat(){if(RHT)return RHT;RHT=Promise.all([roomsQ(),roomWx()]).then(([m,wx])=>{const o={};for(const k in m)o[k]=roomHeat(m[k],wx);return o});return RHT}
 const lossOK=h=>h&&h.k!=null&&h.kH>=24;  /* (a day's worth of spells with no heat at least) */
 async function roomHeatShow(id){const all=await roomsHeat();if(ROOM!==id)return;if(!all[id]&&RQ[id])all[id]=roomHeat(RQ[id],await roomWx());if(ROOM!==id)return;const h=all[id],rk=Object.keys(all).filter(k=>lossOK(all[k])).sort((x,y)=>all[y].k-all[x].k),pos=rk.indexOf(String(id));
  const nth=p=>nthOf(p+1);
- const qm=await roomsQ();if(ROOM!==id)return;
+ const OH=await roomsHours();if(ROOM!==id)return;
  tiles2('r1H',[['Warms up',h&&h.up!=null?h.up.toFixed(1)+' °C an hour':'–',h&&h.up!=null?'while heating below its target · '+h.upN+' spells, last month':'no heat-up of 45 minutes or more in the last month'],
-  ['Loses heat',lossOK(h)?(10*h.k).toFixed(2)+' °C an hour':'–',lossOK(h)?'for every 10 °C warmer than outside'+(pos>=0&&rk.length>1?' · '+(pos===0?'the fastest':nth(pos)+' fastest')+' of '+rk.length+' rooms':''):'not enough spells without heat in the last month yet'],oilTile(id,qm)])}
+  ['Loses heat',lossOK(h)?(10*h.k).toFixed(2)+' °C an hour':'–',lossOK(h)?'for every 10 °C warmer than outside'+(pos>=0&&rk.length>1?' · '+(pos===0?'the fastest':nth(pos)+' fastest')+' of '+rk.length+' rooms':''):'not enough spells without heat in the last month yet'],oilTile(id,OH)])}
 function nthOf(n){const s=['th','st','nd','rd'],v=n%100;return n+(s[(v-20)%10]||s[v]||s[0])}  /* (1st, 2nd, 3rd, 4th ... 11th, 12th, 13th, 21st) */
-function oilTile(id,qm){if(!BL||!qm||!Object.keys(qm).length)return['Oil, last month','–','needs the burner\'s hours'];const o=roomOil(qm,BL),R=boilRate();  /* (the same rooms as the list: the all-rooms answer, not a room fetched on its own) */
- if(!o.tot)return['Oil, last month','–','the burner didn\'t fire while it was read'];const s=o.s[id]||0,rk=Object.keys(o.s).filter(x=>o.s[x]>0).sort((x,y)=>o.s[y]-o.s[x]),p=rk.indexOf(String(id));
- return['Oil, last month',R?(s*R.r/3600).toFixed(1)+' L':hmS(s/3600),Math.round(100*s/o.tot)+'% of the burner\'s firing'+(p>=0?' · '+(p===0?'the most':'the '+nthOf(p+1)+' most')+' of '+rk.length+' rooms':'')+' (shared equally among the rooms with heating on)']}
+function oilTile(id,OH){if(!BL||!OH||!Object.keys(OH).length)return['Oil, last 30 days','–','needs the burner\'s hours'];const d1=dayNow()-1,o=roomOilH(OH,BL,d1-29,d1),R=boilRate();  /* (as the list's 30 days) */
+ if(!o.tot)return['Oil, last 30 days','–','the burner didn\'t fire on the days read'];const s=o.s[id]||0,rk=Object.keys(o.s).filter(x=>o.s[x]>0).sort((x,y)=>o.s[y]-o.s[x]),p=rk.indexOf(String(id));
+ return['Oil, last 30 days',R?(s*R.r/3600).toFixed(1)+' L':hmS(s/3600),Math.round(100*s/o.tot)+'% of the burner\'s firing'+(p>=0?' · '+(p===0?'the most':'the '+nthOf(p+1)+' most')+' of '+rk.length+' rooms':'')+' (shared equally among the rooms with heating on)']}
 async function drawLoss(){const box=$('rmLoss');if(!box)return;if(!box.dataset.n){box.style.minHeight=Math.max(120,30*new Set(Object.keys(TD.n).concat(TD.r.map(r=>String(r[1])))).size)+'px';box.dataset.n=1}  /* (every room the list has, named or not: none moves when the rows come) */const all=await roomsHeat(),rk=Object.keys(all).filter(k=>lossOK(all[k])).sort((x,y)=>all[y].k-all[x].k);box.textContent='';
  if(!rk.length){box.innerHTML='<div class="empty">Not enough spells without heat yet (it needs a month of quarter hours and the weather for your location).</div>';return}
  const mx=Math.max(...rk.map(k=>all[k].k));

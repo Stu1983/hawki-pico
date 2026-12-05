@@ -486,6 +486,16 @@ def read(name=FILE, last=None):
     return dict((h, (b[0] * 15, b[1] * 15, b[2], b[3])) for h, b in dayblk.read(name, MAG, SIZE, since).items())
 
 
+def first_day():
+    """The first day either hours file has (its blocks' headers only), or None: before it there is no firing to share."""
+    ds = []
+    for n, m, z in ((FILE, MAG, SIZE), (HFILE, EMAG, HSIZE)):
+        ix = dayblk._index(n, m, z)
+        if ix and len(ix[0]):
+            ds.append(min(ix[0]))
+    return min(ds) if ds else None
+
+
 def read_est(name=HFILE):
     """{hour: firing s} estimated from hourly averages."""
     return dict((h, b[0] * 15) for h, b in dayblk.read(name, EMAG, HSIZE).items())

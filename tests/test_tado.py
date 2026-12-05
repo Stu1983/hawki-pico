@@ -1,6 +1,6 @@
 """python3 tests/test_tado.py - tado's heating (firmware/tado.py): day reports -> hours, files, the daily allowance,
 and the login / API answers (tado's servers stood in for)."""
-import os, sys, json, struct, tempfile, calendar
+import os, sys, json, struct, tempfile, calendar, time
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'firmware'))
 import tado as T
 fails = 0
@@ -281,5 +281,28 @@ parts = list(T.q_all(9699, 9703, dQ))
 ok(len(parts) == 2 and all(struct.unpack_from('<H', p, 6)[0] == len(p) - 8 for p in parts) and parts[0][:6] == struct.pack('<HI', 9700, 9700 * 7),
    'every room a day at a time: the two good days, each framed with its own length, a bad file left out')
 ok(all(T.room_range(3, 9700, 9700, dQ)[6:] == parts[0][8:8 + len(_blk(3, 96, 17.0))] for _ in [0]), "...each room's block as room_range sends it")
+# each room's heating on, hour by hour (v1.3.96): minutes on (asking + LOW) a nibble an hour, 4-minute steps
+dH = tempfile.mkdtemp(); fH = os.path.join(dH, T.OFILE)
+r1 = report([(3600, 5400, 'HIGH'), (5400, 7200, 'LOW'), (36000, 36000 + 600, 'MEDIUM')])
+p1 = T.parse(r1)
+T.save_hours(9700, p1[0], (p1[1] - p1[0]) // 3600, {3: p1[4], 12: T.parse(report([]))[4]}, fH)
+hr = T.hours_read(fH)
+ok(hr[(9700, 3)][1][:3] == [0, 60, 0] and hr[(9700, 3)][1][10] == 12 and sum(hr[(9700, 12)][1]) == 0 and len(hr[(9700, 3)][1]) == 24,
+   "each room's minutes on an hour: 60 (half asking, half keeping temperature), 10 minutes as 12 (4-minute steps, rounded), none (%s)" % hr[(9700, 3)][1][:12])
+with open(fH, 'ab') as f:
+    f.write(b'\x01\x02\x03')  # (the power went mid-write)
+T.save_hours(9701, p1[0] + 86400, 23, {3: p1[4]}, fH)
+part = report([(3600, 7200, 'HIGH')])
+part['callForHeat']['dataIntervals'] = [i for i in part['callForHeat']['dataIntervals'] if T.iso_t(i['to']) > DAY0 + 12 * 3600] or [{'from': part['interval']['from'], 'to': part['interval']['to'], 'value': 'NONE'}]
+part['callForHeat']['dataIntervals'][0]['from'] = '%04d-%02d-%02dT12:00:00.000Z' % time.gmtime(DAY0)[:3]
+pp = T.parse(part)
+fP = os.path.join(dH, 'p.bin')
+T.save_hours(9703, pp[0], 24, {5: pp[4]}, fP)
+hp = T.hours_read(fP)[(9703, 5)][1]
+ok(hp[:12] == [None] * 12 and hp[13] == 0, "a report whose calls start at noon: the hours before not known (not 'off'), those after known (%s)" % hp[10:14])
+ok(T.hours_days(fH) == {9700, 9701} and len(T.hours_read(fH)[(9701, 3)][1]) == 23, 'a block cut short trimmed before the next; a 23-hour day kept as 23 hours')
+dS = tempfile.mkdtemp()
+T.save_day(9702, {3: p1[4]}, p1[2], p1[2] + p1[3], p1[0], p1[1], dS)
+ok(T.hours_days(os.path.join(dS, T.OFILE)) == {9702}, "each night's day saved: its rooms' hours too")
 print('\n%d failed' % fails if fails else '\nall passed')
 sys.exit(1 if fails else 0)

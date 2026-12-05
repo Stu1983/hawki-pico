@@ -13,7 +13,7 @@ def ok(c, m):
 
 
 src = open(os.path.join(os.path.dirname(__file__), '..', 'firmware', 'heat.py')).read()  # (the tado tasks: moved out of core.py in v1.3.61)
-keep = [x for x in ast.parse(src).body if isinstance(x, ast.AsyncFunctionDef) and x.name in ('tado_fetch', '_days', 'tado_q_fill', 'tado_sched', 'tado_kinds') or isinstance(x, ast.FunctionDef) and x.name in ('sched_every', 'now_every')]
+keep = [x for x in ast.parse(src).body if isinstance(x, ast.AsyncFunctionDef) and x.name in ('tado_fetch', '_days', 'tado_q_fill', 'tado_sched', 'tado_kinds', 'tado_hours_fill') or isinstance(x, ast.FunctionDef) and x.name in ('sched_every', 'now_every')]
 Z = lambda t: '%04d-%02d-%02dT%02d:%02d:%02d.000Z' % time.gmtime(t)[:6]
 NOW = [calendar.timegm((2026, 12, 5, 3, 0, 0))]
 D2000 = 946684800
@@ -143,5 +143,26 @@ TD.save_state(s4)
 n0 = len([p for p in asked if p.endswith('/schedule')])
 asyncio.run(g['tado_sched'](TD.load_state(), t2))
 ok(len([p for p in asked if p.endswith('/schedule')]) > n0, 'a bigger allowance: the schedules read again the next night')
+# rooms' hours for days read before v1.3.96: read again on a bigger allowance, back to the burner's first day only
+ok(TD.hours_days() >= set(range(t2 - 3, t2)), "the night's days get their rooms' hours as they're read")
+import boiler as BO
+fd = t2 - 12
+BO.append_est([(BO.dayblk.hour_of(fd, 5), 600)])
+os.remove(TD.OFILE)
+s5 = TD.load_state()
+s5.update(quota=[100, 50, NOW[0]], used=[t2, 0], gen='x')
+TD.save_state(s5)
+asyncio.run(g['tado_hours_fill'](TD.load_state(), t2))
+ok(TD.hours_days() == set(), 'the free allowance: older days not read again for their hours')
+s5['quota'] = [20000, 19000, NOW[0]]
+TD.save_state(s5)
+n0 = len(asked)
+asyncio.run(g['tado_hours_fill'](TD.load_state(), t2))
+got = TD.hours_days()
+ok(got == set(d for d in range(fd, t2) if TD.done_has(TD.load_state(), d)) and len(asked) > n0,
+   "a bigger allowance: every day read before, back to the burner's first day (%d days), none before it" % len(got))
+n1 = len(asked)
+asyncio.run(g['tado_hours_fill'](TD.load_state(), t2))
+ok(len(asked) == n1, '...each day once')
 print('\n%d failed' % fails if fails else '\nall passed')
 sys.exit(1 if fails else 0)

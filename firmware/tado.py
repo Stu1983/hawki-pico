@@ -33,6 +33,10 @@ HSIZE, RITEM = 2, '<HHHBBH'  # house hours (dayblk.py): each hour <BB> minutes a
                              # room days: blocks <H day><B rooms> then each room <HHHBBH> room, minutes asking, minutes LOW,
                              # temperature and target (C + 10, x4: quarter degrees; 255 none), minutes below its target
                              # (65535 unknown)
+OFILE, OMAG = 'tadoo.bin', b'HKO1'  # each room's heating on, hour by hour (v1.3.96, the page's "Oil by room" over any
+                                    # range): blocks <H day><I start><B hours><B rooms> then each room <H room>, <I the
+                                    # hours its calls cover in full, a bit each> and a nibble an hour (low first), its
+                                    # minutes on (asking the boiler + keeping temperature)/4
 RMAG1, RITEM1 = b'HKR1', '<HHHBB'  # (v1.3.59-87: without the minutes below target; converted once, see migrate)
 UNK16 = 65535
 OLDH, OLDR = 'tadoh.bin', 'tador.bin'  # (before v1.3.59: <IHH> hour, seconds, seconds and <HHHHhh>: converted once)
@@ -186,7 +190,17 @@ def parse(rep):
             hrs[h][3] = s / n
             hrs[h][4] = n
     for h in hrs:
-        hrs[h].append(0)  # (the last: seconds below its target)
+        hrs[h].append(0)  # (seconds below its target)
+        hrs[h].append(0)  # (seconds its calls cover, NONE included: an hour not covered isn't known to be off)
+    cov = []
+    for i in ((rep.get('callForHeat') or {}).get('dataIntervals') or ()):
+        try:
+            cov.append((iso_t(i['from']), iso_t(i['to'])))
+        except (KeyError, TypeError, ValueError):
+            continue
+    for h, sec in per_hour(_clip(cov, a, b), a, b).items():
+        if h in hrs:
+            hrs[h][6] = sec
     q = parse_q(rep)
     if q:  # each quarter hour the room was on and its temperature below its target (both to a quarter degree)
         qa, qn, temps, tg, _ = q
@@ -431,6 +445,95 @@ def save_day(day, rooms, house_calls, house_any, a, b, d='.'):
     import dayblk
     dayblk.append(j(HFILE), HMAG, HSIZE, dict((h, bytes([_m(hc.get(h, 0)), _m(ha.get(h, 0))])) for h in range(a // 3600, (b + 3599) // 3600)))
     room_day(day, [(rid,) + summary(rooms[rid]) for rid in sorted(rooms)], j(RFILE))
+    save_hours(day, a, (b - a) // 3600, rooms, j(OFILE))
+
+
+def hours_block(day, a, n, rooms):
+    """One day's block of each room's minutes on an hour (rooms: {room: hrs from parse}; a: the day's start, n: its
+    hours, 23-25): a nibble an hour, (asking + LOW seconds) in 4-minute steps, 0-15."""
+    rows = [r for r in sorted(rooms) if 0 <= int(r) < 65536]
+    b = bytearray(struct.pack('<HIBB', day, a, n, len(rows)))
+    h0 = a // 3600
+    for r in rows:
+        hrs = rooms[r]
+        nib, known = [], 0
+        for k in range(n):
+            v = hrs.get(h0 + k)
+            nib.append(min(15, (int(v[0] + v[1]) + 120) // 240) if v else 0)
+            if v and (len(v) < 7 or v[6] >= 3540):  # (its calls cover the hour: a report starting part-way leaves the hours before not known)
+                known |= 1 << k
+        b.extend(struct.pack('<HI', int(r), known))
+        b.extend(bytes(nib[i] | ((nib[i + 1] << 4) if i + 1 < n else 0) for i in range(0, n, 2)))
+    return b
+
+
+def _oblen(h):
+    # a block's body from its header (8 bytes): each room 2 + 4 (the hours known) + its nibbles
+    return h[7] * (6 + (h[6] + 1) // 2)
+
+
+def save_hours(day, a, n, rooms, name=None):
+    """One day's rooms' hours appended (a block cut short at the end trimmed first, as for the other day files)."""
+    import dayblk
+    name = name or OFILE
+    dayblk.whole(name, len(OMAG), (8, _oblen))
+    try:
+        sz = os.stat(name)[6]
+    except OSError:
+        sz = 0
+    with open(name, 'ab') as f:
+        if sz == 0:
+            f.write(OMAG)
+        f.write(hours_block(day, a, n, rooms))
+
+
+def hours_days(name=None):
+    """The days the hours file has (headers only: the bodies skipped), as a set."""
+    out = set()
+    try:
+        f = open(name or OFILE, 'rb')
+    except OSError:
+        return out
+    with f:
+        if f.read(4) != OMAG:
+            return out
+        while True:
+            h = f.read(8)
+            if len(h) < 8:
+                break
+            k = _oblen(h)
+            if len(f.read(k)) < k:
+                break
+            out.add(h[0] | h[1] << 8)
+    return out
+
+
+def hours_read(name=None):
+    """{(day, room): (start, [minutes on an hour, None where not known])}, a day's last block winning (tests; the
+    page reads the file)."""
+    out = {}
+    try:
+        f = open(name or OFILE, 'rb')
+    except OSError:
+        return out
+    with f:
+        if f.read(4) != OMAG:
+            return out
+        while True:
+            h = f.read(8)
+            if len(h) < 8:
+                break
+            day, a, n, m = struct.unpack('<HIBB', h)
+            body = f.read(_oblen(h))
+            if len(body) < _oblen(h):
+                break
+            i, w = 0, (n + 1) // 2
+            for _ in range(m):
+                r, kn = struct.unpack_from('<HI', body, i)
+                nb = body[i + 6:i + 6 + w]
+                out[(day, r)] = (a, [((nb[k // 2] >> (4 * (k % 2))) & 15) * 4 if kn >> k & 1 else None for k in range(n)])
+                i += 6 + w
+    return out
 
 
 def _m(sec):
@@ -839,7 +942,7 @@ def save_state(s, d='.'):
 
 def forget(d='.'):
     for n in os.listdir(d):
-        if n in (HFILE, RFILE, SFILE, OLDH, OLDR, SCHED) or (n.startswith('td_') or n.startswith('tq_')) and n.endswith('.bin'):
+        if n in (HFILE, RFILE, SFILE, OLDH, OLDR, SCHED, OFILE) or (n.startswith('td_') or n.startswith('tq_')) and n.endswith('.bin'):
             try:
                 os.remove(d + '/' + n)
             except OSError:

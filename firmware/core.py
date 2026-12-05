@@ -2971,7 +2971,7 @@ async def handle(r, w):
                 except ValueError:
                     return await send(w, 400, '"bad days"')
             try:
-                return await send_file(w, {'h': tado.HFILE, 'r': tado.RFILE}[f], 'application/octet-stream')
+                return await send_file(w, {'h': tado.HFILE, 'r': tado.RFILE, 'o': tado.OFILE}[f], 'application/octet-stream')
             except (OSError, KeyError):
                 return await send(w, 200, b'', 'application/octet-stream')
         if path == '/api/boiler':  # the boiler's hours (boiler.py): f=h the older ones, estimated from hourly averages

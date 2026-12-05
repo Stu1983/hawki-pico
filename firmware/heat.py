@@ -241,6 +241,7 @@ async def tado_fetch():
     try:
         await _days(s, today, sess)
         await tado_q_fill(s, today, sess)
+        await tado_hours_fill(s, today, sess)
     finally:
         sess.close()
         tlsres.take()
@@ -324,6 +325,47 @@ async def tado_q_fill(s, today, sess=None):
             tado.save_q(day, a, qb)
         else:
             tado.save_q(day, tado.D2000 + day * 86400, [])  # (nothing to keep that day: not asked again)
+
+
+async def tado_hours_fill(s, today, sess=None):
+    # each room's hours (tado.OFILE, for "Oil by room" over any range) for days read before v1.3.96: their day reports
+    # read again for that alone, newest first, back to the burner's first day (no oil to share before it). On a bigger
+    # allowance only (a request a room a day: ~18 a day here); on the free one new days still get theirs each night
+    if tado.budget(s) < 1000:
+        return
+    import boiler
+    first = boiler.first_day()
+    if first is None:
+        return
+    have = tado.hours_days()
+    per = len(s['names']) or 1
+    nb = s.get('none') or {}
+    for day in range(today - 1, max(first, today - 400) - 1, -1):
+        if day in have or not tado.done_has(s, day):
+            continue
+        if tado.budget(s) - (s['used'][1] if s['used'][0] == today else 0) < per + 50:  # (some kept for the day's 'now' readings)
+            return
+        got, ab = {}, None
+        for rid in sorted(s['names'], key=int):
+            if nb.get(rid, -1) >= day:
+                continue
+            await web_quiet()
+            try:
+                rep = tado_get(tado.API, '/api/v2/homes/%d/zones/%s/dayReport?date=%s' % (s['home'], rid, tado.ymd(day)), s, today, sess)
+            except tado.NoReport:
+                continue
+            pr = tado.parse(rep)
+            rep = None
+            if pr:
+                got[int(rid)] = pr[4]
+                ab = (pr[0], pr[1])
+            gc.collect()
+            await asyncio.sleep(0 if sess else 2)
+        if ab:
+            tado.save_hours(day, ab[0], (ab[1] - ab[0]) // 3600, got)
+        else:
+            tado.save_hours(day, tado.D2000 + day * 86400, 24, {})  # (no room had one: not asked again)
+        got = None
 
 
 def sched_every(s):

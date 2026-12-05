@@ -4,7 +4,7 @@ process.env.TZ = 'UTC';
 const fs = require('fs'), path = require('path');
 const s = fs.readFileSync(path.join(__dirname, '..', 'firmware', 'hist.html'), 'utf8');
 const grab = n => { const i = s.indexOf('function ' + n + '('); if (i < 0) throw new Error('no ' + n); let d = 0; const j = s.indexOf('{', i); for (let k = j; k < s.length; k++) { if (s[k] === '{') d++; else if (s[k] === '}') { d--; if (!d) return s.slice(i, k + 1) } } };
-eval(['rqBlock', 'rqDecode', 'rqaDecode', 'outsideAt', 'roomHeat', 'roomOil'].map(grab).join('\n'));
+eval(['rqBlock', 'rqDecode', 'rqaDecode', 'outsideAt', 'roomHeat', 'ohDecode', 'roomOilH'].map(grab).join('\n'));
 let fails = 0;
 const ok = (c, what) => { console.log((c ? 'ok   ' : 'FAIL ') + what); if (!c) fails++ };
 const q4 = c => c == null ? 255 : Math.round((c + 10) * 4);
@@ -59,32 +59,48 @@ ok(outsideAt(wx, T0 + 6 * 3600) === 2 && outsideAt(wx, T0 + 15 * 3600) === 10 &&
   const none = roomHeat({ T, G: [], C: [] }, wx);
   ok(none.upN === 0 && none.kN === 0, 'quarter hours without their target or call recorded: used for neither');
 }
-// the burner's firing shared among the rooms with their heating on (roomOil)
-{ const H = 3600, a = T0;  // four hours: both rooms on, A alone, none on, both again (B for half)
-  const qA = { T: [], G: [], C: [[a, 1, a + H], [a + H, 2, a + 2 * H], [a + 2 * H, 0, a + 3 * H], [a + 3 * H, 3, a + 4 * H]] },
-        qB = { T: [], G: [], C: [[a, 2, a + H], [a + H, 0, a + 3 * H], [a + 3 * H, 1, a + 3.5 * H], [a + 3.5 * H, 0, a + 4 * H]] };
-  for (const q of [qA, qB]) for (let t = a; t < a + 4 * H; t += 900) q.T.push([t, 18]);
-  const h0 = a / H, BLx = { d: { [h0]: [600, 0, 1, 100], [h0 + 1]: [900, 0, 1, 100], [h0 + 2]: [300, 0, 1, 100], [h0 + 3]: [10, 0, 0, 20] }, e: { [h0 + 3]: 1200 } };
-  const o = roomOil({ 3: qA, 7: qB }, BLx);
-  ok(Math.abs(o.s[3] - (300 + 900 + 800)) < 1e-6 && Math.abs(o.s[7] - (300 + 400)) < 1e-6 && o.none === 300 && o.tot === 600 + 900 + 300 + 1200,
-    'the burner shared: equally while both are on (a low call counts as on), all to the one on alone, firing with none on kept apart, a part-read hour from its estimate (' + JSON.stringify(o.s) + ', none ' + o.none + ')');
+// the burner's firing shared among the rooms by their minutes on (roomOilH, from the hours file: ohDecode)
+{ const H = 3600, a = T0, h0 = a / H, d = D0;
+  // the file: day d (24 hours) with rooms 3 and 7, day d+1 with room 3 only (7's report missing), day d+2 both
+  const blk = (day, start, rooms) => { const parts = [Buffer.from([day & 255, day >> 8, start & 255, (start >> 8) & 255, (start >> 16) & 255, start >>> 24, 24, Object.keys(rooms).length])];
+    for (const r of Object.keys(rooms)) { const m = rooms[r], nb = []; let kn = 0; for (let i = 0; i < 24; i++) if (m[i] != null) kn |= 1 << i; kn >>>= 0;
+      for (let i = 0; i < 24; i += 2) nb.push(((m[i] || 0) / 4) | (((m[i + 1] || 0) / 4) << 4)); parts.push(Buffer.from([+r & 255, +r >> 8, kn & 255, (kn >> 8) & 255, (kn >> 16) & 255, kn >>> 24].concat(nb))) } return Buffer.concat(parts) };
+  const z = () => Array(24).fill(0);
+  const m3 = z(), m7 = z(); m3[0] = 60; m7[0] = 20; m3[1] = 60; m3[3] = 0; m7[3] = 0;
+  const file = Buffer.concat([Buffer.from('HKO1'), blk(d, a, { 3: m3, 7: m7 }), blk(d + 1, a + 86400, { 3: m3 }), blk(d + 2, a + 2 * 86400, { 3: z(), 7: m7 })]);
+  const OH = ohDecode(ab(file));
+  ok(OH[d].r[3][0] === 60 && OH[d].r[7][0] === 20 && OH[d + 1].r[7] === undefined && OH[d].n === 24, 'the hours file read back: minutes on an hour, each room, each day');
+  const D = {};
+  D[h0] = [600, 0, 1, 100]; D[h0 + 1] = [300, 0, 1, 100]; D[h0 + 3] = [10, 0, 0, 20];
+  D[h0 + 24] = [900, 0, 1, 100]; D[h0 + 48] = [400, 0, 1, 100];
+  const o = roomOilH(OH, { d: D, e: { [h0 + 3]: 200 } }, d, d + 2);
+  ok(Math.abs(o.s[3] - (450 + 300)) < 1e-6 && Math.abs(o.s[7] - (150 + 400)) < 1e-6 && o.none === 200 && o.unk === 900 && o.tot === 600 + 300 + 200 + 400 && o.days === 3,
+    'shared by minutes on (60:20 -> 3:1), all to the one on, firing with none on kept apart (a part-read hour from its estimate), a day a room expected is missing from: not known (' + JSON.stringify(o) + ')');
   ok(Math.abs(o.s[3] + o.s[7] + o.none - o.tot) < 1e-6, '...every second of firing accounted for once');
-  // a day tado's reports are missing for: its firing not known, never "no room calling"
-  const gapA = { T: [[a, 18], [a + 2 * H, 18]], G: [], C: [[a, 2, a + H], [a + 2 * H, 2, a + 3 * H]] };
-  const og = roomOil({ 3: gapA }, { d: { [h0]: [600, 0, 1, 100], [h0 + 1]: [600, 0, 1, 100], [h0 + 2]: [300, 0, 1, 100] }, e: {} });
-  ok(og.unk === 600 && og.none === 0 && og.tot === 900 && og.s[3] === 900, 'an hour no room was read for: its firing kept apart as not known, not as "no room calling" (' + JSON.stringify(og) + ')');
-  // Codex's cases: a room there whose calls are missing for the hour; an hour with only its first quarter's calls
-  const mB = { T: [[a, 18], [a + 900, 18]], G: [], C: [] };
-  const o1 = roomOil({ 3: { T: [[a, 18]], G: [], C: [[a, 2, a + H]] }, 7: mB }, { d: { [h0]: [600, 0, 1, 100] }, e: {} });
-  const o2 = roomOil({ 3: { T: [[a, 18]], G: [], C: [[a, 0, a + 900]] } }, { d: { [h0]: [600, 0, 1, 100] }, e: {} });
-  ok(o1.unk === 600 && o1.s[3] === 0 && o2.unk === 600 && o2.none === 0, "a room there with its calls missing, or only one quarter's calls: the hour not known (" + o1.unk + ', ' + o2.unk + ')');
-  // ...a room's whole report missing between days it has (it existed): not known; a room added part-way: not expected before
-  const full = h => ({ T: [[a + h * H, 18]], C: [[a + h * H, 2, a + (h + 1) * H]] });
-  const A3 = { T: [0, 1, 2].map(h => [a + h * H, 18]), G: [], C: [[a, 2, a + 3 * H]] }, B2 = { T: [[a, 18], [a + 2 * H, 18]], G: [], C: [[a, 2, a + H], [a + 2 * H, 2, a + 3 * H]] };
-  const o3 = roomOil({ 3: A3, 7: B2 }, { d: { [h0 + 1]: [600, 0, 1, 100] }, e: {} });
-  const Bnew = { T: [[a + 2 * H, 18]], G: [], C: [[a + 2 * H, 2, a + 3 * H]] };
-  const o4 = roomOil({ 3: A3, 7: Bnew }, { d: { [h0 + 1]: [600, 0, 1, 100] }, e: {} });
-  ok(o3.unk === 600 && o3.s[3] === 0 && o4.unk === 0 && o4.s[3] === 600, "a room's report missing between its others: not known (" + o3.unk + "); a room added later: not expected before it (" + o4.s[3] + ')');
+  // a room added part-way (only from day d+2): not expected before, so day d+1 with room 3 alone is known
+  const file2 = Buffer.concat([Buffer.from('HKO1'), blk(d, a, { 3: m3 }), blk(d + 1, a + 86400, { 3: m3 }), blk(d + 2, a + 2 * 86400, { 3: z(), 7: m7 })]);
+  const o2 = roomOilH(ohDecode(ab(file2)), { d: D, e: {} }, d, d + 2);
+  ok(o2.unk === 0 && Math.abs(o2.s[3] - (600 + 300 + 900)) < 1e-6, 'a room added part-way: not expected before its first day (' + JSON.stringify(o2.s) + ')');
+  // a whole day missing between days read: its firing not known; an hour a room's calls don't cover: not known
+  const file3 = Buffer.concat([Buffer.from('HKO1'), blk(d, a, { 3: m3 }), blk(d + 2, a + 2 * 86400, { 3: m3 })]);
+  const o3 = roomOilH(ohDecode(ab(file3)), { d: D, e: {} }, d, d + 2);
+  const mp = z(); mp[0] = null; mp[1] = 60;
+  const o4 = roomOilH(ohDecode(ab(Buffer.concat([Buffer.from('HKO1'), blk(d, a, { 3: mp })]))), { d: D, e: {} }, d, d);
+  // (the page's day boundaries come from the blocks, not the browser: checked with a block starting off UTC midnight)
+  const file5 = Buffer.concat([Buffer.from('HKO1'), blk(d, a - 3600, { 3: m3 }), blk(d + 2, a + 2 * 86400 - 3600, { 3: m3 })]);
+  const D5 = { [h0 + 23]: 700 };  // (the home's day d+1 starts an hour before UTC midnight: its first hour is h0+23)
+  const o5 = roomOilH(ohDecode(ab(file5)), { d: Object.fromEntries(Object.entries(D5).map(([k, v]) => [k, [v, 0, 1, 100]])), e: {} }, d, d + 2);
+  ok(o5.unk === 700, "a missing day's hours from the house's own day (the block before it), not the browser's midnight (" + o5.unk + ')');
+  // ...and a 23-hour day missing (the clocks going forward): never counted twice with the next day read
+  const file6 = Buffer.concat([Buffer.from('HKO1'), blk(d, a, { 3: m3 }), blk(d + 2, a + 47 * 3600, { 3: m3 })]);
+  const o6 = roomOilH(ohDecode(ab(file6)), { d: { [h0 + 47]: [600, 0, 1, 100] }, e: {} }, d, d + 2);
+  ok(o6.unk === 0 && Math.abs(o6.tot - 600) < 1e-6, 'a missing 23-hour day: its last hour is the next day read, counted once (' + JSON.stringify([o6.unk, o6.tot]) + ')');
+  const file7 = Buffer.concat([Buffer.from('HKO1'), blk(d, a, { 3: m3 }), blk(d + 2, a + 49 * 3600, { 3: m3 })]);
+  const o7 = roomOilH(ohDecode(ab(file7)), { d: { [h0 + 48]: [600, 0, 1, 100] }, e: {} }, d, d + 2);
+  ok(o7.unk === 600 && o7.tot === 0, "a missing 25-hour day: its last hour counted as not known (" + JSON.stringify([o7.unk, o7.tot]) + ')');
+  ok(o3.unk === 900 && o4.unk === 600 && Math.abs(o4.s[3] - 300) < 1e-6, 'a day missing between days read, and an hour a room\'s calls don\'t cover: their firing not known (' + o3.unk + ', ' + o4.unk + ')');
+  let threw = false; for (let n = 0; n < file.length; n++) { try { ohDecode(ab(file.subarray(0, n))) } catch (e) { threw = true } }
+  ok(!threw, 'the hours file cut short at every byte: read as far as it goes');
 }
 console.log(fails ? '\n' + fails + ' failed' : '\nall passed');
 process.exit(fails ? 1 : 0);
