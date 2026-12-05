@@ -576,11 +576,59 @@ def tidy(today, d='.'):
                 pass
 
 
+def runs_of(days):
+    """Days as runs [[first, last], ...] in order: the days read kept small (a year of them is a few numbers, not
+    hundreds: the state is written after every request, and a long list in it broke the Pico's memory up, v1.3.62)."""
+    out = []
+    for d in sorted(set(days)):
+        if out and d == out[-1][1] + 1:
+            out[-1][1] = d
+        else:
+            out.append([d, d])
+    return out
+
+
+def done_has(s, day):
+    for a, b in s.get('done') or ():
+        if a <= day <= b:
+            return True
+    return False
+
+
+def done_add(s, day):
+    r = s.get('done') or []
+    for i, (a, b) in enumerate(r):
+        if a <= day <= b:
+            return
+        if day == b + 1:
+            r[i][1] = day
+            if i + 1 < len(r) and r[i + 1][0] == day + 1:  # (joins the next run)
+                r[i][1] = r[i + 1][1]
+                r.pop(i + 1)
+            break
+        if day == a - 1:
+            r[i][0] = day
+            break
+        if day < a:
+            r.insert(i, [day, day])
+            break
+    else:
+        r.append([day, day])
+    s['done'] = r
+
+
+def done_n(s):
+    return sum(b - a + 1 for a, b in s.get('done') or ())
+
+
 def load_state(d='.'):
     try:
         with open(d + '/' + SFILE) as f:
             s = json.load(f)
         if isinstance(s, dict):
+            dn = s.get('done') or []
+            if dn and not isinstance(dn[0], list):  # (before v1.3.62: each day on its own)
+                s['done'] = runs_of(dn)
             return s
     except (OSError, ValueError):
         pass
@@ -616,11 +664,10 @@ def plan(s, today, room_n):
     left = budget(s) - (s['used'][1] if s['used'][0] == today else 0) - 1 - min(24, budget(s) // 4)  # (some kept for the day's 'now' readings)
     per = max(1, room_n)
     first = s.get('first') or today - 1
-    done = set(s.get('done') or ())
     back = 365 if budget(s) >= 1000 else BACK
     out = []
     for day in range(today - 1, first - back - 1, -1):  # (rooms with no report that far back cost nothing: see core)
-        if day not in done:
+        if not done_has(s, day):
             if left < per:
                 break
             out.append(day)

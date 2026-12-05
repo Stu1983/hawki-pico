@@ -142,9 +142,9 @@ ok(not os.path.exists(os.path.join(d, 'td_9000.bin')) and not os.path.exists(os.
 
 s = {'used': [0, 0], 'done': [], 'first': 9500}
 ok(T.plan(s, 9500, 18) == [9499, 9498], 'with 18 rooms: yesterday and the day before (2 x 18 + 1, and 15 kept for the day\'s "now" readings, within 60)')
-s['done'] = [9499, 9498]
+s['done'] = T.runs_of([9499, 9498])
 ok(T.plan(s, 9500, 18) == [9497, 9496], 'next: the next days back')
-s['done'] = list(range(9500 - 31, 9500))
+s['done'] = T.runs_of(range(9500 - 31, 9500))
 ok(T.plan(s, 9501, 18) == [9500], 'all filled in: only yesterday')
 s2 = {'used': [9500, 50], 'done': [], 'first': 9500}
 ok(T.plan(s2, 9500, 18) == [], 'requests already used today: nothing more')
@@ -215,5 +215,17 @@ try:
 except T.Expired as ex:
     ok('@' not in str(ex) and 'example' not in str(ex), 'an error from tado shows its code word only: %s' % ex)
 
+# the days read, as runs (v1.3.62): adding in any order, joining runs, an old state file's list
+import random
+days = random.Random(5).sample(range(9000, 9400), 300)
+st = {}
+for d in days:
+    T.done_add(st, d)
+ok(st['done'] == T.runs_of(days) and T.done_n(st) == 300, 'days added in any order: the same runs as made at once (%d runs)' % len(st['done']))
+ok(all(T.done_has(st, d) for d in days) and not any(T.done_has(st, d) for d in set(range(8990, 9410)) - set(days)), '...each day found, no other')
+d = tempfile.mkdtemp()
+with open(d + '/' + T.SFILE, 'w') as f:
+    json.dump({'done': [5, 3, 4, 9], 'used': [0, 0]}, f)
+ok(T.load_state(d)['done'] == [[3, 5], [9, 9]], "an old state file's list of days: read as runs")
 print('\n%d failed' % fails if fails else '\nall passed')
 sys.exit(1 if fails else 0)

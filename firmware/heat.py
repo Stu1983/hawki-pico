@@ -121,7 +121,7 @@ def tado_view():
     today = weather.day_of(time.time())
     return {'on': bool(c.get('rt')), 'pending': p and {'code': p['code'], 'link': p['link'], 'until': p['until']},
             'err': tado_st['err'], 'at': tado_st['at'], 'busy': tado_st['busy'], 'rooms': len(s.get('names') or {}),
-            'days': len(s.get('done') or ()), 'used': s['used'][1] if s['used'][0] == today else 0, 'budget': tado.budget(s),
+            'days': tado.done_n(s), 'used': s['used'][1] if s['used'][0] == today else 0, 'budget': tado.budget(s),
             'quota': (s.get('quota') or [None])[0],
             'filling': bool(c.get('rt')) and bool(tado.plan(dict(s, used=[today, 0]), today, len(s.get('names') or {}) or 1)[1:])}
 
@@ -271,17 +271,17 @@ async def _days(s, today, sess=None):
             if qb:
                 tado.save_q(day, ab[0], qb)
         qb = None
-        s['done'] = sorted(set(s.get('done') or ()) | {day})  # (all of them: tado.plan looks back to the first day)
+        tado.done_add(s, day)  # (all of them: tado.plan looks back to the first day)
         tado.save_state(s)
 
 
 async def tado_q_fill(s, today, sess=None):
     # the last month's days without their 15-minute file (days read before v1.3.61, or before a bigger allowance):
     # read again for that alone, newest first, while today's budget lasts (a free allowance: a few a night)
-    have, done = tado.q_days(today), set(s.get('done') or ())
+    have = tado.q_days(today)
     per = len(s['names']) or 1
     for day in range(today - 1, today - tado.DAYS - 1, -1):
-        if day in have or day not in done:
+        if day in have or not tado.done_has(s, day):
             continue
         if tado.budget(s) - (s['used'][1] if s['used'][0] == today else 0) < per + 20:  # (some kept for the day's 'now' readings)
             return

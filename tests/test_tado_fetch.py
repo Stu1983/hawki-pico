@@ -66,13 +66,13 @@ TD.BACK = 10
 today = (NOW[0] - D2000) // 86400
 asyncio.run(g['tado_fetch']())
 s = TD.load_state()
-ok(s['done'] == list(range(today - TD.BACK, today)), 'night one (2 rooms: 2 requests a day): yesterday and the 9 days before, within the allowance (%d used)' % s['used'][1])
+ok(s['done'] == [[today - TD.BACK, today - 1]], 'night one (2 rooms: 2 requests a day): yesterday and the 9 days before, within the allowance (%d used)' % s['used'][1])
 for k in range(5):  # the nights that follow fill in the rest, back to BACK days before the first
     NOW[0] += 86400
     asyncio.run(g['tado_fetch']())
 s = TD.load_state()
 t2 = (NOW[0] - D2000) // 86400
-ok(sorted(s['done']) == list(range(today - TD.BACK, t2)), 'later nights: just yesterday, each day once')
+ok(s['done'] == [[today - TD.BACK, t2 - 1]], 'later nights: just yesterday, each day once')
 reps = [p for p in asked if 'dayReport' in p]
 ok(len(reps) == len(set(reps)), 'no report asked for twice')
 r9 = sorted(TD.iso_t(p.split('date=')[1] + 'T00:00:00Z') // 86400 - 10957 for p in reps if '/zones/9/' in p)
@@ -85,7 +85,7 @@ ok(not [k for k in rd if k[1] == 11 and k[0] < ADDED], '...and none of those sta
 rr = [(k[0], k[1], v[0]) for k, v in rd.items()]
 old = [r for r in rr if r[0] < ADDED]
 ok(old and all(r[1] == 2 for r in old) and all(r[2] == 60 for r in rr), 'the days before them: the other room saved as normal (an hour each)')
-ok(len(TD.house()) == 24 * len(s['done']), 'the house: every hour of every day saved')
+ok(len(TD.house()) == 24 * TD.done_n(s), 'the house: every hour of every day saved')
 qd = TD.q_days(t2)
 ok(all(d in qd for d in range(t2 - 10, t2)), "each day read in the last month: its 15-minute file (%d of them)" % len(qd))
 ok(TD.room_range(2, t2 - 5, t2 - 1) and len(TD.room_range(11, ADDED - 2, ADDED - 1)) == 0, "...a room's 15 minutes there; none for a room's stand-in days")
