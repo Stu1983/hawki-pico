@@ -326,5 +326,46 @@ json.dump({'3': [['MONDAY', '00:00', '24:00', 15.0]], '_kinds': {'3': 'wall', '4
 ok(T.kinds_file(dK) is True and json.load(open(os.path.join(dK, T.KFILE))) == {'3': 'wall', '4': 'valves'}, "the kinds kept on their own, from the schedules' file once")
 T.kinds_keep({'3': 'sensor'}, dK)
 ok(T.kinds_file(dK) is True and json.load(open(os.path.join(dK, T.KFILE))) == {'3': 'sensor'}, '...then as the weekly read writes them (never overwritten from the old place)')
+# the room list read a room at a time (v1.3.111): where each element of the reply's array is, and the same result as
+# reading the whole reply
+import io as _io, random as _rnd
+rr = _rnd.Random(3)
+
+
+def _room(k):
+    return {'id': k, 'name': rr.choice(['Kitchen', 'A "quoted" room', 'Brackets ]}[{ , in a name', 'back\\\\slash\\\\', 'Caf\u00e9 \U0001F600']),
+            'sensorDataPoints': {'insideTemperature': {'value': 18.5 + k, 'fahrenheit': 65.3}, 'humidity': {'percentage': 55}},
+            'setting': {'power': rr.choice(['ON', 'OFF']), 'temperature': rr.choice([None, {'value': 19.0}])},
+            'heatingPower': {'percentage': rr.randint(0, 100)}, 'other': [1, [2, {'x': ']'}], 'y'], 'connection': {'state': 'CONNECTED'}}
+
+
+badR = 0
+for it in range(200):
+    rooms = [_room(k) for k in range(rr.randint(0, 20))]
+    body = json.dumps(rooms, ensure_ascii=rr.random() < 0.5, separators=rr.choice([(',', ':'), (', ', ': ')]), indent=rr.choice([None, 1])).encode()
+    body = rr.choice([b'', b' \n']) + body + rr.choice([b'', b'\n'])
+    whole = T.load_report(_io.BytesIO(body).read, b'', T.RKEEP)
+    naps = []
+
+    async def nap():
+        naps.append(1)
+    got = _aio.run(T.rooms_read(body, None, nap))
+    if got != whole or len(naps) != len(rooms) or [json.loads(body[a:e]) for a, e in T.json_items(body)] != rooms:
+        badR += 1
+ok(badR == 0, 'the room list a room at a time: the same as reading the whole reply, a pause after each room, names with quotes, brackets and commas in them (%d wrong of 200)' % badR)
+for what, bb in (('not a list', b'{"a": 1}'), ('cut short', b'[{"id": 1}, {"id"'), ('cut in a string', b'[{"name": "abc'), ('nothing', b''), ('two commas', b'[1,,2]'), ('wrong close', b'[1}'),
+                 ('a comma then nothing', b'[1,]'), ('more after the list', b'[]junk'), ('two values with a space', b'[1 2]')):
+    try:
+        list(T.json_items(bb))
+        ok(False, 'refused: ' + what)
+    except ValueError:
+        ok(True, 'a reply that is ' + what + ': refused')
+ok(list(T.json_items(b'[]')) == [] and list(T.json_items(b' [ 1 , "a,]" , [2] ] ')) == [(3, 4), (7, 12), (15, 18)], 'an empty list; plain values and strings as elements, each exactly its own bytes')
+for bb in (b'[{]]', b'[wat]', b'[{"id":1},]', b'[{"id":1}] x', b'[1 "a"]', b'[{"id":1} {"id":2}]', b'[\x00{"id":1}]', b'["a" [1]]'):
+    try:
+        _aio.run(T.rooms_read(bb))
+        ok(False, 'rooms_read refuses %r' % bb)
+    except ValueError:
+        ok(True, 'a room list json.loads would refuse (%s): refused' % bb.decode())
 print('\n%d failed' % fails if fails else '\nall passed')
 sys.exit(1 if fails else 0)

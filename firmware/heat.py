@@ -163,11 +163,11 @@ def tado_token():
     return tado_st['tok'][0]
 
 
-def tado_get(host, path, s, today, sess=None):
+def tado_get(host, path, s, today, sess=None, raw=False):
     # sess: a kept-open connection (tado.Session) for the night's day reports: one handshake for them all
     tado.spend(s, today)
     tado.save_state(s)  # (counted before it's sent: a restart part-way never forgets requests made)
-    fn = (lambda h, p, t: tado.sget(sess, p, t)) if sess else tado.api
+    fn = (lambda h, p, t: tado.sget(sess, p, t)) if sess else tado.raw if raw else tado.api  # (raw: the reply's bytes, read after: tado_rooms)
     gc.collect()
     tado_st['mem'] = (gc.mem_free(), path.split('?')[0][-24:])  # (memory before each request: a failure's status says it)
     t = tado_st['tok']
@@ -190,6 +190,19 @@ def tado_get(host, path, s, today, sess=None):
         s['quota'] = [tado.QUOTA[0], tado.QUOTA[1], int(time.time())]
         tado.save_state(s)
     return r
+
+
+async def tado_rooms(s, today):
+    # tado X's room list (every room now, and their names): the reply fetched as it is (9 KB), then read a room at a
+    # time with the rest of the Pico running between (tado.rooms_read): reading it as it arrived held every page for ~6 s
+    b = tado_get(tado.HOPS, '/homes/%d/rooms' % s['home'], s, today, raw=True)
+    try:
+        return await tado.rooms_read(b)
+    except ValueError as ex:
+        raise OSError('tado sent a room list that could not be read (%s)' % ex)
+    finally:
+        b = None
+        gc.collect()
 
 
 async def tado_fetch():
@@ -222,7 +235,7 @@ async def tado_fetch():
         s['first'] = today
     await web_quiet()
     try:
-        rooms = tado_get(tado.HOPS, '/homes/%d/rooms' % s['home'], s, today)  # tado X
+        rooms = await tado_rooms(s, today)  # tado X
         s['names'] = dict((str(r['id']), str(r.get('name') or r['id'])[:40]) for r in rooms)
         tado_st['now'] = (int(time.time()), tado.now_parse(rooms))  # (each room now: the same answer)
         s['gen'] = 'x'
@@ -622,7 +635,7 @@ async def tado_now():
         return
     tado_st['now_try'] = int(time.time())  # (the attempt counts: one that fails waits a whole period, as one that works;
     await web_quiet()                      # the readings keep the time tado gave them)
-    rooms = tado_get(tado.HOPS, '/homes/%d/rooms' % s['home'], s, today)
+    rooms = await tado_rooms(s, today)
     tado_st['now'] = (int(time.time()), tado.now_parse(rooms))
 
 

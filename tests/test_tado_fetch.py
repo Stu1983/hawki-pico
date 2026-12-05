@@ -13,7 +13,7 @@ def ok(c, m):
 
 
 src = open(os.path.join(os.path.dirname(__file__), '..', 'firmware', 'heat.py')).read()  # (the tado tasks: moved out of core.py in v1.3.61)
-keep = [x for x in ast.parse(src).body if isinstance(x, ast.AsyncFunctionDef) and x.name in ('tado_fetch', '_days', 'tado_q_fill', 'tado_sched', 'tado_kinds', 'tado_hours_fill') or isinstance(x, ast.FunctionDef) and x.name in ('sched_every', 'now_every', 'fill_hour') or isinstance(x, ast.Assign) and getattr(x.targets[0], 'id', '') in ('HOURS_FILL_DAYS', 'HOURS_FILL_EVERY', 'HOURS_FILL_UTC')]
+keep = [x for x in ast.parse(src).body if isinstance(x, ast.AsyncFunctionDef) and x.name in ('tado_fetch', '_days', 'tado_q_fill', 'tado_sched', 'tado_kinds', 'tado_hours_fill', 'tado_rooms') or isinstance(x, ast.FunctionDef) and x.name in ('sched_every', 'now_every', 'fill_hour') or isinstance(x, ast.Assign) and getattr(x.targets[0], 'id', '') in ('HOURS_FILL_DAYS', 'HOURS_FILL_EVERY', 'HOURS_FILL_UTC')]
 Z = lambda t: '%04d-%02d-%02dT%02d:%02d:%02d.000Z' % time.gmtime(t)[:6]
 NOW = [calendar.timegm((2026, 12, 5, 3, 0, 0))]
 D2000 = 946684800
@@ -30,7 +30,12 @@ def report(day):
             'measuredData': {'insideTemperature': {'dataPoints': []}}, 'settings': {'dataIntervals': []}}
 
 
-def tado_get(host, path, s, today, sess=None):
+def tado_get(host, path, s, today, sess=None, raw=False):
+    r = _get(host, path, s, today, sess)
+    return json.dumps(r).encode() if raw else r  # (raw: the reply's bytes, as tado_rooms asks for the room list)
+
+
+def _get(host, path, s, today, sess=None):
     TD.spend(s, today)
     TD.save_state(s)
     asked.append(path)
@@ -117,14 +122,14 @@ FAIL_ROOMS = [None]
 real_get = tado_get
 
 
-def flaky_get(host, path, s, today, sess=None):
+def flaky_get(host, path, s, today, sess=None, raw=False):
     if path.endswith('/rooms') and FAIL_ROOMS[0]:
         TD.spend(s, today)
         raise FAIL_ROOMS[0]
     if path.endswith('/zones'):
         TD.spend(s, today)
         return [{'id': 2, 'name': 'A', 'type': 'HEATING'}]
-    return real_get(host, path, s, today, sess)
+    return real_get(host, path, s, today, sess, raw)
 
 
 g['tado_get'] = flaky_get

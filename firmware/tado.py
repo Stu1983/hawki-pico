@@ -1244,6 +1244,98 @@ def load_report(rd, first=b'', keep=KEEP):
     return jsonstream.load(rd, first, keep, ('fahrenheit',))
 
 
+def raw(host, path, token):
+    """GET one of tado's answers as its bytes, undecoded (the room list: read a room at a time after, rooms_read).
+    Checked as api() checks."""
+    st, b = req(host, 'GET', path, token=token)
+    return check(st, b if st == 200 else None, path)
+
+
+def json_items(b):
+    """Where each element of the JSON array `b` holds starts and ends: yields (start, end), found as it goes (the caller
+    can let the rest of the Pico run between elements). Strings are stepped over whole (a bracket or comma inside one is
+    text). ValueError if b isn't an array or stops early."""
+    n = len(b)
+    i = 0
+    while i < n and b[i] in (32, 9, 10, 13):
+        i += 1
+    if i >= n or b[i] != 91:
+        raise ValueError('not a list')
+    i += 1
+    depth, start, end, more = 0, None, None, False  # (end: after the element's last character; more: a comma just passed)
+    while i < n:
+        c = b[i]
+        if depth == 0:
+            if c in (32, 9, 10, 13):
+                if start is not None and end is None:
+                    end = i  # (a value's end: the space after it isn't part of it)
+                i += 1
+                continue
+            if c < 32:
+                raise ValueError('bad JSON')  # (a control character between values)
+            if end is not None and c != 44 and c != 93:
+                raise ValueError('bad JSON')  # (a second value after one, with only space between)
+        if c == 34:  # a string: on to its closing quote (one after an odd number of backslashes isn't it)
+            if depth == 0 and start is None:
+                start = i
+            j = i + 1
+            while True:
+                j = b.find(b'"', j)
+                if j < 0:
+                    raise ValueError('the reply ended early')
+                k = j - 1
+                while b[k] == 92:
+                    k -= 1
+                if (j - 1 - k) % 2 == 0:
+                    break
+                j += 1
+            i = j + 1
+            continue
+        if c == 123 or c == 91:
+            if depth == 0 and start is None:
+                start = i
+            depth += 1
+        elif c == 125 or c == 93:
+            if depth == 0:
+                if c != 93 or (start is None and more):  # (a } closing the list, or a comma with nothing after it)
+                    raise ValueError('bad JSON')
+                if start is not None:
+                    yield start, i if end is None else end
+                i += 1
+                while i < n:  # (after the list: nothing but white space)
+                    if b[i] not in (32, 9, 10, 13):
+                        raise ValueError('bad JSON: more after the list')
+                    i += 1
+                return
+            depth -= 1
+        elif c == 44 and depth == 0:
+            if start is None:
+                raise ValueError('bad JSON')
+            yield start, i if end is None else end
+            start, end, more = None, None, True
+        elif depth == 0 and start is None:
+            start = i
+        i += 1
+    raise ValueError('the reply ended early')
+
+
+async def rooms_read(b, keep=None, pause=None):
+    """The hops room list from its bytes, a room at a time, the rest of the Pico let run between rooms (pause):
+    the same list load_report() gives of the whole reply. Read in one go it held everything up for 2.7 s (measured on the
+    Pico, v1.3.109; 3.7 s before), every 15 minutes on a bigger allowance: now ~150 ms at a time."""
+    import jsonstream
+    if pause is None:
+        async def pause():
+            await asyncio.sleep(0)
+    keep = RKEEP if keep is None else keep
+    out = []
+    mv = memoryview(b)
+    for a, e in json_items(b):
+        out.append(jsonstream.load(lambda n: b'', bytes(mv[a:e]), keep, ('fahrenheit',), True))
+        await pause()
+    return out
+
+
 def _drain(rd, t0, deadline):
     # read to the end, so tado closes the connection first: whoever closes first holds the connection's slot for a
     # minute or so afterwards (TCP's time-wait), and the Pico has only a few: ten reports in a row closed by the Pico
