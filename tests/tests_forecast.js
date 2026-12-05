@@ -1,7 +1,7 @@
 // node tests/tests_forecast.js  - the seasonal model in firmware/common.js.html, without a browser
 const fs=require('fs'),vm=require('vm'),path=require('path');
 const ctx={};vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(path.join(__dirname,'..','firmware','common.js.html'),'utf8')+';this.analyse=analyse;this.hwShape=hwShape;this.heatShape=heatShape;this.wxHeat=wxHeat;this.windFit=windFit;this.wxParseW=wxParseW;this.wxKey=wxKey;this.WX_BASE=WX_BASE;this.howText=howText;this.likeText=likeText;this.hasFc=hasFc;this.yearFor=yearFor;this.fcBody=fcBody;this.combine=combine;this.holdIsolated=holdIsolated;this.flatten=flatten;',ctx);
+vm.runInContext(fs.readFileSync(path.join(__dirname,'..','firmware','common.js.html'),'utf8')+';this.analyse=analyse;this.hwShape=hwShape;this.heatShape=heatShape;this.wxHeat=wxHeat;this.windFit=windFit;this.wxParseW=wxParseW;this.wxKey=wxKey;this.WX_BASE=WX_BASE;this.howText=howText;this.howLines=howLines;this.likeText=likeText;this.hasFc=hasFc;this.yearFor=yearFor;this.fcBody=fcBody;this.combine=combine;this.holdIsolated=holdIsolated;this.flatten=flatten;',ctx);
 let fails=0;const ok=(c,m)=>{console.log((c?'ok   ':'FAIL ')+m);if(!c)fails++};
 const DAY=86400,H=3600,T=(y,m,d)=>new Date(y,m,d,12).getTime()/1000;
 // a household: hot water 0.85 L/day in August (+25 % in Feb), heating only Sep-May
@@ -257,4 +257,12 @@ function series(from,to,heat){const p=[];let L=1000;for(let t=from;t<to;t+=H){co
  ok(A.avgWx(now+30*DAY)===null&&ctx.analyse(p,{now,yearL:2000}).avgWx(tn)===null,'no weather that day (to come, or none set): none')
  const rec2={...rec};for(let t=now-7*DAY;t<now;t+=DAY)delete rec2[ctx.wxKey(t)];const A2=ctx.analyse(p,{now,heat:ctx.wxHeat(rec2,fc,norm)});
  ok(A2.avgWx(to)===null,'no typical year, and the last week without weather (the model falls back to the built-in shape): none, never a different baseline')}
+// howLines: the forecast's words a fact a line; the same words as howText, no sentence cut, a place name with a full stop kept whole
+{const now=T(2026,11,5),p=series(T(2026,8,1),now,true);
+ const A=ctx.analyse(p,{now,yearL:2200}),L=ctx.howLines(A),full=ctx.howText(A);
+ ok(L.length>=2&&L.every(x=>x&&!/\.$/.test(x)&&/^[A-Z]/.test(x)),'howLines: '+L.length+' lines, each starting a sentence, none empty');
+ ok(L.join('. ')+'.'===full,'...and together exactly the words of howText');
+ const B={...A,wxFig:'St. Albans',wxW:1},LB=ctx.howLines(B),fb=ctx.howText(B);
+ ok(/St\. Albans/.test(fb)&&LB.some(x=>/St\. Albans's weather/.test(x))&&LB.join('. ')+'.'===fb,'a place name with a full stop (St. Albans) is not cut: '+LB.find(x=>/Albans/.test(x)).slice(0,90));
+ ok(ctx.howLines({...A,wxFig:null}).join('. ')+'.'===ctx.howText({...A,wxFig:null}),'no place set: the same')}
 process.exit(fails?1:0);

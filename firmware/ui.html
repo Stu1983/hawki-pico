@@ -71,12 +71,13 @@ dialog::backdrop{background:#0008}
 <section id="p_setup" class="su" hidden>
 <div class="sstep" aria-hidden="true"><i id="ss1"></i><i id="ss2"></i><i id="ss3"></i></div>
 <div class="card" id="s_pin" hidden><form onsubmit="return suPin(event)">
- <h2 id="s_pinT">Step 1: choose a PIN</h2><p class="lead" id="s_pinM">The PIN protects this oil monitor: you'll need it to change its settings. Use 4 to 12 characters.</p>
+ <h2 id="s_pinT">Step 1: choose a PIN</h2><p class="lead" id="s_pinM" style="white-space:pre-line">· Protects this oil monitor: you'll need it to change its settings
+· 4 to 12 characters</p>
  <label>PIN<input id="s_p1" type="password" inputmode="numeric" autocomplete="new-password" maxlength="12"></label>
  <label id="s_p2l" style="margin-top:8px">Type it again<input id="s_p2" type="password" inputmode="numeric" autocomplete="new-password" maxlength="12"></label>
  <div class="msg bad" id="s_pinE"></div><div class="acts"><button class="pri">Next</button></div></form></div>
 <div class="card" id="s_wifi" hidden><form onsubmit="return suJoin(event)">
- <h2>Step 2: connect to your Wi-Fi</h2><p class="lead">Pick your home Wi-Fi. If it has two names (one often ends in 5G), choose the other one: the monitor uses 2.4 GHz.</p>
+ <h2>Step 2: connect to your Wi-Fi</h2><p class="lead">· Pick your home Wi-Fi<br>· Two names (one often ends in 5G)? Choose the other one: the monitor uses 2.4 GHz</p>
  <div class="row"><span class="mut">Networks the monitor can see</span><button type="button" id="s_scan" onclick="suScan()">Scan again</button></div>
  <div class="nets" id="s_nets" role="radiogroup" aria-label="Wi-Fi networks"><div class="empty">Looking for networks…</div></div>
  <label style="margin-top:10px">Network name<input id="s_own" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="32" oninput="suOwn()" placeholder="Tap one above, or type its name"></label>
@@ -84,17 +85,17 @@ dialog::backdrop{background:#0008}
  <label class="chk"><input type="checkbox" onchange="$('s_pw').type=this.checked?'text':'password'">Show password</label>
  <div class="msg bad" id="s_wifiE"></div><div class="acts"><button class="pri" id="s_go">Connect</button></div></form></div>
 <div class="card" id="s_try" hidden>
- <h2 id="s_tryT">Connecting…</h2><p class="lead">This usually takes a few seconds, at most a minute. Your phone may drop off the setup Wi-Fi for a moment: it comes back by itself, and this page carries on.</p>
+ <h2 id="s_tryT">Connecting…</h2><p class="lead">· Usually a few seconds, at most a minute<br>· Your phone may drop off the setup Wi-Fi for a moment: it comes back by itself, and this page carries on</p>
  <div class="msg" id="s_tryM"></div></div>
 <div class="card" id="s_done" hidden>
  <div class="ok" aria-hidden="true">&#10003;</div><h2 id="s_doneT" style="margin-top:8px">Connected</h2>
- <p id="s_shot" style="color:var(--bad);font-weight:600;font-size:14px;margin:0 0 10px">Before you tap Finish: take a screenshot of this screen, or press and hold the address below to copy it. This window may close when the setup Wi-Fi switches off.</p>
+ <p id="s_shot" style="color:var(--bad);font-weight:600;font-size:14px;margin:0 0 10px">Before you tap Finish:<br>· Take a screenshot of this screen, or press and hold the address below to copy it<br>· This window may close when the setup Wi-Fi switches off</p>
  <p class="lead" style="margin:0">On your home Wi-Fi, the monitor is at:</p><div class="addr"><a id="s_addr" class="lnk" style="font-size:inherit;margin:0" target="_blank" rel="noopener"></a></div><div class="mut" id="s_addr2"></div>
  <div class="mut" id="s_far" hidden style="margin-top:8px"></div>
  <ol><li id="s_li1">Tap <b>Finish</b>. The monitor restarts, its setup Wi-Fi switches off, and your phone goes back to <span id="s_home">your Wi-Fi</span>.</li>
  <li>Then open the address above in your browser (Safari, Chrome…), and bookmark it.</li><li>Enter your PIN there, then add your tanks under <b>Config</b>.</li></ol>
  <div class="msg bad" id="s_finE"></div><div class="acts" style="margin-top:4px"><button class="pri" id="s_fin" onclick="suFinish()">Finish</button></div></div>
-<div class="card" id="s_bye" hidden><h2>All done</h2><p class="lead" style="margin:0">The monitor is restarting on your Wi-Fi, and its setup Wi-Fi switches off. It can take a minute or two before it answers. Once your phone is back on your home Wi-Fi, open <a id="s_addr3" class="lnk" style="font-size:inherit;margin:0" target="_blank" rel="noopener"></a> to open the monitor.</p><div class="msg" id="s_byeM"></div></div>
+<div class="card" id="s_bye" hidden><h2>All done</h2><p class="lead" style="margin:0">· The monitor is restarting on your Wi-Fi; its setup Wi-Fi switches off<br>· It can take a minute or two before it answers<br>· Once your phone is back on your home Wi-Fi, open <a id="s_addr3" class="lnk" style="font-size:inherit;margin:0" target="_blank" rel="noopener"></a></p><div class="msg" id="s_byeM"></div></div>
 </section>
 
 <section id="p_dash">
@@ -1038,7 +1039,7 @@ async function suStart(){let ok=false;
  if(suOk()){suDone(S.join);suShow('done');return}
  if(ok){suShow('wifi');return}
  const set=!S.pin_set;$('s_pinT').textContent=set?'Step 1: choose a PIN':'Step 1: enter the PIN';
- $('s_pinM').textContent=set?'The PIN protects this oil monitor: you\'ll need it to change its settings. Use 4 to 12 characters.':'This monitor already has a PIN. Enter it to carry on. (Forgotten? Hold its BOOTSEL button for 5 seconds.)';
+ $('s_pinM').textContent=set?'· Protects this oil monitor: you\'ll need it to change its settings\n· 4 to 12 characters':'· This monitor already has a PIN: enter it to carry on\n· Forgotten? Hold its BOOTSEL button for 5 seconds';
  $('s_p2l').hidden=!set;$('s_p1').autocomplete=set?'new-password':'current-password';suShow('pin')}
 function suShow(k){SU=k;for(const x of['pin','wifi','try','done','bye'])$('s_'+x).hidden=x!==k;
  const n={pin:1,wifi:2,try:2,done:3,bye:3}[k];['ss1','ss2','ss3'].forEach((id,i)=>$(id).classList.toggle('on',i<n));

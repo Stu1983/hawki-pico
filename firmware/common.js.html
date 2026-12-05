@@ -427,6 +427,9 @@ function analyse(pts,o){
 
 // Words for the forecast method, shared by both pages.
 function howText(A){return howText0(A)+windHow(A)+likeHow(A)}
+/* the same words a fact a line: split where a sentence ends and the next begins with a capital; the place name is kept whole ("St. Albans") */
+function howLines(A){const nm=A&&A.wxFig,K='\u0001';let t=howText(A);if(nm)t=t.split(nm).join(K);
+ return t.replace(/\. (?=[A-Z\u0001])/g,'.\n').split('\n').map(x=>(nm?x.split(K).join(nm):x).trim().replace(/\.$/,'')).filter(Boolean)}
 function windHow(A){const w=A&&A.wind;return w&&w.k>0&&A.wxh?' Windy days count as colder for this house: each 10 km/h of wind over the usual for the time of year (about '+Math.round(w.wnow)+' km/h now) like '+(10*w.k).toFixed(1)+' °C colder (fitted to its last '+w.n+' heating days).':''}
 function howText0(A){const b=howBase(A);if(!A.yearL)return b;const y=Math.round(A.yearL).toLocaleString()+' L';
  if(A.useOwn)return b+' Dates with no earlier year of your own yet go by the '+y+' you gave for a typical year.';

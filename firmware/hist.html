@@ -256,7 +256,7 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);co
 <div id="tip" hidden></div>
 </main>
 <dialog id="pdlg"><form method="dialog" onsubmit="return pinSubmit(event)">
-<b id="pT">Enter the PIN</b><div class="mut" id="pM" style="margin:4px 0 10px"></div>
+<b id="pT">Enter the PIN</b><div class="mut" id="pM" style="margin:4px 0 10px;white-space:pre-line"></div>
 <label>PIN<input id="p1" type="password" inputmode="numeric" autocomplete="current-password" maxlength="12"></label>
 <label id="p2l" style="margin-top:8px">Type it again<input id="p2" type="password" inputmode="numeric" autocomplete="new-password" maxlength="12"></label>
 <div class="hint" id="pErr" style="color:var(--bad)"></div>
@@ -274,7 +274,7 @@ const SK='hawkiSession';let SESS=null,PMODE='login',pinRes=null;try{SESS=localSt
 function saveSess(s){SESS=s;try{s?localStorage.setItem(SK,s):localStorage.removeItem(SK)}catch(e){}}
 function askPin(mode){return new Promise(res=>{pinRes=res;PMODE=mode;const setup=mode!=='login';
  $('pT').textContent=mode==='setup'?'Choose a PIN':mode==='change'?'Choose a new PIN':'Enter the PIN';
- $('pM').textContent=mode==='setup'?'Protects this Pico: changes (tanks, Wi-Fi, deliveries, updates) will need it. 4 to 12 characters. Forgot it? Hold the Pico\'s BOOTSEL button for 5 seconds.':mode==='change'?'Everyone else will have to sign in again.':'Needed to change anything on this Pico. This browser stays signed in.';
+ $('pM').textContent=mode==='setup'?'· Protects this Pico: changes (tanks, Wi-Fi, deliveries, updates) will need it\n· 4 to 12 characters\n· Forgot it? Hold the Pico\'s BOOTSEL button for 5 seconds':mode==='change'?'Everyone else will have to sign in again.':'Needed to change anything on this Pico. This browser stays signed in.';
  $('p1').value='';$('p2').value='';$('pErr').textContent='';$('p2l').style.display=setup?'':'none';$('p1').autocomplete=setup?'new-password':'current-password';
  $('pdlg').showModal();setTimeout(()=>$('p1').focus(),50)})}
 async function pinSubmit(e){e.preventDefault();const p=$('p1').value;
@@ -672,7 +672,7 @@ function schedBtns(id,readOnly){const E=$('r1SchE');E.innerHTML='';const r=docum
    in the tado app: POST /api/tado/schedule/read, the PIN asked for as for any change */
 function schedRead(id){const dl=document.createElement('dialog'),ids=Object.keys(TD.n).sort((a,b)=>(TD.n[a]||'').localeCompare(TD.n[b]||'')),pick=new Set([String(id)]);
  dl.innerHTML='<h3 style="margin-top:0">Read schedules again</h3><div class="mut srh"></div><div class="srl"></div><div class="mut srn" style="min-height:1.4em;margin-top:6px"></div><div class="acts"></div>';
- dl.querySelector('.srh').textContent='Choose the rooms whose schedule changed in the tado app: each is one request to tado'+(tdLeft()!=null?' ('+tdLeftTxt()+')':'')+'; the Pico reads them all '+schEvery()+' anyway.';
+ factLines(dl.querySelector('.srh'),['Choose the rooms whose schedule changed in the tado app','Each is one request to tado'+(tdLeft()!=null?' ('+tdLeftTxt()+')':''),'The Pico reads them all '+schEvery()+' anyway']);
  const L=dl.querySelector('.srl'),N=dl.querySelector('.srn'),A=dl.querySelector('.acts'),cnt=()=>{N.textContent=pick.size+' room'+(pick.size===1?'':'s')+': '+pick.size+' request'+(pick.size===1?'':'s')};
  const boxes=[];for(const k of ids){const l=document.createElement('label');const c=document.createElement('input');c.type='checkbox';c.checked=pick.has(k);c.onchange=()=>{c.checked?pick.add(k):pick.delete(k);cnt()};boxes.push([k,c]);l.appendChild(c);l.appendChild(document.createTextNode(' '+TD.n[k]));L.appendChild(l)}
  const mk=(t,f)=>{const b=document.createElement('button');b.textContent=t;b.onclick=f;A.appendChild(b);return b};
@@ -729,10 +729,10 @@ function schedEdit(id,day){if(!schedEdit.n)schedEdit.n=0;const E=$('r1SchE'),DAY
     if(!r.ok){if(j&&typeof j==='object'&&'schedule' in j){put(j.schedule);if(mine()){delete E.dataset.open;roomSched(id);$('r1SchN').textContent='Not all saved: '+j.err}return}  /* (part-way: what tado has now is drawn, never the old copy) */
      if(mine()){msg.textContent='Not saved: '+(typeof j==='string'?j:'tado did not take it');sv.disabled=cn.disabled=false}return}
     put(j&&j.schedule);if(!mine())return;delete E.dataset.open;roomSched(id);
-    $('r1SchN').textContent=j&&j.schedule?'Saved: tado now has it for '+days.map(d=>lab[DAYS.indexOf(d)]).join(', ')+'.':'Sent to tado, but its schedule could not be read back to check: use "Read again from tado" to see what it has.'}  /* (never "saved" over the old copy) */
+    $('r1SchN').textContent=j&&j.schedule?'Saved: tado now has it for '+days.map(d=>lab[DAYS.indexOf(d)]).join(', ')+'.':'Sent to tado, but not read back to check: use "Read again from tado" to see what it has.'}  /* (never "saved" over the old copy) */
    catch(e){if(mine()){msg.textContent='Not saved: the Pico did not answer.';sv.disabled=cn.disabled=false}}};
   acts.appendChild(sv);acts.appendChild(cn);box.appendChild(acts);box.appendChild(msg);
-  const nt=document.createElement('div');nt.className='mut';nt.textContent='Each day saved is one request to tado'+(tdLeft()!=null?' ('+tdLeftTxt()+')':'')+'. A block runs until the next one starts.';box.appendChild(nt)};
+  const nt=document.createElement('div');nt.className='mut';factLines(nt,['Each day saved is one request to tado'+(tdLeft()!=null?' ('+tdLeftTxt()+')':''),'A block runs until the next one starts']);box.appendChild(nt)};
  draw()}
 let BL=null;  /* {d: {hour: [firing s, pump s, starts, covered %]} worked out from every reading, e: {hour: firing s} estimated from hourly averages (older hours)} */
 async function loadBoil(g){const get=u=>fetch(u).then(r=>r.ok?r.arrayBuffer():new ArrayBuffer(0)).catch(()=>new ArrayBuffer(0));
@@ -982,11 +982,11 @@ function tiles(){
  $('t_ord3').textContent=fo&&A.fc.ord!=null&&A.fc.ord>now+DAY&&likeText(A,fmtD)||' ';
  if(!fo&&T.litres!=null&&T.litres<=reserve){$('t_ord').textContent='Now';$('t_ord2').textContent='below the reorder level';$('tl_ord').classList.add('warn')}
  renderDeliveries();costs();
- const h=$('how');h.textContent='';
- const p=s=>{const e=document.createElement('p');e.style.margin='0 0 8px';e.textContent=s;h.appendChild(e)};
- p('The Pico keeps one reading an hour for each tank for 2 years (about 50 KB a year), then one a day (about 2 KB a year), so there is room for decades of history.');
- if(!fo){p('Forecasts start once there are 2 days of readings, or straight away if you give the oil used in a typical year (Config → Forecast).');return}
- p(howText(A));}
+ /* a fact a line (common.js howLines) */
+ const hw=['Kept: one reading an hour for each tank for 2 years (about 50 KB a year), then one a day (about 2 KB a year)','Room for decades of history'];
+ if(!fo)hw.push('Forecasts start once there are 2 days of readings','Or straight away: give the oil used in a typical year (Config → Forecast)');
+ else hw.push(...howLines(A));
+ factLines('how',hw)}
 
 // ---------- deliveries & costs ----------
 let D={},EDIT=null,TF={};  /* TF: each tank's own deliveries, for the all-tanks view */
