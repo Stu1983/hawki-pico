@@ -320,6 +320,25 @@ def room_range(rid, d0, d1, d='.'):
     return bytes(out)
 
 
+def q_all(d0, d1, d='.'):
+    """Every room's 15 minutes over days d0..d1, a day at a time (the page's room comparisons: one request, each day's
+    file opened once, where a room at a time opens every file for each room): for each day with its file,
+    <H day><I start><H length> then the file's room blocks as they are (each as room_range sends one room's)."""
+    for day in range(d0, d1 + 1):
+        try:
+            f = open(d + '/tq_%d.bin' % day, 'rb')
+        except OSError:
+            continue
+        with f:
+            h = f.read(10)
+            if len(h) < 10 or h[:4] != QMAG:
+                continue
+            body = f.read()
+        if len(body) > 65535:
+            continue
+        yield h[4:10] + struct.pack('<H', len(body)) + body
+
+
 def q_days(today, d='.'):
     """The days of the last DAYS that have their 15-minute file."""
     have = set()

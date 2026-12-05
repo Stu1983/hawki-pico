@@ -2938,6 +2938,17 @@ async def handle(r, w):
                     return await send_file(w, tado.SCHED, 'application/json')
                 except OSError:
                     return await send(w, 200, '{}')
+            if f == 'qa':  # every room's 15 minutes over days from..to, a day at a time (tado.q_all)
+                try:
+                    d1 = int(q.get('to') or weather.day_of(time.time()))
+                    d0 = max(int(q.get('from') or d1 - 7), d1 - tado.DAYS - 1)
+                except ValueError:
+                    return await send(w, 400, '"bad days"')
+                w.write(b'HTTP/1.0 200 OK\r\nContent-Type: application/octet-stream\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n')
+                for part in tado.q_all(d0, d1):  # (no length first: each day's own says where it ends, and the close the whole)
+                    w.write(part)
+                    await asyncio.wait_for(w.drain(), 20)
+                return
             if f == 'q':  # one room's 15 minutes over days from..to (tado.room_range)
                 try:
                     d1 = int(q.get('to') or weather.day_of(time.time()))

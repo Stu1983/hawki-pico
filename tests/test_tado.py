@@ -270,5 +270,16 @@ try:
 except OSError:
     okE = True
 ok(okE and open(fE, 'rb').read() == bytes(old), 'a file not yet converted: the night\'s room day refused, the file untouched')
+# every room's 15 minutes a day at a time (v1.3.91, /api/tado?f=qa): each day's file once, framed with its length
+dQ = tempfile.mkdtemp()
+def _blk(rid, n, t):
+    return struct.pack('<HB', rid, n) + bytes([T._q4(t)] * n) + bytes([1, 0, T._q4(18.0)]) + bytes([1, 0, 0])
+for day in (9700, 9702):
+    open(os.path.join(dQ, 'tq_%d.bin' % day), 'wb').write(T.QMAG + struct.pack('<HI', day, day * 7) + _blk(3, 96, 17.0) + _blk(5, 96, 19.0))
+open(os.path.join(dQ, 'tq_9701.bin'), 'wb').write(b'XXXX' + bytes(20))
+parts = list(T.q_all(9699, 9703, dQ))
+ok(len(parts) == 2 and all(struct.unpack_from('<H', p, 6)[0] == len(p) - 8 for p in parts) and parts[0][:6] == struct.pack('<HI', 9700, 9700 * 7),
+   'every room a day at a time: the two good days, each framed with its own length, a bad file left out')
+ok(all(T.room_range(3, 9700, 9700, dQ)[6:] == parts[0][8:8 + len(_blk(3, 96, 17.0))] for _ in [0]), "...each room's block as room_range sends it")
 print('\n%d failed' % fails if fails else '\nall passed')
 sys.exit(1 if fails else 0)

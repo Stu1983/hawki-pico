@@ -45,6 +45,9 @@ svg text{font:11px system-ui,sans-serif;fill:var(--mut)}
 #tdRooms{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:10px;margin-top:8px}
 .rmt{border:1px solid var(--line);border-radius:10px;padding:9px 12px;cursor:pointer;background:var(--card);display:grid;grid-template-columns:5.6em 1fr;column-gap:16px;row-gap:4px}
 .rmh,.rmd{grid-column:1/3}.rmz2{min-width:0}
+#r1H .n{min-height:4.2em}
+.lsr{display:grid;grid-template-columns:minmax(7em,11em) 1fr auto;column-gap:10px;align-items:center;padding:5px 0;cursor:pointer;font-size:14px}.lsr:hover span:first-child{color:var(--acc)}
+.lsr span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.lsv{font-size:12px;color:var(--mut);white-space:nowrap;font-variant-numeric:tabular-nums;min-width:9.5em;text-align:right}
 .rmt:hover,.rmt:focus{border-color:var(--acc);outline:none}.rmt:hover .go,.rmt:focus .go{color:var(--acc)}
 .rmh{display:flex;justify-content:space-between;align-items:baseline;gap:8px}.rmh b{font-size:15px}.go{font-size:13px;color:var(--mut);white-space:nowrap}
 .rmkd{font-size:12px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.4}
@@ -166,11 +169,18 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);co
  <div id="tdRooms"></div>
  <div class="mut" style="margin-top:10px">"Now": as tado last said (it is read every 15 minutes). "Asking the boiler": the time the room called for the boiler (tado's medium and high calls), over the days chosen above: the dark part of the bar. The light part: tado's low call, the room keeping its temperature through a heating period with its valve slightly open (it lasts as long as the room is at or near a target above its night setting, so it isn't heat wanted). A room run by a thermostat (on the wall or free-standing) asks the boiler more readily than one on radiator valves (each room's kind as tado has it, read once a week).</div>
 </div>
+<h2>Losing heat</h2>
+<div class="card">
+ <div class="stc">How fast each room cools with its heating off, for every 10 °C it is warmer than outside: the fastest first. Faster means more heat lost, through its walls, windows and roof or to the rooms around it. "Warms": how fast it rises while heating, in °C an hour.</div>
+ <div id="rmLoss" style="min-height:120px"><div class="empty">Working it out…</div></div>
+ <div class="mut" style="margin-top:10px">From the last month's quarter hours: every spell of four hours or more without heat, less its first hour (the radiators and walls still warm), against the outside temperature for your location. A room inside the house (a hall, say) loses its heat to the rooms around it, so it reads slow.</div>
+</div>
 </div>
 <div id="roomOne" hidden>
 <h2><a href="#rooms" onclick="roomOpen(null);return false" style="color:inherit">‹ Rooms</a> · <span id="r1Name"></span></h2>
 <div class="card">
  <div class="st" id="r1S"></div>
+ <div class="st" id="r1H"><div><div class="k">Warms up</div><div class="v">…</div><div class="n">&nbsp;</div></div><div><div class="k">Loses heat</div><div class="v">…</div><div class="n">&nbsp;</div></div></div>
  <div class="mut" style="margin-bottom:4px">Temperature against its target</div>
  <svg id="cr1" viewBox="0 0 640 200" role="img" aria-label="The room's temperature and its target over the days chosen"></svg>
  <svg id="cr2" viewBox="0 0 640 60" role="img" aria-label="When the room asked the boiler for heat, or kept its temperature with its valve slightly open"></svg>
@@ -453,15 +463,65 @@ function drawRooms(){if(!TD||PG!=='rooms')return;if(!drawRooms.asked){drawRooms.
   const z2=mk('div','rmz2',null,d);mk('div','rmk',per+(o.n<nd&&o.n?' ('+o.n+' read)':''),z2);const tr=mk('div','rmtr',null,z2);
   mk('div','',(tot?Math.round(100*(o.a+o.l)/tot):0)+'% of the heating',z2);z2.appendChild(tr);mk('i','',null,tr).style.width=(100*o.a/mx).toFixed(1)+'%';mk('i','lo',null,tr).style.width=(100*o.l/mx).toFixed(1)+'%';
   mk('div','mut rmd','Heating on '+hm2((o.a+o.l)/3600)+': asking the boiler '+hm2(o.a/3600)+(KN[rm]==='wall'?' (switches it for its zone)':'')+' · keeping temperature, valve slightly open '+hm2(o.l/3600)+' · '+(o.bn?'below its target '+hm2(o.b/3600)+(o.bn<o.n?' ('+o.bn+' of '+o.n+' days)':''):'below its target: not measured')+(at!=null?' · average '+at.toFixed(1)+' °C'+(ag!=null?' against '+ag.toFixed(1)+' °C set':''):''),d);
-  t.appendChild(d)}}
+  t.appendChild(d)}
+ drawLoss()}
 /* one room's page: its 15 minutes (the last month: /api/tado?f=q), then each day's averages (tador) further back; and its schedule */
-function rqDecode(buf){const u=new Uint8Array(buf),v=new DataView(buf),T=[],G=[],C=[];let i=0;
- while(i+9<=u.length){const day=v.getUint16(i,true),a=v.getUint32(i+2,true),n=u[i+8];i+=9;if(i+n>u.length)break;
-  for(let k=0;k<n;k++){const q=u[i+k];T.push([a+k*900,q===255?null:q/4-10])}i+=n;
-  for(const L of [G,C]){const kk=u[i++];const ch=[];for(let k=0;k<kk;k++){ch.push([u[i+2*k],u[i+2*k+1]])}i+=2*kk;ch.forEach((c,j)=>L.push([a+c[0]*900,c[1],a+((j+1<ch.length?ch[j+1][0]:n))*900]))}}
- return {T,G,C}}
-async function roomData(id){if(RQ[id])return RQ[id];const d1=Math.round(Date.UTC(new Date().getFullYear(),new Date().getMonth(),new Date().getDate())/86400000)-10957;
+/* one room's day block at i (<H room><B n>, n temperatures, then the target's and the call's changes: <B count> then
+   [quarter, value] each), its day starting at a, added to o {T,G,C} -> where the next block starts (-1: cut short) */
+function rqBlock(u,i,a,o,e){if(i+3>e)return -1;const n=u[i+2];i+=3;if(i+n>e)return -1;
+ for(let k=0;k<n;k++){const q=u[i+k];o.T.push([a+k*900,q===255?null:q/4-10])}i+=n;
+ for(const L of [o.G,o.C]){if(i>=e)return -1;const kk=u[i++];if(i+2*kk>e)return -1;const ch=[];for(let k=0;k<kk;k++){ch.push([u[i+2*k],u[i+2*k+1]])}i+=2*kk;ch.forEach((c,j)=>L.push([a+c[0]*900,c[1],a+((j+1<ch.length?ch[j+1][0]:n))*900]))}
+ return i}
+function rqDecode(buf){const u=new Uint8Array(buf),v=new DataView(buf),o={T:[],G:[],C:[]};let i=0;
+ while(i+9<=u.length){const a=v.getUint32(i+2,true);i=rqBlock(u,i+6,a,o,u.length);if(i<0)break}
+ return o}
+/* every room's days (/api/tado?f=qa: for each day <H day><I start><H length> then its rooms' blocks) -> {room: {T,G,C}} */
+function rqaDecode(buf){const u=new Uint8Array(buf),v=new DataView(buf),out={};let i=0;
+ while(i+8<=u.length){const a=v.getUint32(i+2,true),e=i+8+v.getUint16(i+6,true);if(e>u.length)break;let j=i+8;
+  const seen={};while(j+3<=e){const rid=v.getUint16(j,true),o=seen[rid]?{T:[],G:[],C:[]}:(out[rid]||(out[rid]={T:[],G:[],C:[]}));seen[rid]=1;j=rqBlock(u,j,a,o,e);if(j<0)break}i=e}  /* (a room twice in a day: the first, as f=q sends) */
+ return out}
+let RQA=null;  /* the promise of every room's last month, asked for once a page load (RQ filled from it) */
+function roomsQ(){if(RQA)return RQA;const d1=Math.round(Date.UTC(new Date().getFullYear(),new Date().getMonth(),new Date().getDate())/86400000)-10957;
+ RQA=fetch('/api/tado?f=qa&from='+(d1-32)+'&to='+d1).then(r=>r.ok?r.arrayBuffer():null).catch(()=>null).then(b=>{const m=b?rqaDecode(b):{};for(const k in m)if(!RQ[k])RQ[k]=m[k];return m});return RQA}
+async function roomData(id){if(RQ[id])return RQ[id];await roomsQ();if(RQ[id])return RQ[id];const d1=Math.round(Date.UTC(new Date().getFullYear(),new Date().getMonth(),new Date().getDate())/86400000)-10957;  /* (a room the all-rooms answer hadn't: on its own) */
  const b=await fetch('/api/tado?f=q&room='+id+'&from='+(d1-32)+'&to='+d1).then(r=>r.ok?r.arrayBuffer():new ArrayBuffer(0)).catch(()=>new ArrayBuffer(0));RQ[id]=rqDecode(b);return RQ[id]}
+let RWX=null;  /* the promise of the recorded days' outside temperatures: {day since 2000: [min, max]} */
+function roomWx(){if(RWX)return RWX;RWX=fetch('/api/weather').then(r=>r.ok?r.arrayBuffer():new ArrayBuffer(0)).catch(()=>new ArrayBuffer(0)).then(b=>{const v=new DataView(b),m={};for(let i=0;i+6<=b.byteLength;i+=6){const lo=v.getInt16(i+2,true);if(lo!==-32768)m[v.getUint16(i,true)]=[lo/10,v.getInt16(i+4,true)/10]}return m});return RWX}
+/* the outside temperature at t from the day's lowest and highest: the lowest at 6 am, the highest at 3 pm, straight lines between (null without them) */
+function outsideAt(wx,t){const d=new Date(t*1000),hr=d.getHours()+d.getMinutes()/60,di=Math.round(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/864e5)-10957,g=(k,j)=>wx[k]?wx[k][j]:null;
+ let a,b,x;if(hr>=6&&hr<=15){a=g(di,0);b=g(di,1);x=(hr-6)/9}else if(hr>15){a=g(di,1);b=g(di+1,0);x=(hr-15)/15}else{a=g(di-1,1);b=g(di,0);x=(hr+9)/15}
+ return a==null||b==null?null:a+(b-a)*x}
+/* how a room warms and cools, from its quarter hours (q: rqDecode's) and the outside temperatures (wx):
+   up: how fast it rises while heated and below its target (each spell of 45 minutes or more, from its first reading to
+   the one after its last; the spells' rise over their time), upN spells;
+   k: how fast it loses its lead over outside with no heat, per hour (each spell of four hours or more with no call and
+   no target above it, less its first hour: the radiators and walls still warm; ln(lead at start / lead at end) over the
+   hours, weighted by them), kH hours. Measured on one house (v1.3.91): bedrooms 0.16 to 0.21 a hour per 10 C, steady to
+   +-0.05 between the two halves of a month; quarter-degree readings make a single hour's fall too coarse to use */
+function roomHeat(q,wx){const n=q.T.length,ts=[],Tv=[],Gv=[],Cv=[];let gi=0,ci=0;
+ for(const [t,T] of q.T){while(gi<q.G.length&&q.G[gi][2]<=t)gi++;while(ci<q.C.length&&q.C[ci][2]<=t)ci++;
+  const hg=gi<q.G.length&&q.G[gi][0]<=t,hc=ci<q.C.length&&q.C[ci][0]<=t,g=hg?q.G[gi][1]:255;ts.push(t);Tv.push(hg&&hc?T:null);Gv.push(g===255?null:g/4-10);Cv.push(hc?q.C[ci][1]:0)}  /* (a quarter hour without its target or call recorded: unknown, used for neither) */
+ let rise=0,dur=0,upN=0,num=0,den=0,kN=0;
+ const heat=i=>Tv[i]!=null&&Cv[i]>=1&&Gv[i]!=null&&Tv[i]<Gv[i]-0.3,cold=i=>Tv[i]!=null&&Cv[i]===0&&(Gv[i]==null||Tv[i]>Gv[i]+0.3);
+ for(let i=0;i<n;){if(!heat(i)){i++;continue}let j=i;while(j+1<n&&ts[j+1]===ts[j]+900&&heat(j+1))j++;
+  const d=(ts[j]+900-ts[i])/3600,end=j+1<n&&ts[j+1]===ts[j]+900&&Tv[j+1]!=null?Tv[j+1]:Tv[j];if(d>=0.75){rise+=end-Tv[i];dur+=d;upN++}i=j+1}
+ for(let i=0;i<n;){if(!cold(i)){i++;continue}let j=i;while(j+1<n&&ts[j+1]===ts[j]+900&&cold(j+1))j++;
+  if(j-i+1>=16){const a=i+4;let s=0,ok=true;for(let k=a;k<=j;k++){const o=outsideAt(wx,ts[k]);if(o==null){ok=false;break}s+=o}
+   if(ok){const om=s/(j-a+1),la=Tv[a]-om,lb=Tv[j]-om,h=(ts[j]-ts[a])/3600;if(la>=4&&lb>=2&&h>0){num+=Math.log(la/lb);den+=h;kN++}}}
+  i=j+1}
+ return {up:dur?rise/dur:null,upN,k:den?num/den:null,kH:den,kN}}
+let RHT=null;  /* the promise of every room's roomHeat: {room: {...}} */
+function roomsHeat(){if(RHT)return RHT;RHT=Promise.all([roomsQ(),roomWx()]).then(([m,wx])=>{const o={};for(const k in m)o[k]=roomHeat(m[k],wx);return o});return RHT}
+const lossOK=h=>h&&h.k!=null&&h.kH>=24;  /* (a day's worth of spells with no heat at least) */
+async function roomHeatShow(id){const all=await roomsHeat();if(ROOM!==id)return;if(!all[id]&&RQ[id])all[id]=roomHeat(RQ[id],await roomWx());if(ROOM!==id)return;const h=all[id],rk=Object.keys(all).filter(k=>lossOK(all[k])).sort((x,y)=>all[y].k-all[x].k),pos=rk.indexOf(String(id));
+ const nth=p=>{const n=p+1,s=['th','st','nd','rd'],v=n%100;return n+(s[(v-20)%10]||s[v]||s[0])};
+ tiles2('r1H',[['Warms up',h&&h.up!=null?h.up.toFixed(1)+' °C an hour':'–',h&&h.up!=null?'while heating below its target · '+h.upN+' spells, last month':'no heat-up of 45 minutes or more in the last month'],
+  ['Loses heat',lossOK(h)?(10*h.k).toFixed(2)+' °C an hour':'–',lossOK(h)?'for every 10 °C warmer than outside'+(pos>=0&&rk.length>1?' · '+(pos===0?'the fastest':nth(pos)+' fastest')+' of '+rk.length+' rooms':''):'not enough spells without heat in the last month yet']])}
+async function drawLoss(){const box=$('rmLoss');if(!box)return;if(!box.dataset.n){box.style.minHeight=Math.max(120,30*new Set(Object.keys(TD.n).concat(TD.r.map(r=>String(r[1])))).size)+'px';box.dataset.n=1}  /* (every room the list has, named or not: none moves when the rows come) */const all=await roomsHeat(),rk=Object.keys(all).filter(k=>lossOK(all[k])).sort((x,y)=>all[y].k-all[x].k);box.textContent='';
+ if(!rk.length){box.innerHTML='<div class="empty">Not enough spells without heat yet (it needs a month of quarter hours and the weather for your location).</div>';return}
+ const mx=Math.max(...rk.map(k=>all[k].k));
+ for(const k of rk){const h=all[k],r=document.createElement('div');r.className='lsr';const nm=document.createElement('span');nm.textContent=TD.n[k]||'Room '+k;const tr=document.createElement('div');tr.className='rmtr';const b=document.createElement('i');b.style.width=(100*h.k/mx).toFixed(1)+'%';tr.appendChild(b);
+  const vv=document.createElement('span');vv.className='lsv';vv.textContent=(10*h.k).toFixed(2)+' °C/h'+(h.up!=null?' · warms '+h.up.toFixed(1):'');r.appendChild(nm);r.appendChild(tr);r.appendChild(vv);r.onclick=()=>roomOpen(k);box.appendChild(r)}}
 async function roomPage(){const id=ROOM;$('r1Name').textContent=TD.n[id]||'Room '+id;const q=await roomData(id);if(ROOM!==id)return;
  const nw=RN&&RN.rooms[id],td=new Date(midnight(now)*1000),d1=Math.round(Date.UTC(td.getFullYear(),td.getMonth(),td.getDate())/86400000)-10957;
  /* the days chosen on the Rooms list (its range buttons): the same figures as its tile */
@@ -485,7 +545,7 @@ async function roomPage(){const id=ROOM;$('r1Name').textContent=TD.n[id]||'Room 
  TC('cr2',Object.assign({h:60,std:(v0,v1,res)=>{const A=[],Lw=[];if(res==='q'){for(const c of q.C){if(!c[1]||c[2]<v0||c[0]>v1)continue;for(let t=c[0];t<c[2];t+=900)(c[1]>=2?A:Lw).push([t,1])}}
    else for(const [d,rm,x,lw] of TD.r){if(String(rm)!==id)continue;const t=lm(d),dl=(lm(d+1)-t)/60;if(t<v0-DAY||t>v1)continue;A.push([t,x/dl]);Lw.push([t,lw/dl])}  /* (the day's own length: 23 or 25 hours when the clocks change) */
    return{unit:'',ymax:1,noY:true,series:[{kind:'stack',color:'var(--s1)',pts:A,w:res==='q'?900:DAY},{kind:'stack',color:'var(--s1)',op:.3,pts:Lw,w:res==='q'?900:DAY}],empty:' '}},norow:true},sp));
- roomSched(id)}
+ roomHeatShow(id);roomSched(id)}
 async function roomSched(id){if(!RS){RS=await fetch('/api/tado?f=s').then(r=>r.ok?r.json():{}).catch(()=>({}))}if(ROOM!==id)return;const box=$('r1Sch'),bl=RS&&RS[id];box.textContent='';
  if(!bl||!bl.length){box.innerHTML='<div class="empty">No schedule read yet (it comes once a week, at night).</div>';$('r1SchN').textContent='';return}
  const DAYS=['MONDAY','TUESDAY','WEDNESDAY','THURSDAY','FRIDAY','SATURDAY','SUNDAY'],lab=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'],of=dt=>dt==='MONDAY_TO_SUNDAY'?DAYS:dt==='MONDAY_TO_FRIDAY'?DAYS.slice(0,5):[dt];
