@@ -66,6 +66,24 @@ def free():
     gc.collect()
 
 
+def _gc_rule(back):
+    """back None: collect, turn the collect-every-N-bytes rule off, -> what it was (None where there is no such rule:
+    CPython, or it was already off). Otherwise: put it back as it was and collect."""
+    try:
+        if back is None:
+            old = gc.threshold()
+            if old is None or old < 0:
+                return None
+            gc.collect()
+            gc.threshold(-1)
+            return old
+        gc.threshold(back)
+        gc.collect()
+    except (AttributeError, TypeError, ValueError):
+        pass
+    return None
+
+
 def _oom(ex):
     return isinstance(ex, MemoryError) or isinstance(ex, OSError) and bool(ex.args) and ex.args[0] == 12  # (ENOMEM: mbedtls' MBEDTLS_ERR_SSL_ALLOC_FAILED)
 
@@ -76,14 +94,31 @@ class Conn:
     then does nothing (extmod/modtls_mbedtls.c), so the plain socket would be left open: this closes both."""
     def __init__(self, t, raw):
         self.t, self.raw = t, raw
+        self.shook = False  # (the handshake is done by the first write, or read: see _first)
 
     def read(self, n):
         t = self.t
-        return t.read(n) if hasattr(t, 'read') else t.recv(n)
+        f = t.read if hasattr(t, 'read') else t.recv
+        return f(n) if self.shook else self._first(f, n)
 
     def write(self, b):
         t = self.t
-        return t.write(b) if hasattr(t, 'write') else t.sendall(b)
+        f = t.write if hasattr(t, 'write') else t.sendall
+        return f(b) if self.shook else self._first(f, b)
+
+    def _first(self, f, x):
+        """The first write or read, which does the handshake, with the collect-every-8-KB rule (core.gc_every) off.
+        Measured on the Pico (v1.3.118): mbedtls allocates and drops some hundreds of KB of big numbers in a handshake,
+        so that rule collected ~40 times in one, each ~60 ms with every page waiting: tado's login 3.3 s with it,
+        0.95 s without; hops.tado.com 1.1 s -> 0.38 s. Memory is collected once before (all the room there is) and
+        once after (what the handshake dropped goes at once, as the rule would have had it); in between MicroPython
+        still collects by itself whenever an allocation doesn't fit."""
+        self.shook = True
+        old = _gc_rule(None)
+        try:
+            return f(x)
+        finally:
+            _gc_rule(old)
 
     recv = read
     sendall = write

@@ -24,6 +24,67 @@ tlsres.opened()
 ok(not tlsres.take() and not tlsres.held(), 'not taken back while a kept-open connection is open (its replies need the room)')
 tlsres.closed()
 ok(tlsres.take() and tlsres.held(), '...taken back once it is closed')
+# the handshake (the first write or read of a connection) with the collect-every-8-KB rule off, then back (v1.3.118)
+class _GC:
+    def __init__(self, th):
+        self.th, self.log = th, []
+
+    def threshold(self, *a):
+        if a:
+            self.log.append(('threshold', a[0]))
+            self.th = a[0]
+        return self.th if not a else None
+
+    def collect(self):
+        self.log.append(('collect', self.th))
+
+
+class _T:
+    def __init__(self, g, fail=False):
+        self.g, self.fail, self.seen = g, fail, []
+
+    def write(self, b):
+        self.seen.append(('write', self.g.th))
+        if self.fail:
+            raise OSError(-9984)
+        return len(b)
+
+    def read(self, n):
+        self.seen.append(('read', self.g.th))
+        return b'x'
+
+    def close(self):
+        pass
+
+
+real_gc = tlsres.gc
+g = tlsres.gc = _GC(8192)
+c = tlsres.Conn(_T(g), _T(g))
+c.write(b'GET')
+c.read(1)
+c.write(b'more')
+ok(c.t.seen == [('write', -1), ('read', 8192), ('write', 8192)], 'the first write (the handshake) with the rule off; everything after with it on (%s)' % c.t.seen)
+ok(g.log == [('collect', 8192), ('threshold', -1), ('threshold', 8192), ('collect', 8192)], 'collected before, the rule put back and collected after (%s)' % g.log)
+g = tlsres.gc = _GC(8192)
+c = tlsres.Conn(_T(g), _T(g))
+c.recv(1)
+c.sendall(b'x')
+ok(c.t.seen == [('read', -1), ('write', 8192)], 'a connection read first: the same (%s)' % c.t.seen)
+g = tlsres.gc = _GC(8192)
+c = tlsres.Conn(_T(g, fail=True), _T(g))
+try:
+    c.write(b'GET')
+    ok(False, 'a handshake that fails: the error comes through')
+except OSError:
+    ok(g.th == 8192 and g.log[-1] == ('collect', 8192), 'a handshake that fails (a certificate refused): the rule is back all the same')
+g = tlsres.gc = _GC(-1)
+c = tlsres.Conn(_T(g), _T(g))
+c.write(b'GET')
+ok(g.log == [] and g.th == -1, 'no rule set (off already): nothing touched')
+tlsres.gc = real_gc
+c = tlsres.Conn(_T(_GC(0)), _T(_GC(0)))
+ok(c.write(b'GET') == 3, "where there is no such rule (CPython's gc): just the write")
+c.close()
 import json, subprocess, tempfile
 d = tempfile.mkdtemp()
 with open(os.path.join(d, 'tlsres.json'), 'w') as f:
