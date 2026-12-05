@@ -235,5 +235,6 @@ except Exception as ex:  # (whatever it is: the sources)
         sys.path.remove('/' + B)
     except ValueError:
         pass
+sys.modules.pop('built', None)  # (its index is wanted once, here: 5.5 KB of the heap held for good otherwise, v1.3.92 measured)
 gc.collect()
 import core  # noqa: E402,F401  (runs for ever)

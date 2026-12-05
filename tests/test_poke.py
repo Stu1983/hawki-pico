@@ -44,5 +44,17 @@ ok("li.get('changed_at') or li.get('heard_from')" in src and "'heard_from': e['f
    'no new measurement since the Pico started: timed from when it was first heard (a monitor already stuck at start is still helped)')
 ok("radio_busy[0] = True" in src and "if radio_busy[0]:" in src and src.index("radio_busy[0] = True") < src.index("scan_on[0] = False\n        stop_scan()") and src.count('await gatt_turn(') == 3,
    'a maintenance /run waits while a monitor is connected; the scan is stopped inside the protected part (always started again)')
-ok("raise OSError('no answer to the measure command')" in open(os.path.join(FW, 'poke.py')).read(), 'no answer from the monitor at all: a failed try, so the next try follows')
+ok("raise OSError('no answer to the measure command')" in open(os.path.join(FW, 'pokeg.py')).read(), 'no answer from the monitor at all: a failed try, so the next try follows')
+# v1.3.92: the sessions (pokeg.py) load only when one is wanted; the decisions never load them
+import subprocess
+code = ("import sys; sys.path.insert(0, %r); import poke; d = {'timestamp': 0, 'isUnknownLevel': True}; st = {};"
+        "poke.due(d, st, 0); poke.stuck(d); poke.clock_due(d, {}, 1800000000, 0);"
+        "a = 'pokeg' in sys.modules; f = poke.measure; b = 'pokeg' in sys.modules;"
+        "e = None\ntry:\n    poke.nothing_here\nexcept AttributeError as ex:\n    e = ex\n"
+        "print(a, b, f is sys.modules['pokeg'].measure, isinstance(e, AttributeError))") % FW
+r = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True).stdout.split()
+ok(r == ['False', 'True', 'True', 'True'], "the decisions run without the Bluetooth sessions loaded; poke.measure loads them (pokeg); a name neither has: AttributeError (%s)" % r)
+app = open(os.path.join(FW, 'app.py')).read()
+ok("sys.modules.pop('built', None)" in app and app.index("sys.modules.pop('built', None)") < app.index('import core'),
+   "app.py lets the built-copies index go before the app starts (5.5 KB of heap)")
 sys.exit(1 if fails else 0)
