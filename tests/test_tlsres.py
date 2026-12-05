@@ -12,7 +12,7 @@ def ok(c, m):
     fails += 0 if c else 1
 
 
-ok(tlsres.take() and tlsres.held() and len(tlsres._blk[0]) == tlsres.SIZE, 'taken: 40 KB held')
+ok(tlsres.take() and tlsres.held() and [len(b) for b in tlsres._blk] == [16736, 4448], 'taken: the two record buffers\' sizes, incoming first')
 ok(tlsres.take() and tlsres.stats['taken'] == 1, 'taken again while held: nothing new')
 tlsres.free()
 ok(not tlsres.held() and tlsres.stats['freed'] == 1, 'let go')
@@ -34,7 +34,7 @@ for n in sorted(os.listdir(fw)):
         ok('tlsres.free()' in before.split('\n', 1)[-1] or 'tlsres.free()' in '\n'.join(before.split('\n')[-3:]),
            '%s line %d: the block let go just before its TLS connection' % (n, src.count('\n', 0, m.start()) + 1))
 core = open(os.path.join(fw, 'core.py')).read()
-ok(re.search(r'^import tlsres; tlsres\.take\(\)', core, re.M) and core.index('tlsres.take()') < core.index('import notify'),
+ok(re.search(r'^import tlsres; tlsres\.take\(\)', core, re.M) and core.index('tlsres.take(') < core.index('import notify'),
    'core.py takes it first thing, before the rest is loaded')
 print('\n%d failed' % fails if fails else '\nall passed')
 sys.exit(1 if fails else 0)

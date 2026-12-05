@@ -38,7 +38,7 @@
 import bluetooth, binascii, json, time, network, machine, asyncio, gc, os, struct, sys
 sys.modules['app'] = sys.modules.get(__name__) or sys.modules.get('app')  # (loaded by app.py, the front door: maintenance
 # scripts that look for the app as sys.modules['app'] get this module, as before the split)
-import tlsres; tlsres.take()  # (40 KB held for TLS from the very start, while memory is whole: tlsres.py)
+import tlsres; tlsres.take()  # (memory for TLS held from the very start, while it is still whole: tlsres.py)
 from hawki_decode import decode, mfr_from_adv
 from tankcalc import reading, litres, litres_many, link, restore_groups, SHAPES, below, above, tank_equiv, total, whole
 import histstore
