@@ -120,10 +120,23 @@ def tado_view():
     s = tado.load_state()
     today = weather.day_of(time.time())
     return {'on': bool(c.get('rt')), 'pending': p and {'code': p['code'], 'link': p['link'], 'until': p['until']},
-            'err': tado_st['err'], 'at': tado_st['at'], 'busy': tado_st['busy'], 'rooms': len(s.get('names') or {}),
+            'err': tado_st['err'], 'where': tado_st.get('where'), 'at': tado_st['at'], 'busy': tado_st['busy'], 'rooms': len(s.get('names') or {}),
             'days': tado.done_n(s), 'used': s['used'][1] if s['used'][0] == today else 0, 'budget': tado.budget(s),
             'quota': (s.get('quota') or [None])[0],
             'filling': bool(c.get('rt')) and bool(tado.plan(dict(s, used=[today, 0]), today, len(s.get('names') or {}) or 1)[1:])}
+
+
+def where(ex):
+    # the last few lines of an error's traceback (file and line: nothing private), for the status: a failure on the
+    # Pico says where it happened without anyone at a console
+    try:
+        import io, sys
+        b = io.StringIO()
+        sys.print_exception(ex, b)
+        ls = [l.strip() for l in b.getvalue().split('\n') if l.strip().startswith('File')]
+        return ' < '.join(l.replace('File ', '').replace('"', '').replace(', line ', ':').split(', in ')[0] for l in ls[-4:][::-1])
+    except Exception:
+        return None
 
 
 def tado_call(fn, *a):
@@ -154,6 +167,8 @@ def tado_get(host, path, s, today, sess=None):
     tado.spend(s, today)
     tado.save_state(s)  # (counted before it's sent: a restart part-way never forgets requests made)
     fn = (lambda h, p, t: tado.sget(sess, p, t)) if sess else tado.api
+    gc.collect()
+    tado_st['mem'] = (gc.mem_free(), path.split('?')[0][-24:])  # (memory before each request: a failure's status says it)
     t = tado_st['tok']
     if sess and not (t and time.time() + 30 < t[1]):  # (30 s spare: tado_token's own look at the clock comes after)
         sess.close()  # (a login renewed needs its own secure connection: never two open at once; reopened after)
@@ -395,7 +410,7 @@ async def tado_task():
                 tado_st['busy'] = True  # (its fetches are marked 'internet fetch': with_room)
                 try:
                     await tado_fetch()
-                    tado_st.update(err=None, at=time.time())
+                    tado_st.update(err=None, at=time.time(), where=None)
                 except tado.Expired as ex:
                     cfg['tado'] = {}
                     save_cfg(cfg)
@@ -413,6 +428,8 @@ async def tado_task():
                                       if is_oom(ex) else str(ex) if isinstance(ex, tado.Limit)
                                       else (str(ex) or repr(ex)) + ' (it tries again' + later + ')')
                     print('tado', repr(ex))
+                    m = tado_st.get('mem') or (None, None)
+                    tado_st['where'] = '%s (%s free before %s)' % (where(ex), m[0], m[1])
                 finally:
                     tado_st['busy'] = False
                     gc.collect()
