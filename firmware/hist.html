@@ -134,7 +134,11 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);co
 <h2>The house (tado°)</h2>
 <div class="card">
  <div class="stc" id="tdC">&nbsp;</div><div class="st" id="tdS"></div><div class="warnl" id="tdW"></div>
- <div class="mut" style="margin-bottom:4px">tado asking the boiler for heat, the heating on, the burner firing</div>
+ <div id="tdOil"><div class="mut" style="margin-bottom:4px" id="tdT0">Oil by heat demand</div>
+ <svg id="ct0" viewBox="0 0 640 170" role="img" aria-label="Litres each day estimated from the hours tado asked for heat, beside the litres the tank says were used"></svg>
+ <div class="legend"><span><i style="background:var(--s1)"></i>By heat demand</span><span><i style="background:var(--s3);border-radius:50%;width:8px;height:8px"></i>The tank (each day)</span></div>
+ <div class="mut" style="margin:14px 0 4px">tado asking the boiler for heat, the heating on, the burner firing</div></div>
+ <div class="mut" id="tdT1" style="margin-bottom:4px" hidden>tado asking the boiler for heat, the heating on, the burner firing</div>
  <svg id="ct1" viewBox="0 0 640 170" role="img" aria-label="Hours each day that tado asked the boiler for heat, the heating was on and the burner fired, last 30 days"></svg>
  <div class="legend" id="tdL1"></div>
  <div class="mut" style="margin:14px 0 4px">Through the day: average minutes in each hour</div>
@@ -343,7 +347,7 @@ function rangeRow(id,ranges,def,on){let r=RGS[id];const host=$(id);if(!host)retu
 // ---------- chart 1: litres over time ----------
 // charts are drawn at the size they're shown, so the text stays readable on a phone
 function fit(svg,Hh){const W=Math.max(300,Math.round(svg.getBoundingClientRect().width)||640);svg.setAttribute('viewBox','0 0 '+W+' '+Hh);return W}
-let rsT=null,rsW=innerWidth;addEventListener('resize',()=>{if(innerWidth===rsW)return;rsW=innerWidth;clearTimeout(rsT);rsT=setTimeout(()=>{if(typeof A!=='undefined'&&A){if(HPAGE){drawBoil();drawTado()}else{drawLevel();drawMonths();drawHours();drawWeather();drawPrices()}}},200)});
+let rsT=null,rsW=innerWidth;addEventListener('resize',()=>{if(innerWidth===rsW)return;rsW=innerWidth;clearTimeout(rsT);rsT=setTimeout(()=>{if(HPAGE){drawBoil();drawTado()}else if(typeof A!=='undefined'&&A){drawLevel();drawMonths();drawHours();drawWeather();drawPrices()}},200)});
 // ---------- the boiler (from Home Assistant, boiler.py) ----------
 /* day blocks (dayblk.py): a 4-letter mark, then blocks <H day (UTC, since 2000)><3 bytes: hours present> and each present hour's
    `size` bytes; false if the file isn't one (a backup from before v1.3.59: the old format, read as before) */
@@ -368,12 +372,26 @@ function tiles2(id,list){const e=$(id);e.textContent='';for(const [k,v,n] of lis
 const last7=()=>{const t1=midnight(now),ds=[];for(let t=addDays(t1,-7);t<t1;t=addDays(t,1))ds.push(t);return ds},span7=()=>{const d=last7();return 'Last 7 days · '+fmtD(d[0])+' to '+fmtD(d[6])};
 const hmS=v=>Math.floor(v)+'h '+String(Math.round(v%1*60)).padStart(2,'0')+'m';
 const hmTxt=v=>Math.floor(v)+' h '+String(Math.round(v%1*60)).padStart(2,'0')+' min',tdHour=h=>TD&&TD.h[h],tdDay=t=>{let s=0,n=0;for(let h=Math.floor(t/3600);h<Math.floor(addDays(t,1)/3600);h++){const x=TD.h[h];if(x){s+=x[0];n++}}return n?{h:s/3600,n}:null};
+function tdRate(){if(!A||!A.days||!TD)return null;const t1=midnight(now),ds=[],x={};  /* litres per hour tado asked for heat: fitted to the tank (useRate) over the last 120 days read in full */
+ for(let t=addDays(t1,-120);t<t1;t=addDays(t,1)){const a=tdDay(t);if(!a||a.n<Math.round((addDays(t,1)-t)/3600))continue;ds.push(t);x[t]=a.h}  /* (whole days only: every hour of the day read, 23 or 25 when the clocks change) */
+ return useRate(A.days,x,ds)}
 function tdFirst(){let m=Infinity;for(const k in TD.h)if(+k<m)m=+k;return isFinite(m)?m*3600:now-DAY}
 function drawTado(){if(!TD)return;const st=S&&S.tado||{},has=Object.keys(TD.h).length>0;tabShow('heat',has||st.on);tabShow('rooms',TD.r.length>0||st.on&&!has);  /* (rooms: only with each room's days, which backups leave out) */if(PG==='rooms')drawRooms();if(PG!=='heat')return;
  const bo=!!BL&&Object.keys(BL.d).length>0;
  const lg=bo?'<span><i style="background:var(--s1)"></i>tado asking for heat</span><span><i style="background:var(--s3);opacity:.45"></i>Heating on</span><span><i style="background:var(--s3)"></i>Burner firing</span>':'<span><i style="background:var(--s1)"></i>tado asking for heat</span>';
  $('tdL1').innerHTML=lg;$('tdL2').innerHTML=lg;
  if(!has){$('tdS').textContent='';$('tdC').textContent='';$('tdW').textContent=st.err?'tado: '+st.err:'The first days come in a few minutes after connecting.';return}
+ /* oil by heat demand: hours tado asked x the litres an hour it took, fitted to the tank (tdRate), beside the tank */
+ {const R=tdRate();$('tdOil').hidden=!R;$('tdT1').hidden=!!R;
+  if(R){$('tdT0').textContent='Oil by heat demand (at '+R.r.toFixed(2)+' L for each hour tado asked), beside what the tank says';
+   const use=t=>A&&A.days&&A.days[t]!=null?Math.max(0,A.days[t]):null;
+   TC('ct0',{h:190,ranges:['1','3','7','14','30','90','365','all'],def:'30',extent:()=>[tdFirst(),now],end:()=>now,
+    std:(v0,v1,res)=>{const D=[],T=[],step=res==='hour'?H:DAY;
+     if(res==='hour'){for(let h=Math.floor(v0/H);h<=Math.floor(v1/H);h++){const x=TD.h[h];if(x)D.push([h*H,x[0]/3600*R.r])}}
+     else for(let t=midnight(v0);t<v1;t=addDays(t,1)){const a=tdDay(t);if(a)D.push([t,a.h*R.r]);if(use(t)!=null)T.push([t,use(t)])}
+     return{unit:'L',series:[{kind:'bars',color:'var(--s1)',pts:D,w:step}].concat(T.length?[{kind:'dots',color:'var(--s3)',pts:T,w:step}]:[]),empty:'No hours tado read for these days',
+      tip:t=>{const p=D.find(q=>q[0]===t);if(!p)return null;if(res==='hour'){const x=TD.h[t/H];return[p[1].toFixed(2)+' L · tado asked '+Math.round(x[0]/60)+' min',fmtDT(t)]}
+       const a=tdDay(t),u=use(t);return[p[1].toFixed(1)+' L by heat demand · tado asked '+hmTxt(a.h),fmtD(t)+(a.n<Math.round((addDays(t,1)-t)/3600)?' · '+a.n+' of '+Math.round((addDays(t,1)-t)/3600)+' hours read':'')+(u!=null?' · the tank says '+u.toFixed(1)+' L':'')]}}}})}}
  /* each day (or hour, over 3 days or less): tado asking for heat, the heating on, the burner firing */
  TC('ct1',{h:190,ranges:['1','3','7','14','30','90','365','all'],def:'30',extent:()=>[tdFirst(),now],end:()=>now,
   std:(v0,v1,res)=>{const A1=[],ON=[],F=[],step=res==='hour'?H:DAY;
@@ -465,9 +483,9 @@ async function loadBoil(g){const get=u=>fetch(u).then(r=>r.ok?r.arrayBuffer():ne
 function boilDay(t){const h0=Math.floor(t/3600),h1=Math.floor(addDays(t,1)/3600),r={h:0,p:0,st:0,est:false,cov:0,hr:0,n:h1-h0};
  for(let h=h0;h<h1;h++){const x=BL.d[h];if(x&&x[3]>=50){r.h+=x[0]/3600;r.p+=x[1]/3600;r.st+=x[2];r.cov+=x[3]/100;r.hr++}else if(BL.e[h]!=null){r.h+=BL.e[h]/3600;r.est=true;r.cov++}}return r}
 /* litres per firing hour: the oil the tank says went over the firing that burnt it, the last 120 days (days with a delivery's figure aside); null until 10 hours of firing */
-function boilRate(){if(!A||!A.days)return null;let L=0,H=0,n=0;const t1=midnight(now);
- for(let t=addDays(t1,-120);t<t1;t=addDays(t,1)){const u=A.days[t];if(u==null)continue;const b=boilDay(t);if(b.cov<b.n-1)continue;L+=Math.max(0,u);H+=b.h;n++}
- return H>=10&&n>=7?{r:L/H,n,H}:null}
+function boilRate(){if(!A||!A.days)return null;const t1=midnight(now),ds=[],x={};  /* litres per firing hour: fitted to the tank (useRate: its days as they are) over the last 120 days read near enough in full */
+ for(let t=addDays(t1,-120);t<t1;t=addDays(t,1)){const b=boilDay(t);if(b.cov<b.n-1)continue;ds.push(t);x[t]=b.h}
+ const R=useRate(A.days,x,ds);return R?{r:R.r,n:R.n,H:R.x}:null}
 function boilFirst(){let m=Infinity;for(const k in BL.d)if(+k<m)m=+k;for(const k in BL.e)if(+k<m)m=+k;return isFinite(m)?m*3600:now-DAY}
 function drawBoil(){if(!BL)return;const has=Object.keys(BL.d).length||Object.keys(BL.e).length,st=S&&S.boiler||{};tabShow('boil',has||st.on);if(PG!=='boil')return;
  if(!has){$('blS').textContent='';$('blC').textContent='';$('blW').textContent=st.err?'Home Assistant: '+st.err:'The first hours come in a minute or two after it is set up.';$('blL1').textContent='';return}
@@ -940,7 +958,8 @@ document.querySelectorAll('#pgs button').forEach(b=>{if(!(b.dataset.pg in PGS))b
 function page(k,quiet){if(!(k in PGS))return;PG=k;try{localStorage[PKEY]=k}catch(e){}history.replaceState(null,'',location.pathname+location.search+(k==='rooms'&&ROOM?'#rooms/'+ROOM:PGS[k]));document.querySelectorAll('.pg').forEach(d=>d.hidden=!d.classList.contains('pg_'+k));
  document.querySelectorAll('#pgs button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.pg===k));
  if(k==='del'&&FITPEND&&!quiet)fitCap();
- if(quiet||typeof A==='undefined'||!A)return;if(k==='use'){drawLevel();drawMonths();drawHours();drawWeather()}else if(k==='boil')drawBoil();else if(k==='heat')drawTado();else if(k==='rooms')drawRooms();else if(k==='cost')drawPrices()}
+ if(quiet)return;if(k==='boil')drawBoil();else if(k==='heat')drawTado();else if(k==='rooms')drawRooms();  /* (the house's heating needs no tank history: drawn without one too) */
+ else if(typeof A==='undefined'||!A)return;else if(k==='use'){drawLevel();drawMonths();drawHours();drawWeather()}else if(k==='cost')drawPrices()}
 page(PG,true);
 run();
 </script></body></html>

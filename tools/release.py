@@ -170,6 +170,7 @@ def main():
     subprocess.run(['node', os.path.join(ROOT, 'tests', 'test_pages_parse.js')], check=True)  # every page script parses
     subprocess.run(['node', os.path.join(ROOT, 'tests', 'tests_dayfit.js')], check=True)  # the level the daily figures come from (no packages needed)
     subprocess.run(['node', os.path.join(ROOT, 'tests', 'tests_widget.js')], check=True)  # the phone widget (no packages needed)
+    subprocess.run(['node', os.path.join(ROOT, 'tests', 'tests_estimates.js')], check=True)  # daily oil from three sources (no packages needed)
     subprocess.run(['node', os.path.join(ROOT, 'tests', 'tests_false_readings.js')], check=True)  # false readings left out (no packages needed)
     vp, mp = os.path.join(FW, 'version.py'), os.path.join(ROOT, 'manifest.json')
     was = open(vp).read() if os.path.exists(vp) else None

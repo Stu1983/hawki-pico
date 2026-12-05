@@ -410,3 +410,34 @@ function combine(series,iso){series=series.map((s,k)=>iso&&iso[k]?holdIsolated(s
     (firstLevel) */
  return ts.map(t=>[t,series.reduce((sum,s,k)=>{if(!s.length)return sum;while(idx[k]+1<s.length&&s[idx[k]+1][0]<=t)idx[k]++;
   const a=s[idx[k]];return sum+(t<a[0]?f0[k]:a[1])},0)])}
+
+/* ---- daily oil from three sources (v1.3.77): the tank's own fall, the burner's firing time and tado's heat demand.
+   useRate fits litres per unit (a firing hour, an hour of tado asking for heat) against the tank over a window, so all
+   three agree on the long run; day by day they differ by their own noise. threeHat (the "three-cornered hat" used to
+   compare clocks) finds each source's own noise from the spread of the differences between each pair: with
+   var(a-b)=va+vb for independent errors, va=(var(a-b)+var(a-c)-var(b-c))/2. blendUse then gives each day the
+   inverse-noise weighted mean of the sources it has. */
+function useRate(use,x,days){let L=0,X=0,n=0;for(const t of days){const u=use[t],h=x[t];if(u==null||h==null)continue;L+=u;X+=h;n++}  /* (the tank's days as they are: clipping its noisy negative days at 0 would inflate the rate) */
+ return X>=10&&n>=7&&L>0?{r:L/X,n,x:X}:null}
+function threeHat(src,days){const ks=Object.keys(src).filter(k=>src[k]);if(ks.length<3)return null;ks.length=3;
+ const com=days.filter(t=>ks.every(k=>src[k][t]!=null));if(com.length<10)return null;
+ const dv=(a,b)=>{let s=0,q=0;for(const t of com){const d=src[a][t]-src[b][t];s+=d;q+=d*d}const m=s/com.length;return Math.max(0,q/com.length-m*m)};
+ const ab=dv(ks[0],ks[1]),ac=dv(ks[0],ks[2]),bc=dv(ks[1],ks[2]),tot=(ab+ac+bc)/2,raw=[(ab+ac-bc)/2,(ab+bc-ac)/2,(ac+bc-ab)/2];
+ /* a clearly negative share means the errors aren't independent (two sources wrong together): the split can't be trusted
+    then (it could give the worst source most of the weight), so none (the tank alone) */
+ if(!(tot>0)||raw.some(v=>v<-0.1*tot))return null;
+ const v=raw.map(x=>Math.max(x,tot*0.02));
+ const out={};out[ks[0]]=v[0];out[ks[1]]=v[1];out[ks[2]]=v[2];out.n=com.length;return out}
+/* each day's weights: 1/noise of the sources it has, made to add to 1, then held within limits the noise split can't
+   check for itself: two sources wrong together look like two good ones, so the tank (the one direct measure of the
+   oil) always keeps at least 15% and no source has over 70% */
+function blendWeights(vars,have){if(!vars)return null;const ks=have.filter(k=>vars[k]>0&&isFinite(vars[k]));if(!ks.length)return null;
+ /* (a single source: all of it, limits or not; the shares as ratios to the least noisy, so tiny figures can't overflow) */
+ const vm=Math.min(...ks.map(k=>vars[k])),p={};let w=0;for(const k of ks)w+=vm/vars[k];for(const k of ks)p[k]=vm/vars[k]/w;if(ks.length<2)return p;
+ const lo=k=>k==='tank'?0.15:0,hi=()=>0.7,f=l=>ks.reduce((s,k)=>s+Math.min(hi(k),Math.max(lo(k),l*p[k])),0);
+ /* one scale l for all, each weight then held within its limits, so that they add to 1: their sum only grows with l,
+    so halving the gap finds it (clamping one weight and sharing out the rest by hand can push another out of bounds) */
+ let a=0,b=1/Math.min(...ks.map(k=>p[k]));  /* (at that scale every weight is at its upper limit: 0.7 each, over 1 with two or more) */for(let i=0;i<60;i++){const m=(a+b)/2;if(f(m)<1)a=m;else b=m}
+ const o={};let t=0;for(const k of ks){o[k]=Math.min(hi(k),Math.max(lo(k),b*p[k]));t+=o[k]}for(const k of ks)o[k]/=t;return o}
+function blendUse(src,vars,days){const out={},ks=Object.keys(src).filter(k=>src[k]);for(const t of days){const have=ks.filter(k=>src[k][t]!=null);
+  const w=blendWeights(vars,have);if(w){let s=0;for(const k in w)s+=w[k]*src[k][t];out[t]=s}else if(src.tank&&src.tank[t]!=null)out[t]=src.tank[t]}return out}
