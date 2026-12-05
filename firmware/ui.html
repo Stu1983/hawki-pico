@@ -4,8 +4,8 @@
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Oil Tanks">
 <title>Oil Tanks</title>
 <style>
-:root{--bg:#f4f5f7;--card:#fff;--fg:#1d2433;--mut:#6b7385;--line:#e2e5ea;--acc:#2f6fdb;--acc2:#a9c4f0;--oil:#c9a43f;--bad:#c4423b;--warn:#c98a1a;--good:#2e8540}
-@media (prefers-color-scheme:dark){:root{--bg:#12151b;--card:#1b2029;--fg:#e8ebf1;--mut:#9aa3b5;--line:#2b3240;--acc:#6aa0ff;--acc2:#2f4a78;--oil:#d8b450;--bad:#ff7a70;--warn:#e0a640;--good:#5cc47a}}
+:root{--bg:#f4f5f7;--card:#fff;--fg:#1d2433;--mut:#6b7385;--line:#e2e5ea;--acc:#2f6fdb;--acc2:#a9c4f0;--oil:#c9a43f;--bad:#c4423b;--warn:#c98a1a;--good:#2e8540;--s2:#eb6834}
+@media (prefers-color-scheme:dark){:root{--bg:#12151b;--card:#1b2029;--fg:#e8ebf1;--mut:#9aa3b5;--line:#2b3240;--acc:#6aa0ff;--acc2:#2f4a78;--oil:#d8b450;--bad:#ff7a70;--warn:#e0a640;--good:#5cc47a;--s2:#d95926}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
 main{max-width:720px;margin:0 auto;padding:16px}
 h1{font-size:20px;margin:4px 0 2px}h2{font-size:15px;margin:22px 0 8px;color:var(--mut);text-transform:uppercase;letter-spacing:.04em}
@@ -42,7 +42,9 @@ dialog::backdrop{background:#0008}
 .ch .gl{stroke:var(--line);stroke-width:1}.ch .ax{stroke:var(--mut);stroke-width:1}.ch .bx{fill:var(--acc2)}.ch .avg{fill:none;stroke:var(--acc);stroke-width:2}
 .ch .lv{fill:none;stroke:var(--oil);stroke-width:2}.ch .lvr{fill:none;stroke:var(--mut);stroke-width:1.2;opacity:.7}.ch .gp{fill:none;stroke:var(--oil);stroke-width:1.5;stroke-dasharray:1 4;stroke-linecap:round}.ch .fc{fill:none;stroke:var(--mut);stroke-width:2;stroke-dasharray:5 4}.ch .rs{stroke:var(--bad);stroke-width:1.5;stroke-dasharray:2 3}
 .ch .xh{stroke:var(--mut);stroke-width:1}.ch .dot{stroke:var(--card);stroke-width:2}.ch .nod{font-size:13px}
-.lg{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--mut);margin-top:6px}.sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.lg{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--mut);margin-top:6px}
+#d_monL{min-height:20px}#d_monL i{display:inline-block;width:12px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}#d_monL i.l{height:0;border-top:2px solid;border-radius:0;width:16px;vertical-align:3px}
+.mhit:focus{outline:none}.sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
 .sw.ln{height:2px;width:14px;vertical-align:3px}.sw.dot{background:repeating-linear-gradient(90deg,var(--bad) 0 2px,transparent 2px 5px)}.sw.gpk{background:repeating-linear-gradient(90deg,var(--oil) 0 2px,transparent 2px 6px)}.sw.dash{background:repeating-linear-gradient(90deg,var(--mut) 0 5px,transparent 5px 9px)}
 #tip{position:fixed;pointer-events:none;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:13px;box-shadow:0 4px 14px #0003;z-index:5;white-space:nowrap}
 .su [hidden],.tabs[hidden]{display:none!important}.su{max-width:520px;margin:0 auto}.su .card{padding:18px}.su h2{margin:0 0 6px;font-size:18px;color:var(--fg);text-transform:none;letter-spacing:0}
@@ -107,6 +109,8 @@ dialog::backdrop{background:#0008}
 <div class="card"><div class="row"><b>In the tank now</b><span class="mut" id="d_tank2" style="white-space:nowrap">&nbsp;</span></div><svg id="d_tank" class="tkv" onclick="tankFull()" viewBox="0 0 400 230" role="img" aria-label="Front view of the tank with the oil level the sensor reads"></svg><div id="d_dots" class="dots" hidden></div></div>
 <div class="card"><div class="row"><b>Litres a day</b><span class="mut">last 30 days</span></div><svg id="c_rate" class="ch" viewBox="0 0 640 190" role="img" aria-label="Litres used each day over the last 30 days"></svg>
 <div class="lg"><span><i class="sw" style="background:var(--acc2)"></i>each day</span><span><i class="sw ln" style="background:var(--acc)"></i>7-day average</span></div></div>
+<div class="card"><div class="row"><b>Usage by month</b><span class="mut">this oil year, July to June</span></div><svg id="d_mon" class="ch" viewBox="0 0 640 220" role="img" aria-label="Litres used and forecast each month from July to June, against an average year"></svg>
+<div class="lg" id="d_monL"></div><div class="mut" id="d_monS" style="margin-top:4px">&nbsp;</div></div>
 <div class="card"><div class="row"><b>Usable oil in the tank</b><span class="mut">30 days back, 30 ahead <button type="button" onclick="lvlFull()" title="Full screen" aria-label="Full screen" style="margin-left:4px;padding:2px 8px">⤢</button></span></div><svg id="c_lvl" class="ch" viewBox="0 0 640 190" role="img" aria-label="Litres in the tank over the last 30 days, with the forecast"></svg>
 <div class="lg"><span><i class="sw ln" style="background:var(--mut)"></i>readings</span><span><i class="sw ln" style="background:var(--oil)"></i>steady fall</span><span><i class="sw ln gpk"></i>no readings</span><span><i class="sw ln dash"></i>forecast</span><span><i class="sw ln dot"></i>reorder level</span></div></div>
 </section>
@@ -838,7 +842,7 @@ async function dash(){if(!S.update)return;await dlvLoad();swHint();const act=S.t
  if(S.primary==='all'&&act.length>1)return dashAll(act);const t=S.primary==='all'?act[0]:S.tanks.find(x=>x.mac===S.primary);
  $('d_name').textContent=t?t.name:S.tanks.length?'All tanks are off':'No tanks yet';
  $('navHist').href=t?'/history?mac='+okMac(t.mac):'/history';
- if(!t){ANK='none';  /* (an older render still loading stops: it would fill in a forecast for no tank) */['d_l','d_r','d_w','d_c'].forEach(i=>$(i).textContent='–');$('d_c2').textContent=$('d_c3').textContent=' ';$('d_l2').textContent=S.tanks.length?'Set a tank to In use: Tanks → Edit.':'Add a tank under Config → Sensors nearby.';$('d_r2').textContent=$('d_r3').textContent=$('d_w1').textContent=$('d_w2').textContent=$('d_w3').textContent=NB;$('d_r3').title='';DKEY='';drawTank(null);drawRate(null);drawLvl(null);return}
+ if(!t){ANK='none';  /* (an older render still loading stops: it would fill in a forecast for no tank) */['d_l','d_r','d_w','d_c'].forEach(i=>$(i).textContent='–');$('d_c2').textContent=$('d_c3').textContent=' ';$('d_l2').textContent=S.tanks.length?'Set a tank to In use: Tanks → Edit.':'Add a tank under Config → Sensors nearby.';$('d_r2').textContent=$('d_r3').textContent=$('d_w1').textContent=$('d_w2').textContent=$('d_w3').textContent=NB;$('d_r3').title='';DKEY='';drawTank(null);drawRate(null);drawLvl(null);drawMonthsTo({svg:'d_mon',lg:'d_monL',sum:'d_monS'},null,Date.now()/1000,{noFc:true});return}
  const ck=JSON.stringify(t.cfg),fresh=AN&&AN.mac===t.mac&&AN.ck===ck&&Date.now()/1000-AN.t<600,vk=t.mac+'|'+ck;ANK=vk;if(fresh)ANW=0;
  const cv0=AN&&AN.mac===t.mac&&AN.ck===ck?AN.cv:null;  /* the curve only changes with the settings: keep it */
  if(!fresh)await anLoad(t.mac,ck,()=>Promise.all([fetch('/api/hist?mac='+okMac(t.mac)).then(r=>{if(!r.ok)throw Error(r.status);return r.arrayBuffer()}),cv0||fetch('/api/curve?mac='+okMac(t.mac)).then(r=>r.json())])
@@ -872,7 +876,8 @@ async function dash(){if(!S.update)return;await dlvLoad();swHint();const act=S.t
  drawTank(t);
  const key=t.mac+'|'+ck+'|'+(AN&&AN.t)+'|'+(WV&&WV.heat?WXC.key+WXC.at:'-')+'|'+t.level+'|'+$('c_rate').getBoundingClientRect().width;if(key===DKEY)return;DKEY=key;  // redraw only when something changed (keeps a hover open)
  if(!fo||off)A.fc=null;  /* no forecast line until the tiles have one too (and never for an off tank) */
- drawRate(ok?A:null,now);drawLvl(P.length?{A,P,reserve,now,cap:+t.cfg.capacity_l}:null,HF&&LOADFAIL)}
+ drawRate(ok?A:null,now);drawLvl(P.length?{A,P,reserve,now,cap:+t.cfg.capacity_l}:null,HF&&LOADFAIL);
+ drawMonthsTo({svg:'d_mon',lg:'d_monL',sum:'d_monS'},P.length?A:null,now,{noFc:!fo||off,priceAt:()=>{const pr=oilPrice(t.mac);return pr?pr.p:null}})}  /* (the Oil page's month chart, common.js: from the same figures as the tiles, blended when they are) */
 
 /* deliveries, for the price (refreshed with the readings, every 10 minutes) */
 let DLV=null;async function dlvLoad(){if(DLV&&Date.now()-DLV.at<6e5)return DLV.d;try{const d=await (await fetch('/api/deliveries')).json();DLV={at:Date.now(),d};return d}catch(e){return DLV?DLV.d:{}}}
@@ -916,7 +921,8 @@ async function dashAll(ts){$('d_name').textContent=ts.length>2?'All tanks':'Both
  drawTanks(ts);
  const key='all|'+ck+'|'+(AN&&AN.t)+'|'+(WV&&WV.heat?WXC.key+WXC.at:'-')+'|'+ts.map(t=>t.level).join(',')+'|'+$('c_rate').getBoundingClientRect().width;if(key===DKEY)return;DKEY=key;
  if(!fo)A.fc=null;
- drawRate(ok?A:null,now);drawLvl(P.length?{A,P,reserve,now,cap}:null,HF&&LOADFAIL)}
+ drawRate(ok?A:null,now);drawLvl(P.length?{A,P,reserve,now,cap}:null,HF&&LOADFAIL);
+ drawMonthsTo({svg:'d_mon',lg:'d_monL',sum:'d_monS'},P.length?A:null,now,{noFc:!fo,priceAt:()=>{const pr=oilPrice(null);return pr?pr.p:null}})}
 
 // tiny SVG chart kit: one y-axis, recessive grid, hover tooltip
 const NS='http://www.w3.org/2000/svg',ML=44,MR=10,MT=10,MB=24;let CH=190;  /* (CH: the level chart full screen draws taller) */
