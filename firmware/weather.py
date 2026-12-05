@@ -93,9 +93,17 @@ def save_w(days, name=WFILE):
     os.rename(name + '.tmp', name)
 
 
+WKEEP = (('daily', 'time'), ('daily', 'temperature_2m_min'), ('daily', 'temperature_2m_max'), ('daily', 'wind_speed_10m_mean'))
+
+
+def _daily(body):
+    # the reply's 'daily' part: from a reply read as it arrived (get_json: a dict), or JSON text
+    return (body if isinstance(body, dict) else json.loads(body))['daily']
+
+
 def parse_w(body):
     """Open-Meteo JSON -> {day: mean wind km/h}; days without one are left out."""
-    j = json.loads(body)['daily']
+    j = _daily(body)
     out = {}
     for s, v in zip(j['time'], j.get('wind_speed_10m_mean') or []):
         if v is not None and 0 <= v < 400:
@@ -105,7 +113,7 @@ def parse_w(body):
 
 def parse(body):
     """Open-Meteo JSON -> {day: (min, max)}; days with a missing figure are left out."""
-    j = json.loads(body)['daily']
+    j = _daily(body)
     out = {}
     for s, lo, hi in zip(j['time'], j['temperature_2m_min'], j['temperature_2m_max']):
         if lo is not None and hi is not None and -60 < lo < 60 and -60 < hi < 60:
@@ -120,14 +128,14 @@ def url(lat, lon, d0, d1, wind=False):
 
 def fetch(lat, lon, d0, d1, deadline=25, wind=False):
     """Recorded days d0..d1 (archive): {day: (min, max)}, or with wind ({day: (min, max)}, {day: km/h})."""
-    body = get(HOST, url(lat, lon, d0, d1, wind), deadline)
+    body = get_json(HOST, url(lat, lon, d0, d1, wind), deadline, WKEEP)
     return (parse(body), parse_w(body)) if wind else parse(body)
 
 
 def forecast(lat, lon, deadline=25):
     """The next 16 days, and the last 7 (which the archive only has a few days later): (temperatures, winds)."""
-    body = get(FHOST, '/v1/forecast?latitude=%.4f&longitude=%.4f&daily=temperature_2m_max,temperature_2m_min,wind_speed_10m_mean'
-                      '&timezone=auto&past_days=7&forecast_days=16' % (lat, lon), deadline)
+    body = get_json(FHOST, '/v1/forecast?latitude=%.4f&longitude=%.4f&daily=temperature_2m_max,temperature_2m_min,wind_speed_10m_mean'
+                      '&timezone=auto&past_days=7&forecast_days=16' % (lat, lon), deadline, WKEEP)
     return parse(body), parse_w(body)
 
 
@@ -186,6 +194,61 @@ def get(host, path, deadline=25):
     if status != 200:
         raise OSError('%s said %d' % (host, status))
     return body
+
+
+def get_json(host, path, deadline=25, keep=None, cap=60000):
+    """HTTPS GET of JSON, read as it arrives (jsonstream): only what `keep` names is built, the reply never joined
+    into one block nor decoded whole (a year of weather is ~15 KB: joined, then its body copied, it needed twice that in
+    one piece; v1.3.71). Checked against ca.pem. -> the decoded value."""
+    import jsonstream
+    t0 = time.time()
+    ai = socket.getaddrinfo(host, 443, 0, socket.SOCK_STREAM)[0]
+    s = socket.socket(ai[0], socket.SOCK_STREAM, ai[2])
+    s.settimeout(15)
+    try:
+        s.connect(ai[-1])
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        ctx.verify_mode = ssl.CERT_REQUIRED
+        with open('ca.pem', 'rb') as f:
+            ca = f.read()
+        try:
+            ctx.load_verify_locations(cadata=ca)
+        except Exception:
+            ctx.load_verify_locations(cadata=ca.decode())
+        ca = None
+        raw, s = s, tlsres.wrap(ctx, s, host)  # (the memory held for TLS used if it runs short)
+        req = 'GET %s HTTP/1.0\r\nHost: %s\r\nUser-Agent: hawki-pico\r\nConnection: close\r\n\r\n' % (path, host)
+        (s.write if hasattr(s, 'write') else s.sendall)(req.encode())
+        rd0 = s.read if hasattr(s, 'read') else s.recv
+        got = [0]
+
+        def rd(n):
+            _within(s, raw, t0, deadline, host)
+            b = rd0(n)
+            got[0] += len(b)
+            if got[0] > cap:
+                raise OSError(host + ' reply too big')
+            return b
+        head = b''
+        while not head.endswith(b'\r\n\r\n'):  # (the headers a byte at a time: not a byte of the body read here)
+            c = rd(1)
+            if not c:
+                raise OSError('no reply from ' + host)
+            head += c  # (no limit of its own: the reply's cap counts the headers too)
+        try:
+            status = int(head.split(b' ', 2)[1])
+        except (IndexError, ValueError):
+            raise OSError('no reply from ' + host)
+        if status != 200:
+            try:
+                while rd(512):  # (to the end, so the server closes first: the Pico's few connection slots aren't held)
+                    pass
+            except OSError:
+                pass
+            raise OSError('%s said %d' % (host, status))
+        return jsonstream.load(rd, b'', keep, (), True)  # (to the end: so the server closes first, and junk after is an error)
+    finally:
+        s.close()
 
 
 def fill(have, got, d0, d1):

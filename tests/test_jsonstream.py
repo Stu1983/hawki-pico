@@ -1,0 +1,149 @@
+"""python3 tests/test_jsonstream.py - JSON read as it arrives (firmware/jsonstream.py), and weather.get_json reading
+Open-Meteo's reply through it: the same values as json.loads, only what's asked for kept."""
+import json, os, random, sys, types
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'firmware'))
+import jsonstream as J
+fails = 0
+
+
+def ok(c, m):
+    global fails
+    print(('ok   ' if c else 'FAIL ') + m)
+    fails += 0 if c else 1
+
+
+def reader(raw, size):
+    pos = [0]
+
+    def rd(n):
+        b = raw[pos[0]:pos[0] + min(n, size)]
+        pos[0] += len(b)
+        return b
+    return rd
+
+
+rnd = random.Random(11)
+
+
+def val(d=0):
+    k = rnd.random()
+    if d > 3 or k < 0.3:
+        return rnd.choice([0, -7, 3.25, -0.5, 1e2, 12345678, True, False, None, '', 'a "q" \\ / é \U0001f6cf', 'x' * 40])
+    if k < 0.65:
+        return [val(d + 1) for _ in range(rnd.randint(0, 5))]
+    return {'k%d' % i: val(d + 1) for i in range(rnd.randint(0, 5))}
+
+
+same = True
+for n in range(300):
+    v = val()
+    raw = json.dumps(v, indent=rnd.choice([None, 1])).encode()
+    for size in (1, 3, 512):
+        if J.load(reader(raw, size)) != json.loads(raw):
+            same = False
+ok(same, 'keep everything: the same as json.loads, for 300 random documents read 1, 3 and 512 bytes at a time')
+ok(J.load(reader(b'7', 1)) == 7 and J.load(reader(b' -2.5 ', 2)) == -2.5 and J.load(reader(b'null', 9)) is None, 'a number alone: its end is the reply\'s end')
+for cut in (b'[1, 2', b'{"a": 1', b'{"a": [1', b'[1, '):
+    try:
+        J.load(reader(cut, 3))
+        ok(False, 'cut short inside an array or object: an error (%r)' % cut)
+    except ValueError:
+        pass
+ok(True, 'cut short inside an array or object: an error')
+raw = json.dumps({'a': {'b': [1, 2], 'c': 3}, 'd': {'fahrenheit': 1, 'e': 2}, 'f': 'x'}).encode()
+ok(J.load(reader(raw, 4), b'', (('a', 'b'), ('d',)), ('fahrenheit',)) == {'a': {'b': [1, 2]}, 'd': {'e': 2}}, 'only the paths asked for; a dropped key nowhere')
+try:
+    J.load(reader(raw[:20], 512))
+    ok(False, 'a reply cut short: an error')
+except ValueError:
+    ok(True, 'a reply cut short: an error')
+
+try:
+    J.load(reader(b'{"a": 1} junk', 3), b'', None, (), True)
+    ok(False, 'whole: junk after the value is an error')
+except ValueError:
+    ok(J.load(reader(b'{"a": 1}  \n', 3), b'', None, (), True) == {'a': 1} and J.load(reader(b'7 ', 3), b'', None, (), True) == 7, 'whole: junk after the value is an error, white space is fine')
+# weather.get_json against a fake server
+import weather as W
+days = ['2026-%02d-%02d' % (m, d) for m in range(1, 13) for d in range(1, 29)]
+body = json.dumps({'latitude': 1, 'longitude': 2, 'generationtime_ms': 0.3, 'daily_units': {'time': 'iso8601', 'temperature_2m_min': 'C'},
+                   'daily': {'time': days, 'temperature_2m_min': [round(rnd.uniform(-5, 10), 1) for _ in days],
+                             'temperature_2m_max': [round(rnd.uniform(5, 20), 1) for _ in days], 'wind_speed_10m_mean': [rnd.choice([None, 12.5, 30.1]) for _ in days]}}).encode()
+clock = [1000.0]
+W.time = types.SimpleNamespace(time=lambda: clock[0])
+
+
+class Srv:
+    reply = b''
+    chunk = 7
+    step = 0
+    closed = 0
+
+    def __init__(self, *a):
+        self.pos = 0
+
+    def settimeout(self, x):
+        pass
+
+    def connect(self, a):
+        pass
+
+    def sendall(self, b):
+        pass
+
+    def recv(self, n):
+        clock[0] += Srv.step
+        b = Srv.reply[self.pos:self.pos + min(n, Srv.chunk)]
+        self.pos += len(b)
+        return b
+
+    def close(self):
+        Srv.closed += 1
+
+
+class Ctx:
+    verify_mode = None
+
+    def __init__(self, *a):
+        pass
+
+    def load_verify_locations(self, **k):
+        pass
+
+    def wrap_socket(self, s, server_hostname=None, do_handshake_on_connect=True):
+        return s
+
+
+W.socket = types.SimpleNamespace(getaddrinfo=lambda *a: [(0, 0, 0, '', ('1.2.3.4', 443))], socket=Srv, SOCK_STREAM=1)
+W.ssl = types.SimpleNamespace(SSLContext=Ctx, PROTOCOL_TLS_CLIENT=0, CERT_REQUIRED=0)
+import tempfile
+os.chdir(tempfile.mkdtemp())
+open('ca.pem', 'wb').write(b'x')
+Srv.reply = b'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n' + body
+got = W.get_json('archive.example', '/v1/archive', 25, W.WKEEP)
+ok(W.parse(got) == W.parse(body.decode()) and W.parse_w(got) == W.parse_w(body.decode()) and len(W.parse(got)) == len(days),
+   'a year of weather read as it arrives: the same days as decoding it whole (%d)' % len(days))
+ok(set(got) == {'daily'} and set(got['daily']) == {'time', 'temperature_2m_min', 'temperature_2m_max', 'wind_speed_10m_mean'}, '...and nothing else kept')
+Srv.reply = b'HTTP/1.1 200 OK\r\nX-Pad: ' + b'p' * 5000 + b'\r\n\r\n' + body
+ok(W.parse(W.get_json('archive.example', '/x', 25, W.WKEEP)) == W.parse(body.decode()), 'long headers: read (the cap counts them, no limit of their own)')
+Srv.reply = b'HTTP/1.1 404 Not Found\r\n\r\n{"error": true}'
+try:
+    W.get_json('archive.example', '/x', 25, W.WKEEP)
+    ok(False, 'an error status: raised')
+except OSError as ex:
+    ok('404' in str(ex), 'an error status: raised (%s)' % ex)
+Srv.reply = b'HTTP/1.1 200 OK\r\n\r\n' + b'[' + b'1,' * 40000 + b'1]'
+try:
+    W.get_json('archive.example', '/x', 25)
+    ok(False, 'a reply over the cap: raised')
+except OSError as ex:
+    ok('too big' in str(ex), 'a reply over 60 KB: given up (%s)' % ex)
+Srv.reply, Srv.chunk, Srv.step = b'HTTP/1.1 200 OK\r\n\r\n' + body, 1, 3
+clock[0] = 1000
+try:
+    W.get_json('archive.example', '/x', 25, W.WKEEP)
+    ok(False, 'a trickling server: given up')
+except OSError as ex:
+    ok(clock[0] - 1000 <= 28 and 'took too long' in str(ex), 'a server trickling a byte at a time: given up at the deadline (%d s)' % (clock[0] - 1000))
+print('\n%d failed' % fails if fails else '\nall passed')
+sys.exit(1 if fails else 0)
