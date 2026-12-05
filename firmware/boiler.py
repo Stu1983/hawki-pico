@@ -415,9 +415,9 @@ def read_est(name=HFILE):
     return dict((h, b[0] * 15) for h, b in dayblk.read(name, EMAG, HSIZE).items())
 
 
-def tidy_files():
-    """Once a day: each day's hourly blocks merged into one (dayblk.compact)."""
-    return dayblk.compact(FILE, MAG, SIZE) + dayblk.compact(HFILE, EMAG, HSIZE)
+async def tidy_files(pause=None):
+    """Once a day: one block a day in each file (dayblk.compact)."""
+    return await dayblk.compact(FILE, MAG, SIZE, pause) + await dayblk.compact(HFILE, EMAG, HSIZE, pause)
 
 
 async def migrate(pause=None):
@@ -824,7 +824,7 @@ async def catch_up(c, s, now, pause=_nap):
     h1 = (now - 120) // 3600  # (the last hour Home Assistant has all of: 2 minutes' grace)
     td = dayblk.day_of_hour(h1)[0]
     if s.get('cday') != td:  # (once a day: yesterday's hour-at-a-time blocks merged into one)
-        tidy_files()
+        await tidy_files(pause)
         s['cday'] = td
         save_state(s)
     lo = h1 - KEEP_DAYS * 24 + 1

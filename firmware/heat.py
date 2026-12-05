@@ -200,7 +200,7 @@ async def tado_fetch():
     except Exception as ex:
         print('tado convert', repr(ex))  # (the old files stay; tried again next time)
     try:
-        tado.tidy_files()  # (the house's hours: a block a day; first, so a fetch that fails never holds it up)
+        await tado.tidy_files()  # (the house's hours: a block a day; first, so a fetch that fails never holds it up)
     except Exception as ex:
         print('tado tidy', repr(ex))
     now = time.time()

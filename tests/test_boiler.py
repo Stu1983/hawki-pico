@@ -474,9 +474,9 @@ async def scenario():
     for k in range(6):
         B.append({T0 // 3600 + 24 * 50 + k: [600 + k, 0, 1, 3600]})
     n1 = os.path.getsize(B.FILE)
-    saved = B.tidy_files()
+    saved = await B.tidy_files()
     d6 = B.read()
-    ok(saved > 0 and os.path.getsize(B.FILE) == n1 - saved and all(d6[T0 // 3600 + 24 * 50 + k][0] == 600 + (k + 7) // 15 * 15 for k in range(6)) and B.tidy_files() == 0,
+    ok(saved > 0 and os.path.getsize(B.FILE) == n1 - saved and all(d6[T0 // 3600 + 24 * 50 + k][0] == 600 + (k + 7) // 15 * 15 for k in range(6)) and (await B.tidy_files()) == 0,
        'a day written an hour at a time is merged into one block once a day (%d bytes saved), nothing lost, then left alone' % saved)
     # a different sensor starts again
     ok(B.load_state('sensor.other')['upto'] is None, 'a different sensor starts afresh')

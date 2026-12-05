@@ -667,10 +667,10 @@ def _swap_in(tmp, new, mag):
     os.rename(tmp, new)
 
 
-def tidy_files(d='.'):
+async def tidy_files(d='.'):
     """Once a day: the house's hours merged into one block a day (dayblk.compact)."""
     import dayblk
-    return dayblk.compact(d + '/' + HFILE, HMAG, HSIZE)
+    return await dayblk.compact(d + '/' + HFILE, HMAG, HSIZE)
 
 
 def mend(name, size):

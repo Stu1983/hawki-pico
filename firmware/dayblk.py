@@ -10,8 +10,8 @@ writer), and this does better than deflate would on these files anyway (4 to 6 t
          then, for each set bit, `size` bytes of that hour's figures (what they mean is the file's own: boiler.py, tado.py)
 
 Blocks are appended as figures come in, so a day can be in several blocks (an hour at a time); a later block's hour
-wins over an earlier one's. compact() merges the blocks of one day that sit next to each other into one: it runs once
-a day, streaming (a block at a time), so the Pico never needs the file in memory.
+wins over an earlier one's. compact() merges every block of a day into one, wherever it sits, the days in order: it
+runs once a day, streaming (a header index, then a day's blocks at a time), so the Pico never needs the file in memory.
 """
 import os, struct
 
@@ -169,37 +169,126 @@ def read(name, magic, size, since_day=None):
     return out
 
 
-def compact(name, magic, size):
-    """Merge each run of blocks for the same day into one (later hours winning), and drop a block cut short at the
-    end. Streaming: a day's hours at a time. Returns the bytes saved (0: nothing rewritten, the flash spared)."""
+def _index(name, magic, size):
+    """Each whole block's (day, offset) in file order, as two arrays (6 bytes a block: the Pico never holds the figures),
+    and where the whole blocks end (a block cut short after it: dropped). None: no file or not this format."""
+    from array import array
+    try:
+        f = open(name, 'rb')
+    except OSError:
+        return None
+    days, offs = array('H'), array('I')
+    with f:
+        if f.read(len(magic)) != magic:
+            return None
+        at = len(magic)
+        while True:
+            h = f.read(5)
+            if len(h) < 5:
+                break
+            m = h[2] | h[3] << 8 | h[4] << 16
+            n = 0
+            for k in range(24):
+                n += m >> k & 1
+            body = f.read(n * size)
+            if len(body) < n * size:
+                break
+            days.append(h[0] | h[1] << 8)
+            offs.append(at)
+            at += 5 + n * size
+    return days, offs, at
+
+
+async def _nap():
+    try:
+        import asyncio
+    except ImportError:
+        import uasyncio as asyncio
+    await asyncio.sleep(0)
+
+
+async def compact(name, magic, size, pause=None, every=16):
+    """One block a day: every block of a day merged into one wherever it sits in the file (a later block's hours
+    winning), the days in order, and a block cut short at the end dropped. A day's blocks were only merged when next to
+    each other before v1.3.89, so figures written again later (a recount, an import, a day read again) stayed in the
+    file as copies nobody reads: two thirds of the boiler's hours file. Streaming: a header index first (6 bytes a
+    block), then each day's blocks read by seeking. It lets the rest of the Pico run every `every` blocks (pause:
+    measured on the Pico, 916 blocks took 8.3 s, the watchdog's limit); whole blocks added to the file meanwhile are
+    copied on after the merged days (a later block wins, so they still do). Returns the bytes saved (0 when nothing
+    was rewritten, the flash spared, or only the days put in order)."""
     try:
         old = os.stat(name)[6]
     except OSError:
         return 0
-    need = False
-    last = None
-    for d, hrs in blocks(name, magic, size):  # (a first pass, reading only: anything to merge?)
-        if d == last:
-            need = True
-            break
-        last = d
-    total = len(magic)
-    for d, hrs in blocks(name, magic, size):
-        total += 5 + size * len(hrs)
-    if not need and total == old:
+    ix = _index(name, magic, size)
+    if ix is None:
         return 0
-    tmp = name + '.tmp'
-    with open(tmp, 'wb') as g:
+    days, offs, end = ix
+    n = len(days)
+    ok = end == old
+    for i in range(1, n):  # (already one block a day, in order, nothing cut short: left alone)
+        if days[i] <= days[i - 1]:
+            ok = False
+            break
+    if ok:
+        return 0
+    if pause is None:
+        pause = _nap
+    d0 = min(days) if n else 0
+    order = sorted(range(n), key=lambda i: (days[i] - d0) * n + i)  # (by day, then file order: unique keys, as MicroPython's sort isn't stable; from the first day, so a small int)
+    tmp = name + '.cmp'  # (not append's '.tmp': its repair of a cut block may run while this pauses)
+    with open(name, 'rb') as f, open(tmp, 'wb') as g:
         g.write(magic)
-        cur, acc = None, None
-        for d, hrs in blocks(name, magic, size):
+        cur, acc, at = None, None, -1
+        for x, i in enumerate(order):
+            if x and x % every == 0:
+                await pause()
+            d = days[i]
             if d != cur:
                 if cur is not None:
                     g.write(pack(cur, acc, size))
                 cur, acc = d, {}
-            acc.update(hrs)
+            if offs[i] != at:  # (a seek only when not already there: most of a tidy file reads straight through)
+                f.seek(offs[i])
+            h = f.read(5)
+            m = h[2] | h[3] << 8 | h[4] << 16
+            c = 0
+            for k in range(24):
+                c += m >> k & 1
+            body = f.read(c * size)
+            at = offs[i] + 5 + c * size
+            j = 0
+            for k in range(24):
+                if m >> k & 1:
+                    acc[k] = body[j:j + size]
+                    j += size
         if cur is not None:
             g.write(pack(cur, acc, size))
+        # (no pause from here to the rename: whole blocks added while it ran copied on after the merged days, then the
+        # file replaced. Read from the file as it is now, by name: append's repair of a cut block replaces the file, and
+        # its new blocks start where the whole ones ended; a cut block still at the end is left out, as before)
+        now = _tail(name, magic, size, end, g)
     new = os.stat(tmp)[6]
     os.rename(tmp, name)
-    return old - new
+    return max(0, now - new)
+
+
+def _tail(name, magic, size, end, g):
+    # the whole blocks of the file as it is now from `end` on, written to g -> the file's size now
+    with open(name, 'rb') as f:
+        n = os.stat(name)[6]
+        f.seek(end)
+        while True:
+            h = f.read(5)
+            if len(h) < 5:
+                break
+            m = h[2] | h[3] << 8 | h[4] << 16
+            c = 0
+            for k in range(24):
+                c += m >> k & 1
+            body = f.read(c * size)
+            if len(body) < c * size:
+                break
+            g.write(h)
+            g.write(body)
+    return n
