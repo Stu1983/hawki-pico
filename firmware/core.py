@@ -73,7 +73,7 @@ import drops
 import share
 import boiler
 import tado
-for _mk in (notify._ctx, tado.tls_ctx):  # (the TLS contexts made now, while memory is whole, and kept: no CA file read
+for _mk in (notify._ctx, tado.tls_ctx, lambda: weather._ctx('api.open-meteo.com')):  # (the TLS contexts made now, while memory is whole, and kept: no CA file read
     try:                                 # or parsed per connection after; one that fails is made at its first use)
         _mk()
     except Exception:

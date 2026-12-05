@@ -8,7 +8,7 @@ The day's mean wind (10 m, km/h) is kept beside it, 4-byte records <uint16 day, 
 wxw.bin, the forecast's in wxfw.bin (replaced whole each time, as wxf.bin): their own files, so wx.bin's format (and
 every copy of it already shared) stays.
 """
-import json, socket, ssl, struct, time
+import json, os, socket, ssl, struct, time
 import tlsres
 
 HOST = 'archive-api.open-meteo.com'
@@ -153,14 +153,28 @@ def _within(s, raw, t0, deadline, what, cap=15):
             pass
 
 
-def _ctx():
-    return tlsres.ctx('ca.pem', _make_ctx)  # (made once and kept: tlsres.ctx)
+CA_WX = 'ca_wx.pem'  # Open-Meteo's own, short list of roots (v1.3.114). Measured on the Pico: a secure connection to
+# Open-Meteo took 7.6-8.9 s against ca.pem (its chain: three 384-bit signatures up to ISRG Root X2), every page waiting
+# meanwhile, and 3.8 s against this file, which also trusts the certificates in between: Let's Encrypt's YE1-YE3 (one
+# of them signs Open-Meteo's own certificate: one signature to check, not three) and ISRG's Root YE above them, with
+# ISRG Root X2 and X1 as before for any other chain. All ISRG's, all already trusted through X2/X1: no new authority.
+# Each certificate in a list also costs ~0.17 s a connection (measured), so they aren't added to ca.pem for every host.
 
 
-def _make_ctx():
+def _ctx(host=''):
+    if host == 'open-meteo.com' or host.endswith('.open-meteo.com'):  # (the domain and its own hosts: never a look-alike)
+        try:
+            os.stat(CA_WX)
+            return tlsres.ctx(CA_WX, lambda: _make_ctx(CA_WX))  # (made once and kept: tlsres.ctx)
+        except OSError:
+            pass  # (not there: an install without it: ca.pem, as before)
+    return tlsres.ctx('ca.pem', _make_ctx)
+
+
+def _make_ctx(name='ca.pem'):
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     ctx.verify_mode = ssl.CERT_REQUIRED
-    with open('ca.pem', 'rb') as f:
+    with open(name, 'rb') as f:
         ca = f.read()
     try:
         ctx.load_verify_locations(cadata=ca)
@@ -177,7 +191,7 @@ def get(host, path, deadline=25):
     s.settimeout(15)
     try:
         s.connect(ai[-1])
-        raw, s = s, tlsres.wrap(_ctx(), s, host)  # (the memory held for TLS used if it runs short)
+        raw, s = s, tlsres.wrap(_ctx(host), s, host)  # (the memory held for TLS used if it runs short)
         req = 'GET %s HTTP/1.0\r\nHost: %s\r\nUser-Agent: hawki-pico\r\nConnection: close\r\n\r\n' % (path, host)
         (s.write if hasattr(s, 'write') else s.sendall)(req.encode())
         rd = s.read if hasattr(s, 'read') else s.recv
@@ -215,7 +229,7 @@ def get_json(host, path, deadline=25, keep=None, cap=60000):
     s.settimeout(15)
     try:
         s.connect(ai[-1])
-        raw, s = s, tlsres.wrap(_ctx(), s, host)  # (the memory held for TLS used if it runs short)
+        raw, s = s, tlsres.wrap(_ctx(host), s, host)  # (the memory held for TLS used if it runs short)
         req = 'GET %s HTTP/1.0\r\nHost: %s\r\nUser-Agent: hawki-pico\r\nConnection: close\r\n\r\n' % (path, host)
         (s.write if hasattr(s, 'write') else s.sendall)(req.encode())
         rd0 = s.read if hasattr(s, 'read') else s.recv
