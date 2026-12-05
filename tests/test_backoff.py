@@ -79,7 +79,7 @@ class Ctx:
     def load_verify_locations(self, **k):
         pass
 
-    def wrap_socket(self, s, server_hostname=None):
+    def wrap_socket(self, s, server_hostname=None, do_handshake_on_connect=True):
         return s
 
 

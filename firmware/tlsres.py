@@ -28,7 +28,7 @@ try:  # (tlsres.json, if there: other sizes to try on the device, {"sizes": [..]
 except (OSError, ValueError):
     pass
 _blk = []
-stats = {'freed': 0, 'taken': 0, 'missed': 0}
+stats = {'freed': 0, 'taken': 0, 'missed': 0, 'used': 0}  # (used: connections that needed the blocks' hole)
 _open = [0]  # kept-open connections (tado.Session): not taken back while one is open (its replies need the room)
 
 
@@ -63,6 +63,60 @@ def free():
         del _blk[:]
         stats['freed'] += 1
     gc.collect()
+
+
+def _oom(ex):
+    return isinstance(ex, MemoryError) or isinstance(ex, OSError) and bool(ex.args) and ex.args[0] == 12  # (ENOMEM: mbedtls' MBEDTLS_ERR_SSL_ALLOC_FAILED)
+
+
+class Conn:
+    """A TLS connection that closes its plain socket too. When the deferred handshake fails (a certificate refused,
+    memory short), MicroPython detaches the plain socket from the TLS one before raising, and the TLS one's close()
+    then does nothing (extmod/modtls_mbedtls.c), so the plain socket would be left open: this closes both."""
+    def __init__(self, t, raw):
+        self.t, self.raw = t, raw
+
+    def read(self, n):
+        t = self.t
+        return t.read(n) if hasattr(t, 'read') else t.recv(n)
+
+    def write(self, b):
+        t = self.t
+        return t.write(b) if hasattr(t, 'write') else t.sendall(b)
+
+    recv = read
+    sendall = write
+
+    def close(self):
+        try:
+            self.t.close()
+        except Exception:
+            pass
+        try:
+            self.raw.close()
+        except Exception:
+            pass
+
+
+def wrap(ctx, sock, host):
+    """ctx.wrap_socket(sock, server_hostname=host), the held blocks used only if it runs out of memory without them:
+    tried first as it is (memory that is still whole, at the start, needs no help, and the blocks' hole stays clean
+    for later, when it does: v1.3.67 let them go for every connection, and the start's own fetches filled their hole
+    before Tado's first read, measured on the Pico); then the blocks let go and tried once more.
+
+    The handshake is left for the first write (do_handshake_on_connect=False), so wrap_socket only sets up: MicroPython
+    allocates the record buffers in mbedtls_ssl_setup before anything is sent and leaves the socket open when that
+    fails (extmod/modtls_mbedtls.c), so trying the setup again is safe; a failure in the handshake itself, after bytes
+    have gone, is never retried here. (Tested on the Pico: a deferred handshake connects, and a server whose
+    certificate isn't in the list is still refused, at the first write.)"""
+    try:
+        return Conn(ctx.wrap_socket(sock, server_hostname=host, do_handshake_on_connect=False), sock)
+    except Exception as ex:
+        if not _oom(ex) or not _blk:
+            raise
+    free()
+    stats['used'] += 1
+    return Conn(ctx.wrap_socket(sock, server_hostname=host, do_handshake_on_connect=False), sock)
 
 
 def held():

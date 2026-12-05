@@ -721,8 +721,7 @@ def _tls(s, host):
     ca = None
     for k in range(3):
         try:
-            tlsres.free()  # (the block held for TLS, let go just now: its hole for the connection's big buffers)
-            return ctx.wrap_socket(s, server_hostname=host)
+            return tlsres.wrap(ctx, s, host)  # (the memory held for TLS used if it runs short)
         except (OSError, MemoryError) as ex:
             if k == 2 or not (isinstance(ex, MemoryError) or (ex.args and ex.args[0] == 12)):
                 raise

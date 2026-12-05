@@ -58,8 +58,7 @@ def _post(host, path, body, headers, deadline=20):
     try:
         s.connect(ai[-1])
         ctx = _ctx()
-        tlsres.free()  # (the block held for TLS, let go just now: its hole for the connection's big buffers)
-        raw, s = s, ctx.wrap_socket(s, server_hostname=host)
+        raw, s = s, tlsres.wrap(ctx, s, host)  # (the memory held for TLS used if it runs short)
         h = 'POST %s HTTP/1.0\r\nHost: %s\r\nUser-Agent: hawki-pico\r\nContent-Length: %d\r\nConnection: close\r\n' % (path, host, len(body))
         for k, v in headers.items():
             h += '%s: %s\r\n' % (k, _clean(v, 200))

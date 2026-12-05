@@ -35,14 +35,80 @@ with open(os.path.join(d, 'tlsres.json'), 'w') as f:
 out = subprocess.run([sys.executable, '-c', 'import sys; sys.path.insert(0, %r); import tlsres; print(tlsres.SIZES)' % os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'firmware')], cwd=d, capture_output=True, text=True).stdout.strip()
 ok(out == '(16736, 4448)', '...a bad one ignored: the measured sizes')
 fw = os.path.join(os.path.dirname(__file__), '..', 'firmware')
+
+
+class Ctx:
+    def __init__(self, errs):
+        self.errs, self.calls = list(errs), []
+
+    def wrap_socket(self, sock, server_hostname=None, do_handshake_on_connect=True):
+        assert do_handshake_on_connect is False  # (setup only: the handshake at the first write, never retried)
+        self.calls.append((tlsres.held(), server_hostname))
+        if self.errs:
+            raise self.errs.pop(0)
+        return 'tls'
+
+
+tlsres.take()
+c = Ctx([])
+ok(tlsres.wrap(c, 'sock', 'h').t == 'tls' and c.calls == [(True, 'h')] and tlsres.held(), 'memory enough: connected as it is, the blocks kept held')
+c = Ctx([OSError(12)])
+ok(tlsres.wrap(c, 'sock', 'h').t == 'tls' and c.calls == [(True, 'h'), (False, 'h')] and tlsres.stats['used'] == 1, 'short of memory (ENOMEM): the blocks let go, tried once more')
+c = Ctx([MemoryError()])
+tlsres.take()
+ok(tlsres.wrap(c, 'sock', 'h').t == 'tls' and len(c.calls) == 2, '...MemoryError too')
+tlsres.take()
+c = Ctx([OSError(113)])
+try:
+    tlsres.wrap(c, 'sock', 'h')
+    ok(False, 'another error: raised, not retried')
+except OSError:
+    ok(len(c.calls) == 1 and tlsres.held(), 'another error: raised, not retried, the blocks kept')
+tlsres.free()
+c = Ctx([OSError(12)])
+try:
+    tlsres.wrap(c, 'sock', 'h')
+    ok(False, 'short of memory with no blocks held: raised')
+except OSError:
+    ok(len(c.calls) == 1, 'short of memory with no blocks held: raised (nothing to let go)')
+
+
+class Sock:
+    def __init__(self):
+        self.closed = 0
+
+    def close(self):
+        self.closed += 1
+
+
+class Tls:  # (MicroPython after a failed deferred handshake: the plain socket detached, close() does nothing)
+    def write(self, b):
+        raise ValueError('The certificate is not correctly signed by the trusted CA')
+
+    def read(self, n):
+        return b''
+
+    def close(self):
+        pass
+
+
+class C2:
+    def wrap_socket(self, sock, server_hostname=None, do_handshake_on_connect=True):
+        return Tls()
+
+
+raw = Sock()
+conn = tlsres.wrap(C2(), raw, 'h')
+try:
+    conn.write(b'GET /')
+except ValueError:
+    pass
+conn.close()
+ok(raw.closed == 1, 'a handshake refused at the first write: close() still closes the plain socket')
 for n in sorted(os.listdir(fw)):
-    if not n.endswith('.py'):
-        continue
-    src = open(os.path.join(fw, n)).read()
-    for m in re.finditer(r'wrap_socket\(', src):
-        before = src[max(0, m.start() - 400):m.start()]
-        ok('tlsres.free()' in before.split('\n', 1)[-1] or 'tlsres.free()' in '\n'.join(before.split('\n')[-3:]),
-           '%s line %d: the block let go just before its TLS connection' % (n, src.count('\n', 0, m.start()) + 1))
+    if n.endswith('.py') and n != 'tlsres.py':
+        src = open(os.path.join(fw, n)).read()
+        ok('.wrap_socket(' not in src.replace("ctx.wrap_socket(s, server_hostname=h))", ''), '%s: TLS only through tlsres.wrap' % n)
 core = open(os.path.join(fw, 'core.py')).read()
 ok(re.search(r'^import tlsres; tlsres\.take\(\)', core, re.M) and core.index('tlsres.take(') < core.index('import notify'),
    'core.py takes it first thing, before the rest is loaded')

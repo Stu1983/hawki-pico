@@ -161,8 +161,7 @@ def get(host, path, deadline=25):
             ctx.load_verify_locations(cadata=ca)
         except Exception:
             ctx.load_verify_locations(cadata=ca.decode())
-        tlsres.free()  # (the block held for TLS, let go just now: its hole for the connection's big buffers)
-        raw, s = s, ctx.wrap_socket(s, server_hostname=host)
+        raw, s = s, tlsres.wrap(ctx, s, host)  # (the memory held for TLS used if it runs short)
         req = 'GET %s HTTP/1.0\r\nHost: %s\r\nUser-Agent: hawki-pico\r\nConnection: close\r\n\r\n' % (path, host)
         (s.write if hasattr(s, 'write') else s.sendall)(req.encode())
         rd = s.read if hasattr(s, 'read') else s.recv
