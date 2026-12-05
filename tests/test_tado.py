@@ -232,5 +232,43 @@ j = {'rooms': [{'roomId': 2, 'devices': [{'type': 'RU04'}, {'type': 'VA04'}]}, {
                {'roomId': 5, 'devices': [{'type': 'VA04'}]}, {'roomId': 7, 'devices': []}, {'bad': 1}], 'otherDevices': [{'type': 'IB02'}]}
 ok(T.kinds_parse(j) == {'2': 'wall', '40': 'sensor', '5': 'valves'} and T.kinds_parse(None) == {}, 'each room\'s kind from its devices (wall thermostat, free-standing sensor, radiator valves); a room without devices not guessed')
 ok(T.keep_for('/homes/7/roomsAndDevices') == T.DKEEP, 'the rooms-and-devices reply read as it arrives, types only')
+# minutes below its target (v1.3.88): each quarter hour on and below its target, in the day's summary and the record
+bt = report([], temps=[(k * 900, 17.0 if 24 <= k < 48 else 19.0) for k in range(-1, 97)], settings=[(-900, 86400 + 900, 'ON', 18.0)])
+sb = T.summary(T.parse(bt)[4])
+ok(sb[4] == 24 * 900, 'six hours at 17 against 18 set: 360 minutes below its target (%d s)' % sb[4])
+off2 = report([], temps=[(k * 900, 12.0) for k in range(-1, 97)], settings=[(-900, 86400 + 900, 'OFF', 0)])
+ok(T.summary(T.parse(off2)[4])[4] == 0, 'a room switched off is never below its target')
+dB = tempfile.mkdtemp()
+T.room_day(9600, [(3, 600, 300, 17.0, 18.0, 21600), (4, 0, 0, 19.0, 18.0)], os.path.join(dB, T.RFILE))
+rb = T.room_days(os.path.join(dB, T.RFILE))
+ok(rb[(9600, 3)][4] == 360 and rb[(9600, 4)][4] is None, 'kept and read back: 360 minutes; a row without them unknown')
+# the room days kept before v1.3.88 (HKR1) converted once: the minutes below from a day's 15-minute file, else unknown
+dC = tempfile.mkdtemp()
+old = bytearray(T.RMAG1)
+for day in (9601, 9602):
+    old += struct.pack('<HB', day, 2) + struct.pack(T.RITEM1, 3, 60, 30, T._q4(17.0), T._q4(18.0)) + struct.pack(T.RITEM1, 4, 0, 0, T._q4(19.0), T._q4(18.0))
+open(os.path.join(dC, T.RFILE), 'wb').write(bytes(old))
+temps = bytes([T._q4(17.0)] * 40 + [T._q4(19.0)] * 56)
+blk = struct.pack('<HB', 3, 96) + temps + bytes([1, 0, T._q4(18.0)]) + bytes([0])
+open(os.path.join(dC, 'tq_9602.bin'), 'wb').write(T.QMAG + struct.pack('<HI', 9602, 0) + blk)
+ok(T.q_below(9602, dC) == {3: 600}, "a day's 15-minute file: 40 quarter hours below, 600 minutes (%s)" % T.q_below(9602, dC))
+import asyncio as _aio
+got = _aio.run(T.migrate(dC))
+rc = T.room_days(os.path.join(dC, T.RFILE))
+ok(open(os.path.join(dC, T.RFILE), 'rb').read(4) == T.RMAG and rc[(9602, 3)][4] == 600 and rc[(9601, 3)][4] is None and rc[(9602, 4)][4] is None and rc[(9601, 3)][0] == 60,
+   'HKR1 converted to HKR2 once: the minutes below from the 15-minute file where there is one, else unknown, the rest as it was (%s)' % got)
+ok(_aio.run(T.migrate(dC)) == {}, '...once only')
+dF = tempfile.mkdtemp()
+open(os.path.join(dF, T.RFILE), 'wb').write(bytes(old))
+open(os.path.join(dF, T.OLDR), 'wb').write(struct.pack(T.RREC, 9500, 3, 2, 1, 1700, 1800))
+_aio.run(T.migrate(dF)); rF = T.room_days(os.path.join(dF, T.RFILE))
+ok((9500, 3) in rF and (9601, 3) in rF and (9602, 4) in rF and rF[(9601, 3)][0] == 60 and rF[(9500, 3)][0] == 2,
+   'the oldest room file and an HKR1 one together: every day kept, read rightly (%s)' % sorted(rF))
+dE = tempfile.mkdtemp(); fE = os.path.join(dE, T.RFILE); open(fE, 'wb').write(bytes(old))
+try:
+    T.room_day(9603, [(3, 60, 0, 17.0, 18.0, 600)], fE); okE = False
+except OSError:
+    okE = True
+ok(okE and open(fE, 'rb').read() == bytes(old), 'a file not yet converted: the night\'s room day refused, the file untouched')
 print('\n%d failed' % fails if fails else '\nall passed')
 sys.exit(1 if fails else 0)

@@ -28,10 +28,13 @@ except ImportError:
 CLIENT = '1bb50063-6b0c-4d11-bd99-387f4a91cc46'  # (tado's public id for apps using the device code login)
 LOGIN, API, HOPS = 'login.tado.com', 'my.tado.com', 'hops.tado.com'
 HFILE, RFILE, SFILE = 'tadoh2.bin', 'tador2.bin', 'tado.json'
-HMAG, RMAG = b'HKT1', b'HKR1'
-HSIZE, RITEM = 2, '<HHHBB'  # house hours (dayblk.py): each hour <BB> minutes asking the boiler, minutes any call;
-                            # room days: blocks <H day><B rooms> then each room <HHHBB> room, minutes asking, minutes LOW,
-                            # temperature and target (C + 10, x4: quarter degrees; 255 none)
+HMAG, RMAG = b'HKT1', b'HKR2'
+HSIZE, RITEM = 2, '<HHHBBH'  # house hours (dayblk.py): each hour <BB> minutes asking the boiler, minutes any call;
+                             # room days: blocks <H day><B rooms> then each room <HHHBBH> room, minutes asking, minutes LOW,
+                             # temperature and target (C + 10, x4: quarter degrees; 255 none), minutes below its target
+                             # (65535 unknown)
+RMAG1, RITEM1 = b'HKR1', '<HHHBB'  # (v1.3.59-87: without the minutes below target; converted once, see migrate)
+UNK16 = 65535
 OLDH, OLDR = 'tadoh.bin', 'tador.bin'  # (before v1.3.59: <IHH> hour, seconds, seconds and <HHHHhh>: converted once)
 HREC, RREC, DREC = '<IHH', '<HHHHhh', '<HBBBBB'
 DAYS = 31        # days of each room's 15 minutes kept
@@ -182,15 +185,30 @@ def parse(rep):
         if h in hrs and n:
             hrs[h][3] = s / n
             hrs[h][4] = n
+    for h in hrs:
+        hrs[h].append(0)  # (the last: seconds below its target)
+    q = parse_q(rep)
+    if q:  # each quarter hour the room was on and its temperature below its target (both to a quarter degree)
+        qa, qn, temps, tg, _ = q
+        tgt, ti = 255, 0
+        for k in range(qn):
+            while ti < len(tg) and tg[ti][0] <= k:
+                tgt = tg[ti][1]
+                ti += 1
+            if temps[k] != 255 and tgt != 255 and temps[k] < tgt:
+                h = (qa + k * 900) // 3600
+                if h in hrs:
+                    hrs[h][5] += 900
     return a, b, calls, lows, hrs
 
 
 def summary(hrs):
-    """A room's day: (boiler s, low s, average temperature or None, average target or None)."""
+    """A room's day: (boiler s, low s, average temperature or None, average target or None, s below its target)."""
     ts = [v[2] for v in hrs.values() if v[2] is not None]  # (temperature: the hours' averages, each hour alike)
     gw = sum(v[4] for v in hrs.values() if v[3] is not None)  # (target: over the time the room was on)
     return (sum(v[0] for v in hrs.values()), sum(v[1] for v in hrs.values()),
-            sum(ts) / len(ts) if ts else None, sum(v[3] * v[4] for v in hrs.values() if v[3] is not None) / gw if gw else None)
+            sum(ts) / len(ts) if ts else None, sum(v[3] * v[4] for v in hrs.values() if v[3] is not None) / gw if gw else None,
+            sum(v[5] for v in hrs.values() if len(v) > 5))
 
 
 # ---------- files ----------
@@ -358,18 +376,31 @@ def _q4(v):
     return 255 if v is None else max(0, min(254, int(round((v + 10) * 4))))
 
 
+def _below_m(r):
+    # a row's minutes below its target (65535: unknown, a row without them)
+    return UNK16 if len(r) < 6 or r[5] is None else min(UNK16 - 1, (int(r[5]) + 30) // 60)
+
+
 def room_block(day, rows):
-    """rows: [(room, seconds asking, seconds LOW, temperature or None, target or None)] -> one block's bytes."""
+    """rows: [(room, seconds asking, seconds LOW, temperature or None, target or None[, seconds below target])] -> one
+    block's bytes."""
     rows = [r for r in rows if 0 <= int(r[0]) < 65536]
     b = bytearray(struct.pack('<HB', day, len(rows)))
     for r in rows:
-        b.extend(struct.pack(RITEM, int(r[0]), min(65535, (r[1] + 30) // 60), min(65535, (r[2] + 30) // 60), _q4(r[3]), _q4(r[4])))
+        b.extend(struct.pack(RITEM, int(r[0]), min(65535, (r[1] + 30) // 60), min(65535, (r[2] + 30) // 60), _q4(r[3]), _q4(r[4]), _below_m(r)))
     return b
 
 
 def room_day(day, rows, name=RFILE):
     """One room-day block appended (a block cut short at the end trimmed first)."""
     b = room_block(day, rows)
+    try:
+        with open(name, 'rb') as f:
+            mg = f.read(4)
+    except OSError:
+        mg = b''
+    if mg == RMAG1:  # (a file not yet converted (migrate failed: the flash full): never trimmed or added to at the new size)
+        raise OSError('%s is not converted yet' % name)
     import dayblk
     dayblk.whole(name, len(RMAG), (3, lambda h: h[2] * struct.calcsize(RITEM)))  # (a block cut short at the end: trimmed first)
     try:
@@ -383,7 +414,8 @@ def room_day(day, rows, name=RFILE):
 
 
 def room_days(name=RFILE):
-    """{(day, room): (minutes asking, minutes LOW, temperature or None, target or None)}, the last block winning."""
+    """{(day, room): (minutes asking, minutes LOW, temperature or None, target or None, minutes below target or None)},
+    the last block winning."""
     out = {}
     try:
         f = open(name, 'rb')
@@ -402,8 +434,8 @@ def room_days(name=RFILE):
             if len(body) < n * k:
                 break
             for i in range(n):
-                rm, a, lw, t, g = struct.unpack_from(RITEM, body, i * k)
-                out[(day, rm)] = (a, lw, None if t == 255 else t / 4 - 10, None if g == 255 else g / 4 - 10)
+                rm, a, lw, t, g, bl = struct.unpack_from(RITEM, body, i * k)
+                out[(day, rm)] = (a, lw, None if t == 255 else t / 4 - 10, None if g == 255 else g / 4 - 10, None if bl == UNK16 else bl)
     return out
 
 
@@ -424,6 +456,9 @@ async def migrate(d='.', pause=None):
             await asyncio.sleep(0)
     j = lambda n: d + '/' + n
     out = {}
+    r = await _to_r2(d, pause)  # (first: the oldest room file below is joined to this one at its new size)
+    if r:
+        out[RFILE] = r
     try:
         n_old = os.stat(j(OLDH))[6]
     except OSError:
@@ -473,7 +508,7 @@ async def migrate(d='.', pause=None):
 
         def want():
             for dd, rw in rows():
-                yield [(dd, r[0], (r[1] + 30) // 60, (r[2] + 30) // 60, _q4(r[3]), _q4(r[4])) for r in rw if 0 <= int(r[0]) < 65536]
+                yield [(dd, r[0], (r[1] + 30) // 60, (r[2] + 30) // 60, _q4(r[3]), _q4(r[4]), UNK16) for r in rw if 0 <= int(r[0]) < 65536]
         n, it = await _check(want(), _room_blocks(tmp), len, pause)
         if n is None:
             os.remove(tmp)
@@ -482,6 +517,102 @@ async def migrate(d='.', pause=None):
         os.remove(j(OLDR))
         out[OLDR] = (n, n_old // 1024, os.stat(j(RFILE))[6] // 1024)
     return out
+
+
+def q_below(day, d='.'):
+    """{room: minutes below its target} for a day from its 15-minute file (tq_<day>.bin), or {} without one: each quarter
+    hour the room was on and its temperature below its target, as parse() counts them."""
+    try:
+        f = open(d + '/tq_%d.bin' % day, 'rb')
+    except OSError:
+        return {}
+    out = {}
+    with f:
+        h = f.read(10)
+        if len(h) < 10 or h[:4] != QMAG:
+            return {}
+        body = f.read()
+    i = 0
+    while i + 3 <= len(body):
+        rm, n = struct.unpack_from('<HB', body, i)
+        i += 3
+        temps = body[i:i + n]
+        i += n
+        if i >= len(body):
+            break
+        k = body[i]
+        tg = [(body[i + 1 + 2 * x], body[i + 2 + 2 * x]) for x in range(k)]
+        i += 1 + 2 * k
+        if i >= len(body):
+            break
+        i += 1 + 2 * body[i]
+        tgt, ti, m = 255, 0, 0
+        for s in range(len(temps)):
+            while ti < len(tg) and tg[ti][0] <= s:
+                tgt = tg[ti][1]
+                ti += 1
+            if temps[s] != 255 and tgt != 255 and temps[s] < tgt:
+                m += 15
+        out[rm] = m
+    return out
+
+
+def _r1_blocks(name):
+    # the room days as kept before v1.3.88 (HKR1): [(day, room, minutes asking, minutes LOW, temp code, target code)]
+    k = struct.calcsize(RITEM1)
+    try:
+        f = open(name, 'rb')
+    except OSError:
+        return
+    with f:
+        if f.read(4) != RMAG1:
+            return
+        while True:
+            h = f.read(3)
+            if len(h) < 3:
+                return
+            day, n = struct.unpack('<HB', h)
+            body = f.read(n * k)
+            if len(body) < n * k:
+                return
+            yield [(day,) + struct.unpack_from(RITEM1, body, i * k) for i in range(n)]
+
+
+async def _to_r2(d, pause):
+    """The room days from before v1.3.88 (HKR1) to HKR2, once: each day's minutes below target from its 15-minute file
+    where there is one (the last month), else unknown. Streamed block by block, then checked block by block against the
+    old file before it goes. -> (rows, old KB, new KB) or None (nothing to do)."""
+    j = lambda n: d + '/' + n
+    try:
+        with open(j(RFILE), 'rb') as f:
+            if f.read(4) != RMAG1:
+                return None
+        n_old = os.stat(j(RFILE))[6]
+    except OSError:
+        return None
+    tmp = j(RFILE) + '.mig'
+
+    def want():
+        for blk in _r1_blocks(j(RFILE)):
+            qb = q_below(blk[0][0], d) if blk else {}
+            yield [r + ((qb[r[1]] if r[1] in qb else UNK16),) for r in blk]
+    k = 0
+    with open(tmp, 'wb') as g:
+        g.write(RMAG)
+        for blk in want():
+            b = bytearray(struct.pack('<HB', blk[0][0] if blk else 0, len(blk)))
+            for r in blk:
+                b.extend(struct.pack(RITEM, *r[1:]))
+            g.write(b)
+            k += 1
+            if k % 20 == 0:
+                await pause()
+    n, it = await _check(want(), _room_blocks(tmp), len, pause)
+    if n is None:
+        os.remove(tmp)
+        raise OSError('converting the room days did not check out')
+    os.rename(tmp, j(RFILE))  # (the same file, converted: replaced whole, not joined as _swap_in joins a new file to an older one)
+    return (n, n_old // 1024, os.stat(j(RFILE))[6] // 1024)
 
 
 async def _check(want, got, count, pause):
