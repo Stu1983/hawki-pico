@@ -90,6 +90,7 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);co
 <div class="card">
  <div class="mut" style="margin-bottom:4px">Litres a day</div>
  <svg id="c4" viewBox="0 0 640 150" role="img" aria-label="Litres used each day over the last 60 days"></svg>
+ <div class="legend" id="c4L" style="min-height:1.5em"></div>
  <div class="mut" style="margin:8px 0 4px">Outside temperature, lowest to highest each day</div>
  <svg id="c5" viewBox="0 0 640 150" role="img" aria-label="Daily lowest and highest outside temperature over the last 60 days"></svg>
  <div class="mut" style="margin:12px 0 4px">Each day's use against its average temperature</div>
@@ -539,8 +540,12 @@ function drawWeather(){drawDow();const c4=$('c4'),c5=$('c5'),c6=$('c6');[c4,c5,c
  /* litres a day, and the day's lowest to highest outside temperature under it: one pair, moving together */
  const dk=A&&A.days?Object.keys(A.days).map(Number):[],first=dk.length?Math.min(...dk):now-60*DAY;
  const wsp={group:'wx',ranges:['7','14','30','60','90','365','all'],def:'60',extent:()=>[first,now],end:()=>midnight(now)+DAY,res:()=>'day',minSpan:5*DAY};
- TC('c4',Object.assign({h:H4,std:(v0,v1)=>{const pts=[];for(let t=midnight(v0);t<v1;t=addDays(t,1)){const u=use(t);if(u!=null)pts.push([t,u])}
-  return{unit:'L',series:[{kind:'bars',color:'var(--s1)',pts,w:DAY}],tip:t=>{const u=use(t);if(u==null)return null;const w=wx(t);return[u.toFixed(1)+' L',fmtD(t)+(w?' · '+w[0].toFixed(1)+' to '+w[1].toFixed(1)+' °C':'')+wTxt(t)]}}}},wsp));
+ /* blended (the dashboard's figures): the bars the tank, the burner and tado together, a dot the tank's own figure */
+ const BLN=A&&A.blend,own=t=>BLN&&A.tankDays&&A.tankDays[t]!=null?Math.max(0,A.tankDays[t]):null;
+ $('c4L').innerHTML=BLN?'<span><i style="background:var(--s1)"></i>The tank, the burner and tado together</span><span><i style="background:var(--s3);border-radius:50%;width:8px;height:8px"></i>The tank alone</span>':'';
+ $('c4L').title=BLN?blendNote(A)[1]:'';
+ TC('c4',Object.assign({h:H4,std:(v0,v1)=>{const pts=[],dots=[];for(let t=midnight(v0);t<v1;t=addDays(t,1)){const u=use(t);if(u!=null)pts.push([t,u]);const o=own(t);if(o!=null)dots.push([t,o])}
+  return{unit:'L',series:[{kind:'bars',color:'var(--s1)',pts,w:DAY}].concat(dots.length?[{kind:'dots',color:'var(--s3)',pts:dots,w:DAY}]:[]),tip:t=>{const u=use(t);if(u==null)return null;const w=wx(t),o=own(t);return[u.toFixed(1)+' L'+(o!=null?' · the tank alone '+o.toFixed(1)+' L':''),fmtD(t)+(w?' · '+w[0].toFixed(1)+' to '+w[1].toFixed(1)+' °C':'')+wTxt(t)]}}}},wsp));
  TC('c5',Object.assign({h:H4,std:(v0,v1)=>{const pts=[];for(let t=midnight(v0);t<v1;t=addDays(t,1)){const w=wx(t);if(w)pts.push([t,w[0],w[1]])}
   return{unit:'°C',ymin:0,ymax:10,series:[{kind:'band',color:'var(--s2)',pts,w:DAY}],empty:'No temperatures for these days',tip:t=>{const w=wx(t);if(!w)return null;return[w[0].toFixed(1)+' to '+w[1].toFixed(1)+' °C'+wTxt(t),fmtD(t)+(use(t)!=null?' · '+use(t).toFixed(1)+' L':'')]}}}},wsp));
  // scatter: every day with both figures (all of the history, not just 60 days)
@@ -937,7 +942,11 @@ async function load(){const g=++LG;FITGEN++;
  else{t1=s0.tanks.find(t=>t.mac===mac);const[buf,cv]=await Promise.all([fetch('/api/hist?mac='+mac).then(r=>r.arrayBuffer()),fetch('/api/curve?mac='+mac).then(r=>r.json())]);if(g!==LG)return;
   cv1=cv;p1=parse(buf,cv.h).map(([t,mm])=>[t,toL(mm,cv),mm]);const l=live(t1,cv);if(l)if(!p1.length||l[0]>p1[p1.length-1][0])p1.push(l);  /* (the live reading only if it is newer than the last saved one: out of order it read as a delivery) */if(t1.cfg.isolated)p1=holdIsolated(p1,t1.cfg.isolated)}  /* valve closed: its readings never count as use */
  const d0=(await dlP)||{};if(g!==LG)return;
- const WV=await wxLoad(s0);if(g!==LG)return;const a=analyse(p1,{now:nw,reserve:t1.cfg.reserve_l??200,heat:WV&&WV.heat,wxName:WV&&WV.name,yearL:yearFor(s0,t1.all?t1.tanks.map(t=>t.mac):[mac])});
+ const WV=await wxLoad(s0);if(g!==LG)return;
+  /* the Oil page's figures as the dashboard's: the tank, the burner and tado blended (analyse's o.blend) for a view of the whole house in use;
+     the Heating page goes by the tank's own days (its rates are fitted to them) */
+  const BD=!HPAGE&&blendFor(s0,t1.all?t1.tanks:[t1])?await heatBlend(s0):null;if(g!==LG)return;
+  const a=analyse(p1,{now:nw,reserve:t1.cfg.reserve_l??200,heat:WV&&WV.heat,wxName:WV&&WV.name,yearL:yearFor(s0,t1.all?t1.tanks.map(t=>t.mac):[mac]),blend:BD});
  if(!hasFc(a))a.fc=null;  /* no forecast line until there's a forecast */
  S=s0;now=nw;T=t1;CV=cv1;P=p1;D=d0;A=a;if(cvs){CVS=cvs;TF=tf}FITGEN++;  /* the page's data, all at once (and any capacity fit still running for the last one is dropped) */
  if(HPAGE){$('ttl').textContent='Heating';$('sub').textContent='The house: the boiler, tado and each room'+(T.all?' (oil from all tanks together)':'')}

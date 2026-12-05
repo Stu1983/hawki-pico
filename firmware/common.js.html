@@ -481,3 +481,24 @@ function heatDays(BL,TH,tnow,back){const out={boiler:{},tado:{}},t1=midnight(tno
   if(BL){let f=0,cov=0;for(let h=h0;h<h1;h++){const x=BL.d[h];if(x&&x[3]>=50){f+=x[0]/3600;cov+=x[3]/100}else if(BL.e[h]!=null){f+=BL.e[h]/3600;cov++}}if(cov>=n-1)out.boiler[t]=f}
   if(TH){let a=0,k=0;for(let h=h0;h<h1;h++){const x=TH[h];if(x){a+=x[0]/3600;k++}}if(k>=n)out.tado[t]=a}}
  return out}
+/* the house's heating, for the forecast's daily oil (analyse's o.blend; the dashboard and the Oil page): the burner's firing hours and tado's
+   hours asked, whole days, fetched at most every 10 minutes while either is set up; null without both */
+let HB={at:0,days:null,p:null,k:'',ok:false};
+async function heatBlend(S){const on=S&&(S.boiler&&S.boiler.on||S.tado&&S.tado.on);if(!on)return null;const nw=Date.now()/1000;
+ /* fetched again after 10 minutes, on a new day (yesterday is then whole), after the Pico restarted, and a minute after a failure */
+ const k=new Date(nw*1000).toDateString()+'|'+(S.update&&S.update.boot);if(HB.k===k&&nw-HB.at<(HB.ok?600:60))return HB.days;if(HB.p&&HB.pk===k)return HB.p;
+ const get=u=>{const c=typeof AbortController!=='undefined'?new AbortController():null,tm=c&&setTimeout(()=>c.abort(),20000);
+  return fetch(u,c?{signal:c.signal}:{}).then(r=>{if(!r.ok)throw new Error(r.status);return r.arrayBuffer()}).finally(()=>tm&&clearTimeout(tm))};
+ HB.p=Promise.all([get('/api/boiler'),get('/api/boiler?f=h'),get('/api/tado?f=h')]).then(([b,bh,th])=>{const BL=boilParse(b,bh),TH=tadoParse(th),
+   d=heatDays(Object.keys(BL.d).length||Object.keys(BL.e).length?BL:null,Object.keys(TH).length?TH:null,nw,400);
+   const days=Object.keys(d.boiler).length&&Object.keys(d.tado).length?d:null;if(HB.pk===k)HB={at:nw,k,ok:true,days,p:null,pk:''};return days})
+  .catch(()=>{if(HB.pk===k)HB={at:nw,k,ok:false,days:null,p:null,pk:''};return null});  /* (a fetch from before a new day or a restart: its answer goes only to its own caller) */
+ HB.pk=k;return HB.p}
+/* the blend for a view: the house's heating stands for the oil of the whole house, so only for a view of every tank
+   together (or the only tank): today's settings can't say which tanks fed the house months ago, and an isolated tank's
+   held level would read as no oil used while the heating ran from the other */
+function blendFor(S,ts){if(!S||!S.tanks||!S.tanks.length)return false;const macs=new Set(ts.map(t=>t.mac));
+ /* every tank in use in the view (a switched-off one's readings count for nothing anyway), and one of them not isolated */
+ return S.tanks.every(t=>macs.has(t.mac)||modeOf(t.cfg)==='off')&&ts.some(t=>modeOf(t.cfg)!=='off'&&!t.cfg.isolated)}
+function blendNote(A){const b=A&&A.blend;if(!b)return['',''];const p=x=>Math.round(x*100)+'%';
+ return[' · tank + burner + tado','Each day\'s oil blended from the tank ('+p(b.w.tank)+'), the burner\'s firing time ('+p(b.w.boiler)+', at '+b.rates.boiler.toFixed(1)+' L an hour) and tado\'s heat demand ('+p(b.w.tado)+', at '+b.rates.tado.toFixed(2)+' L an hour asked): each weighted by how steady it has been over the last '+b.n+' days']}

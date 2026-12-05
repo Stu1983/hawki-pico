@@ -97,8 +97,8 @@ ok(ctx.useRate(tank,{},days)===null&&ctx.useRate(tank,Object.fromEntries(days.sl
  const d2=ctx.addDays(t1,-2),g0=Math.floor(d2/3600);for(let h=g0;h<g0+20;h++){BL.d[h]=[600,0,1,100];TH[h]=[1200,0]}
  const hd=ctx.heatDays(BL,TH,t1+3600,5);
  ok(Math.abs(hd.boiler[d]-23*600/3600)<1e-9&&Math.abs(hd.tado[d]-24*1200/3600)<1e-9&&hd.boiler[d2]==null&&hd.tado[d2]==null,'heatDays: a day missing one firing hour counts, one missing four doesn\'t; tado needs every hour')}
-// which dashboard views get the blend (ui.html blendFor): the whole house in use, one tank not isolated
-{const ui=fs.readFileSync(path.join(__dirname,'..','firmware','ui.html'),'utf8'),m=/function blendFor\(S,ts\)\{[\s\S]*?\n \/\*[\s\S]*?\*\/\n return [^\n]*\}/.exec(ui);
+// which views get the blend (common.js blendFor: the dashboard and the Oil page): the whole house in use, one tank not isolated
+{const ui=fs.readFileSync(path.join(__dirname,'..','firmware','common.js.html'),'utf8'),m=/function blendFor\(S,ts\)\{[\s\S]*?\n \/\*[\s\S]*?\*\/\n return [^\n]*\}/.exec(ui);
  const g={modeOf:c=>c&&c.mode==='off'?'off':'normal'};vm.createContext(g);vm.runInContext(m[0]+';this.blendFor=blendFor',g);
  const T1={mac:'a',cfg:{mode:null,isolated:null}},T2off={mac:'b',cfg:{mode:'off',isolated:123}},T2={mac:'b',cfg:{mode:null,isolated:null}},T1iso={mac:'a',cfg:{mode:null,isolated:5}};
  ok(g.blendFor({tanks:[T1,T2off]},[T1])&&g.blendFor({tanks:[T1,T2]},[T1,T2])&&g.blendFor({tanks:[T1]},[T1]),'blended: this house (tank 2 off, every tank in use shown), both tanks in use together, a single tank');
