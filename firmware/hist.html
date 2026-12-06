@@ -170,14 +170,14 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);co
 <div id="roomList">
 <h2>Rooms</h2>
 <div class="card">
- <div class="stc">Rooms by time asking the boiler for heat. Most first. Tap a room for its day and schedule.</div>
+ <div class="stc">Rooms by time below their own target temperature. Most first. Tap a room for its day and schedule.</div>
  <div class="mut" id="rmNow" style="min-height:1.4em">&nbsp;</div>
  <div id="tdRooms"></div>
  <div class="mut key" style="margin-top:10px">
   <div><b>Now</b>: tado's latest reading, <span id="rmEvery">once an hour</span>.</div>
-  <div><b>Bar</b>: asking the boiler, against the room that asked most.</div>
+  <div><b>Bar</b>: time below target, against the room below longest.</div>
+  <div><b>Asking the boiler</b>: a wall thermostat asks for its whole zone, so its figure reads high beside a valve room's.</div>
   <div><b>Valve just open</b>: keeping temperature without asking.</div>
-  <div>Thermostat rooms ask sooner than valve rooms.</div>
  </div>
 </div>
 <h2>Oil by room</h2>
@@ -474,6 +474,7 @@ function drawTado(){if(!TD)return;const st=S&&S.tado||{},has=Object.keys(TD.h).l
 let ROOM=null,RQ={},RS=null,RN=null;  /* the room open (its page), each room's 15 minutes as fetched (by room), the schedules, each room now */
 function roomOpen(id){ROOM=id==null?null:String(id);history.replaceState(null,'',location.pathname+location.search+(ROOM?'#rooms/'+ROOM:'#rooms'));drawRooms();scrollTo(0,0)}
 async function roomNow(){try{const j=await fetch('/api/tado?f=now').then(r=>r.ok?r.json():{});RN=j&&j.rooms?j:null}catch(e){RN=null}if(PG==='rooms')drawRooms()}
+function bd(o){return o.bn?o.b/o.bn:-1} /* (a room's time below target per MEASURED day: rooms measured on fewer days of the range rank fairly; one never measured goes last. Codex 2026-12-06) */
 function drawRooms(){if(!TD||PG!=='rooms')return;if(!drawRooms.asked){drawRooms.asked=1;roomNow();setInterval(roomNow,5*60000)}  /* (opened straight on a room too) */
  $('roomList').hidden=!!ROOM;$('roomOne').hidden=!ROOM;if(ROOM)return roomPage();
  const nd=+rangeRow('tdRooms',['1','7','14','30','90','365'],'7',drawRooms),t=$('tdRooms');
@@ -483,9 +484,9 @@ function drawRooms(){if(!TD||PG!=='rooms')return;if(!drawRooms.asked){drawRooms.
  const td=new Date(midnight(now)*1000),d1=Math.round(Date.UTC(td.getFullYear(),td.getMonth(),td.getDate())/86400000)-10957,by={};
  const nb=()=>({a:0,l:0,t:[],g:[],n:0,b:0,bn:0});
  for(const [d,rm,a,lw,tp,tg,bl] of TD.r){if(d<d1-nd||d>=d1)continue;const o=by[rm]||(by[rm]=nb());o.a+=a*60;o.l+=lw*60;o.n++;if(tp!=null)o.t.push(tp);if(tg!=null)o.g.push(tg);if(bl!=null){o.b+=bl*60;o.bn++}}
- const ids=new Set(Object.keys(TD.n).concat(Object.keys(by))),rows=[...ids].map(rm=>[rm,by[rm]||nb()]).sort((x,y)=>y[1].a-x[1].a||y[1].b-x[1].b||y[1].l-x[1].l),
-  mx=Math.max(1,...rows.map(r=>r[1].a));
- /* (Stu, 2026-12-06: ranked by the time each room asked the boiler for heat; the time its heating was "on" at all (v1.3.88: asking, or keeping temperature with the valve just open, tado's own count) is nearly all the time for every room and says nothing. A wall thermostat asks for its whole zone, which its tile says. Then each room's time below its own target, from its quarter hours (days from before v1.3.88 past the 15-minute month have none)) */
+ const ids=new Set(Object.keys(TD.n).concat(Object.keys(by))),rows=[...ids].map(rm=>[rm,by[rm]||nb()]).sort((x,y)=>bd(y[1])-bd(x[1])||y[1].a+y[1].l-x[1].a-x[1].l||y[1].a-x[1].a),
+  mx=Math.max(1,...rows.map(r=>bd(r[1])));
+ /* (Stu, 2026-12-06, the third time round: ranked by the time each room spent BELOW ITS OWN TARGET, from its quarter hours: the one figure that compares a wall-thermostat room with a radiator-valve room. "Asking the boiler" (tado's MEDIUM/HIGH calls) cannot: a wall thermostat is the zone's controller and reports high calls where valve rooms report low ones for the same want of heat, so ranking by it puts the wall-thermostat rooms on top (v1.3.84, and again v1.3.146) though a valve room such as the coldest bedroom wants heat far longer. The total with the valve open at all (v1.3.88) is nearly all the time for every room. NEVER rank by asking again. Days from before v1.3.88 past the 15-minute month have no below-target figure) */
  {const ev=nowEvery(),e=$('rmEvery');if(ev&&e)e.textContent=ev}
  $('rmNow').textContent=RN&&RN.at?'Now: as tado said at '+new Date(RN.at*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):' ';  /* (a line of its own, there from the start: nothing moves when it comes) */
  if(!rows.length){t.innerHTML='<div class="empty">No rooms read yet.</div>';return}
@@ -495,16 +496,16 @@ function drawRooms(){if(!TD||PG!=='rooms')return;if(!drawRooms.asked){drawRooms.
  /* a tile a room: what it is doing now (tado's latest), then the days chosen, kept apart; the whole tile opens the room */
  for(const [rm,o] of rows){const nw=RN&&RN.rooms[rm],name=TD.n[rm]||'Room '+rm,d=mk('div','rmt');d.tabIndex=0;d.setAttribute('role','button');d.setAttribute('aria-label',name+': details');
   d.onclick=()=>roomOpen(rm);d.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();roomOpen(rm)}};
-  const h=mk('div','rmh',null,d);const hn=mk('div','',null,h);mk('b','',name,hn);if(anyK)mk('div','rmkd',KN[rm]==='wall'?'Wall thermostat: asks for its zone':KT[KN[rm]]||'\u00a0',hn);mk('span','go','Details ›',h);
+  const h=mk('div','rmh',null,d);const hn=mk('div','',null,h);mk('b','',name,hn);if(anyK)mk('div','rmkd',KT[KN[rm]]||'\u00a0',hn);mk('span','go','Details ›',h);
   /* now (left) and the days chosen (right), side by side; the rest of the days' figures under both */
   const z1=mk('div','',null,d);mk('div','rmk','Now',z1);const n=mk('div','rmn',null,z1);
   mk('span','big',nw&&nw[0]!=null?nw[0].toFixed(1)+'°':'–',n);if(nw)mk('span','mut',(nw[1]!=null?'set to '+nw[1]+'°':'heating off')+(nw[2]?' · '+nw[2]+'%':''),n);
   const z2=mk('div','rmz2',null,d);mk('div','rmk',per+(o.n<nd&&o.n?' ('+o.n+' read)':''),z2);const tr=mk('div','rmtr',null,z2);
-  mk('div','','Asking the boiler '+hm2(o.a/3600),z2);z2.appendChild(tr);mk('i','',null,tr).style.width=(100*o.a/mx).toFixed(1)+'%';
+  mk('div','',o.bn?'Below its target '+hm2(o.b/3600):'Below its target: not measured',z2);z2.appendChild(tr);mk('i','',null,tr).style.width=(100*Math.max(0,bd(o))/mx).toFixed(1)+'%';
   /* the days' other figures, a fact a line (Stu, 2026-12-05: one long wrapped sentence broke mid-fact on a phone; 2026-12-06: no "Heating on" total, no average temperature against an average of the targets, which is a temperature the room was never set to). Always the same two lines, so every tile is the same height */
   const rd=mk('div','mut rmd',null,d);
-  for(const ln of [o.bn?'Below its target '+hm2(o.b/3600)+(o.bn<o.n?' ('+o.bn+' of '+o.n+' days)':''):'Below its target: not measured',
-    'Valve just open, not asking '+hm2(o.l/3600)])mk('div','rml','· '+ln,rd);
+  for(const ln of [(KN[rm]==='wall'?'Asking for its zone ':'Asking the boiler ')+hm2(o.a/3600),
+    'Valve just open, not asking '+hm2(o.l/3600)+(o.bn&&o.bn<o.n?' · target: '+o.bn+' of '+o.n+' days':'')])mk('div','rml','· '+ln,rd);
   t.appendChild(d)}
  drawOil();lossWhenSeen()}
 /* the Losing heat card works from every room's quarter hours (67 KB, ~2 s from the Pico): fetched and drawn once the card
