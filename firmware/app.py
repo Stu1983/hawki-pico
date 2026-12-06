@@ -5,6 +5,34 @@
 # would not install even straight after a restart. Here only Wi-Fi, the clock and updater.py are in memory.
 import gc, json, os, time, machine
 
+
+# ---- How far each start got, kept on the flash (a power cut wipes the watchdog's registers; this stays). A letter is
+# added to TRAIL here ('a': app.py has begun) and again just before the app is loaded ('c'); the app reads the file
+# and removes it (core.start_trail). An ordinary start therefore leaves 'ac'. After a Pico that sat dead until its plug
+# was pulled (2026-12-05, and twice on 2026-12-06 after ordinary restarts: no light, off the network for hours), the
+# first start that works reads what the dead ones left as well: 'ac' alone: nothing here ran at all while it was dead;
+# 'aac': one start began and never reached the app; 'aaaa...': it began over and over (the watchdog restarting it).
+# ('aiac' is usual too: a start that installed an update and restarted, 'ai', then the new version's 'ac'. And 'acac':
+# a start got as far as loading the app and stopped before the app had read the trail.)
+TRAIL = 'start.trl'
+TRAIL_MAX = 48  # (letters kept: a Pico restarting every 8 s for a day must not write the flash 10,000 times)
+
+
+def _trail(c):
+    try:
+        try:
+            n = os.stat(TRAIL)[6]
+        except OSError:
+            n = 0
+        if n < TRAIL_MAX:
+            with open(TRAIL, 'a') as f:
+                f.write(c)
+    except Exception as ex:
+        print('trail', repr(ex))
+
+
+_trail('a')
+
 # ---- The start, watched. The app's own watchdog (core.wd_start) only begins once the app is up and serving; a Pico
 # that hung before that (2026-12-05: after an ordinary restart it never joined the network, and stayed that way for
 # 95 minutes until its plug was pulled) had nothing to restart it. So the chip's watchdog is on from here: it resets
@@ -183,6 +211,7 @@ def install(w):
             pass
         return
     _planned()
+    _trail('i')  # (installed: this start ends here on purpose, 'ai', and the next one's 'ac' follows)
     machine.reset()
 
 
@@ -296,6 +325,7 @@ try:
             pass
     sys.modules.pop('built', None)  # (its index is wanted once, here: 5.5 KB of the heap held for good otherwise, v1.3.92 measured)
     gc.collect()
+    _trail('c')
     import core  # noqa: E402,F401  (runs for ever)
 except BaseException:
     if _wd[1]:  # (stopped before its own watchdog was on, wherever: main.py's rescue server next, this one fed for it)

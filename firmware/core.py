@@ -146,6 +146,40 @@ except (TypeError, ValueError):
     BOOT = 1
 cfg['boots'] = BOOT
 save_cfg(cfg)
+
+
+def start_trail(name='start.trl', usual=('ac', 'aiac'), keep='start.odd'):
+    """What app.py's trail says of the starts since the app last got this far (app.py, TRAIL), read once and removed.
+    Anything but the usual 'ac' (or 'aiac': an update installed by app.py, then this start) is kept in the file keep with this start's number (the last 5), for looking at
+    afterwards: /api/state 'start_odd'. Returns that list (empty: every start so far reached the app)."""
+    try:
+        with open(name) as f:
+            t = f.read(64)
+    except OSError:
+        t = None  # (no trail: an app.py from before it, or the file could not be read)
+    try:
+        os.remove(name)
+    except OSError:
+        pass
+    try:
+        with open(keep) as f:
+            odd = f.read(601)
+        odd = json.loads(odd) if len(odd) <= 600 else []  # (5 entries are ~300 bytes: never a big file read whole)
+        if not isinstance(odd, list):
+            odd = []
+    except Exception:
+        odd = []
+    if t is not None and t not in usual:
+        odd = (odd + [{'boot': BOOT, 'trail': t}])[-5:]
+        try:
+            with open(keep, 'w') as f:
+                json.dump(odd, f)
+        except OSError as ex:
+            print('start trail', ex)
+    return odd
+
+
+start_odd = start_trail()
 led = machine.Pin('LED', machine.Pin.OUT)
 
 # ---- what was under way, for after a freeze. The chip's watchdog scratch registers keep their value through a
@@ -2532,7 +2566,7 @@ def state(peer=''):
         found.append({'mac': m, 'name': d.get('name', ''), 'rssi': d.get('rssi'),
                       'age': now - d['rx'], 'level': d.get('level')})
     found.sort(key=lambda f: -(f['rssi'] or -999))
-    return {'tanks': tanks, 'found': found, 'switch': switch_hint(now), 'freeze': freeze_last[0], 'freezes': freeze_count[0],
+    return {'tanks': tanks, 'found': found, 'switch': switch_hint(now), 'freeze': freeze_last[0], 'freezes': freeze_count[0], 'start_odd': start_odd or None,
             'ssid': cfg.get('ssid') if wlan.isconnected() else None,
             'ip': wlan.ifconfig()[0] if wlan.isconnected() else None,
             'wifi_rssi': wlan.status('rssi') if wlan.isconnected() else None,
