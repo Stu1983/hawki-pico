@@ -260,8 +260,20 @@ def prune_seen(all_others=False):
                 seen.pop(k, None)
 
 
+_mf = [None, 0]  # the free memory last counted, and mono_s() then
+
+
 def mem_view():
-    return {'free': gc.mem_free(), 'tls': tlsres.view()}
+    # (counting the free memory walks the whole heap: 7 ms on the Pico, measured, at every state every page asks for
+    # every few seconds; nothing on the pages shows it: it is for looking at the Pico from outside. Counted again
+    # after MEM_KEEP_S)
+    t = mono_s()
+    if _mf[0] is None or not 0 <= t - _mf[1] < MEM_KEEP_S:
+        _mf[0], _mf[1] = gc.mem_free(), t
+    return {'free': _mf[0], 'tls': tlsres.view()}
+
+
+MEM_KEEP_S = 3
 
 
 def make_room():
@@ -2371,6 +2383,19 @@ def data_stamps():
     return _stamps[1]
 
 
+_mac = []  # this Pico's own address as text, worked out once (1.4 KB and 7 ms each time, measured, at every state)
+
+
+def mac_text():
+    if _mac:
+        return _mac[0]
+    m = wlan.config('mac')
+    s = ':'.join('%02x' % c for c in m)
+    if any(m):  # (all zeros: asked before the radio had it: not kept)
+        _mac.append(s)
+    return s
+
+
 def state(peer=''):
     now = time.time()
     tanks = sorted((tank_view(m, t, now) for m, t in cfg['tanks'].items()), key=lambda v: name_key(v['name']))
@@ -2389,7 +2414,7 @@ def state(peer=''):
             'pin_set': bool(cfg.get('pin')), 'maint': bool(cfg.get('maint')), 'mem': mem_view(),
             'primary': cfg.get('primary') if cfg.get('primary') in cfg['tanks'] or cfg.get('primary') == 'all' and len(tanks) > 1
                        else (tanks[0]['mac'] if tanks else None),
-            'hostname': HOSTNAME, 'net': net_view(), 'scan': scan_mode[0], 'notify': notify_view(), 'wx': wx_view(), 'price': price_view(), 'year_l': cfg.get('year_l'), 'mqtt': mqtt_view(), 'boiler': boiler_view(), 'tado': tado_view(), 'share': share_view(), 'mac': ':'.join('%02x' % c for c in wlan.config('mac')),
+            'hostname': HOSTNAME, 'net': net_view(), 'scan': scan_mode[0], 'notify': notify_view(), 'wx': wx_view(), 'price': price_view(), 'year_l': cfg.get('year_l'), 'mqtt': mqtt_view(), 'boiler': boiler_view(), 'tado': tado_view(), 'share': share_view(), 'mac': mac_text(),
             'via_ap': on_ap(peer), 'wifi_saved': cfg.get('ssid') or None, 'join': join_view(), 'st': data_stamps()}
 
 
@@ -2654,6 +2679,17 @@ def parse_q(path):
     return path, q
 
 
+async def drained(w):
+    """await w.drain(), given 20 s (a client that stops reading can't hold a slot for ever). When the connection took
+    everything as it was written (MicroPython's Stream.write sends at once if it can: nothing left in out_buf, the
+    usual case for an answer of a few KB) there is nothing to wait for, so no timeout either: a wait_for makes a task
+    (600 bytes and 1.3 ms, measured on the Pico) for nothing. The others still get their turn."""
+    if getattr(w, 'out_buf', True):
+        await asyncio.wait_for(w.drain(), 20)
+    else:
+        await asyncio.sleep_ms(0)
+
+
 _sb = [None, None]  # send_state's kept memory: where the JSON is written, and a piece of it on its way out
 
 
@@ -2692,7 +2728,7 @@ async def send_state(w, obj):
             break
         w.write(mv[:k])
         n -= k
-    await asyncio.wait_for(w.drain(), 20)  # a client that stops reading can't hold a slot forever
+    await drained(w)  # a client that stops reading can't hold a slot forever
 
 
 state_buf()
@@ -2704,7 +2740,7 @@ async def send(w, code, body, ctype='application/json', cache='no-store'):
     w.write(('%s %d OK\r\nContent-Type: %s\r\nContent-Length: %d\r\nCache-Control: %s\r\n%s\r\n'
              % (hv, code, ctype, len(b), cache, hc)).encode())
     w.write(b)
-    await asyncio.wait_for(w.drain(), 20)  # a client that stops reading can't hold a slot forever
+    await drained(w)  # a client that stops reading can't hold a slot forever
 
 
 SEND_CHUNK = 4096  # bytes of a file handed to the connection at a time. Each goes through wait_for (a browser that
@@ -2722,8 +2758,8 @@ async def send_stream(w, parts):
         n += len(part)
         if n >= SEND_CHUNK:
             n = 0
-            await asyncio.wait_for(w.drain(), 20)
-    await asyncio.wait_for(w.drain(), 20)  # (the last of it, or just the headers the caller wrote if there was nothing)
+            await drained(w)
+    await drained(w)  # (the last of it, or just the headers the caller wrote if there was nothing)
 
 
 def _rd(f, left):
@@ -2753,7 +2789,7 @@ async def send_parts(w, name, segs, ctype, cache='no-store'):
                         return
                     left -= len(chunk)
                     w.write(chunk)
-                    await asyncio.wait_for(w.drain(), 20)
+                    await drained(w)
     except Exception:
         w.ka = False
         raise
@@ -2773,7 +2809,7 @@ async def send_file(w, name, ctype, cache='no-store', etag=None, more=''):
                     break
                 left -= len(chunk)
                 w.write(chunk)
-                await asyncio.wait_for(w.drain(), 20)
+                await drained(w)
     except Exception:
         w.ka = False  # (cut off after its headers: whatever is sent next, this connection is never kept)
         raise
@@ -2828,7 +2864,7 @@ async def send_page(w, name, ctype, inm='', gz=False):
     if inm and (tag in inm or inm.strip() == '*'):  # (a W/ weak tag or a list of them match too)
         hv, hc = _conn(w)
         w.write(('%s 304 Not Modified\r\nETag: %s\r\nCache-Control: no-cache\r\n%s%s\r\n' % (hv, tag, vary, hc)).encode())
-        await asyncio.wait_for(w.drain(), 20)
+        await drained(w)
         return
     await send_file(w, g or name, ctype, 'no-cache', tag, vary + ('Content-Encoding: gzip\r\n' if g else ''))
 

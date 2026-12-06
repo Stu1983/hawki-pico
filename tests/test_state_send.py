@@ -4,7 +4,7 @@ import ast, asyncio, io, json, os, random, sys
 FW = os.path.join(os.path.dirname(__file__), '..', 'firmware')
 src = open(os.path.join(FW, 'core.py')).read()
 tree = ast.parse(src)
-names = ('send_state', 'state_buf', '_sb', 'send', '_conn', 'name_key', '_name_key', '_nk')
+names = ('send_state', 'state_buf', '_sb', 'send', 'drained', '_conn', 'name_key', '_name_key', '_nk', 'mem_view', '_mf', 'MEM_KEEP_S', 'mac_text', '_mac')
 fails = 0
 
 
@@ -101,5 +101,87 @@ for i in range(40):
     g['name_key']('n%d' % i)
 ok(len(g['_nk']) <= 16, 'name_key: what is kept never grows past 16 names')
 ok(g['name_key'](5) == g['_name_key'](5) and g['name_key'](None) == g['_name_key'](None) and 5 not in g['_nk'], 'name_key: a name that is not text: worked out, not kept')
+# v1.3.140: drained(): no timeout task when the connection took everything as it was written
+class W2(W):
+    def __init__(self, left):
+        W.__init__(self)
+        self.out_buf = left
+
+    async def drain(self):
+        self.drained += 1
+        self.out_buf = b''
+
+
+waits = []
+real_wf = asyncio.wait_for
+
+
+async def wf(aw, secs):
+    waits.append(secs)
+    return await real_wf(aw, secs)
+
+
+g['asyncio'] = type('a', (), {'wait_for': staticmethod(wf), 'sleep_ms': staticmethod(lambda ms: asyncio.sleep(ms / 1000))})
+turns = [0]
+
+
+async def other():
+    while True:
+        turns[0] += 1
+        await asyncio.sleep(0)
+
+
+async def go(w):
+    t = asyncio.ensure_future(other())
+    await asyncio.sleep(0)
+    n0 = turns[0]
+    await g['send'](w, 200, '"x"')
+    t.cancel()
+    return turns[0] - n0
+
+
+w = W2(b'')
+n = asyncio.run(go(w))
+ok(waits == [] and w.drained == 0 and n >= 1 and w.out.endswith(b'"x"'), 'drained: nothing left to go: no timeout made, and the other tasks still get a turn (%d)' % n)
+w = W2(b'left over')
+asyncio.run(go(w))
+ok(waits == [20] and w.drained == 1, 'drained: something still to go: waited for, 20 s at most, as before')
+w = W()
+asyncio.run(go(w))
+ok(waits == [20, 20] and w.drained == 1, 'drained: a connection that cannot say (no out_buf): waited for as before')
+ok(src.count('asyncio.wait_for(w.drain(), 20)') == 1, 'core: every answer goes through drained()')
+# the free memory counted at most every MEM_KEEP_S; this Pico's address worked out once
+clock, counted = [100], [0]
+
+
+def mem_free():
+    counted[0] += 1
+    return 50000 + counted[0]
+
+
+g.update(mono_s=lambda: clock[0], gc=type('g', (), {'mem_free': staticmethod(mem_free)}), tlsres=type('t', (), {'view': staticmethod(lambda: {'held': True})}))
+a = g['mem_view']()
+b = g['mem_view']()
+clock[0] += g['MEM_KEEP_S'] - 1
+c = g['mem_view']()
+clock[0] += 1
+d = g['mem_view']()
+ok(a == b == c == {'free': 50001, 'tls': {'held': True}} and d['free'] == 50002 and counted[0] == 2 and 1 <= g['MEM_KEEP_S'] <= 5, 'mem_view: the free memory counted once, kept MEM_KEEP_S seconds, then counted again')
+clock[0] = 5  # (the clock it goes by started again)
+ok(g['mem_view']()['free'] == 50003, 'mem_view: a clock that went back: counted again')
+asked = [0]
+
+
+def config(k):
+    asked[0] += 1
+    return b'\x28\xcd\xc1\x0a\x0b\xff'
+
+
+g['wlan'] = type('w', (), {'config': staticmethod(config)})
+ok(g['mac_text']() == '28:cd:c1:0a:0b:ff' == g['mac_text']() and asked[0] == 1 and "'mac': mac_text()" in src, "mac_text: this Pico's address as text, as the state gave it, worked out once")
+del g['_mac'][:]
+macs = [bytes(6), bytes(6), b'\x28\xcd\xc1\x0a\x0b\xff', b'\x01\x02\x03\x04\x05\x06']
+g['wlan'] = type('w', (), {'config': staticmethod(lambda k: macs.pop(0))})
+ok([g['mac_text']() for _ in range(5)] == ['00:00:00:00:00:00'] * 2 + ['28:cd:c1:0a:0b:ff'] * 3 and len(macs) == 1, 'mac_text: asked before the radio has its address (all zeros): not kept, asked again; kept once it is real (Codex)')
 print('\n%d failed' % fails if fails else '\nall passed')
 sys.exit(1 if fails else 0)

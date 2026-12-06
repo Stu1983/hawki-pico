@@ -39,7 +39,7 @@ async def serve1(r, w, me, buf, again):
 
     skip, got, pos = [None], [0], [0]  # (pos: how far into buf[0] the lines have been taken)
 
-    def ln():
+    def ln(hdr=False):
         # The next line already in hand, or None (rl() reads more). Measured on the Pico (2026-12-06): a browser's
         # request, 8 lines, cost 9.5 KB towards the collect-every-8-KB rule, a collection for every request before it
         # was even looked at: a coroutine for each line, the rest of the buffer copied after each, and each line
@@ -50,6 +50,9 @@ async def serve1(r, w, me, buf, again):
         if not i:
             return None
         pos[0] = i
+        if hdr and skip[0] is None and i - s <= 2048 and b[s] > 32 and (b[s] | 32) not in (99, 120, 105, 104, 116, 97):
+            return b'-'  # (a header none of those read below begins like: passed over where it lies, not copied out;
+            # a browser's User-Agent, Referer and the like: half its request)
         if skip[0] is not None or i - s > 2048:
             hd, skip[0] = skip[0] if skip[0] is not None else b[s:s + 16].lower(), None
             if hd.startswith((b'content-length', b'x-auth', b'if-none-match')):
@@ -98,7 +101,7 @@ async def serve1(r, w, me, buf, again):
     method, path, ver = line.split(' ', 2)
     clen, auth, inm, host, gz, cclose = 0, '', '', '', False, False  # (cclose: anything that says this connection can't be kept)
     for _ in range(100):
-        h = ln()
+        h = ln(True)
         if h is None:
             h = await rl()
         if h in (b'\r\n', b'\n', b''):

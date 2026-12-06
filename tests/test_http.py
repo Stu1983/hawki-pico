@@ -21,7 +21,7 @@ def ok(c, m):
 
 ms = [0]
 T = types.SimpleNamespace(ticks_ms=lambda: ms[0], ticks_add=lambda a, b: a + b, ticks_diff=lambda a, b: a - b, time=lambda: 1795400000)
-names = ('takes_gzip', 'handle', 'serve1', '_conn', 'KA_IDLE_MS', 'KA_MOST', 'KA_REQS', 'SEND_CHUNK', '_rd', 'CACHE_V', '_stamps', 'send', 'parse_q', 'jb', 'BadRequest', '_Req', '_Resp', 'LOADS', 'ICON_PATHS', 'WEB_MANIFEST', 'MUTATING', 'read_body_to')
+names = ('takes_gzip', 'handle', 'serve1', '_conn', 'KA_IDLE_MS', 'KA_MOST', 'KA_REQS', 'SEND_CHUNK', '_rd', 'CACHE_V', '_stamps', 'send', 'drained', 'parse_q', 'jb', 'BadRequest', '_Req', '_Resp', 'LOADS', 'ICON_PATHS', 'WEB_MANIFEST', 'MUTATING', 'read_body_to')
 saved = []
 g = {**__import__('_phstub').STUB, 'time': T, 'asyncio': asyncio, 'json': json, 'os': os, 'gc': __import__('gc'), 'conns': [0], 'on_ap': lambda p: False,
      'net_proof': lambda: None, 'page_s': [None], 'mono_s': lambda: 0, 'cfg': {'tanks': {}, 'pin': 'x'}, 'TOKEN': 'tok',
@@ -315,7 +315,7 @@ ok(w2.lines == [b'HTTP/1.1 404', b'HTTP/1.1 404'], "...but its kept-connection c
 wsrc = open(os.path.join(os.path.dirname(__file__), '..', 'firmware', 'webreq.py')).read()
 ok('tlsres.hold' not in wsrc and 'tlsres.hold' not in src and 'gch' not in src, 'no hold of the collect rule in the request handler')
 
-ok('h = ln()\n        if h is None:\n            h = await rl()' in wsrc and 'r.read(1024)' in wsrc, 'a line already read is taken without a coroutine; a browser\'s request in one read')
+ok('h = ln(True)\n        if h is None:\n            h = await rl()' in wsrc and "return b'-'" in wsrc and 'r.read(1024)' in wsrc, 'a line already read is taken without a coroutine; a browser\'s request in one read')
 
 print('all ok' if not fails else '%d FAILED' % fails)
 raise SystemExit(1 if fails else 0)
