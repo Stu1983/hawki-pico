@@ -1,7 +1,7 @@
 {
- "version": "1.3.148",
- "ref": "v1.3.148",
- "notes": "Rooms are now ranked by how long each room was below its own target temperature; a wall thermostat's asking figure is marked as being for its zone.",
+ "version": "1.3.149",
+ "ref": "v1.3.149",
+ "notes": "Rooms keep each room's reading across restarts; the room page drops its Now tile when there is no reading and says when tado gave it.",
  "files": {
   "app.py": [
    "824c88a87f2503f1d430dd634a57e14278b50cd2ab461b1a78281114684ecae9",
@@ -24,7 +24,7 @@
    45038
   ],
   "built.py": [
-   "ec0c0c3b1649241e0ee75a4192ca7d55dacd1c7493e0e7c4dd2930069ece9662",
+   "6da679fbaa0a7f9a43e6154fe643fa5e044ce99149f92ad2457b4b4465e4be96",
    4314
   ],
   "ca.pem": [
@@ -88,20 +88,20 @@
    2612
   ],
   "heat.mpy.html": [
-   "d3226ddd6ae27858e8ac27a988d0c0616f34835ef75d3130df99e51b6d8bc28f",
-   13034
+   "19b03d13571c08570341ba704eab7b4156445432a1f03fb79d8fba044cdd5870",
+   13458
   ],
   "heat.py": [
-   "2e3766970ba330a5d1b0f16b9ea84abf4996896c05b219be9249c5af45a50a46",
-   38693
+   "275ebeb02d96ad705d937b48b475daf925bfbb975ccd14e2b9c47b2ed4de6e43",
+   39784
   ],
   "hist.gz.html": [
-   "053644348d3084f7368a1fdd704721cd1c07076fc8529f8cf01414ba6f503092",
-   53390
+   "9715c817aa844e5f350e4ca8d6dbcd0a08d8fa75f510ac97f13bf2ad9f279e5f",
+   53414
   ],
   "hist.html": [
-   "7234200f23b9a10d1381056c08067d98b29b5a5bf16efb3fa441e240d733c8ff",
-   155157
+   "af1eb738d55eb6fb885c7e55dc522b8644a995da5fb225dcc36c3508ed109ae9",
+   155274
   ],
   "histstore.mpy.html": [
    "75519db4ca626cfe2e87530ca8fefb005bc67fdc4958e9be627db22d744bda61",
@@ -224,12 +224,12 @@
    15665
   ],
   "ui.gz.html": [
-   "772f8e4519cdcd3ae44b3e0516d0fa55a34cdb4941d2251b064af82080377ad3",
-   53719
+   "fa28ec1ebb006fca2845e828c02653b1d3d93d52c51f19a36b9b37d9cca833a1",
+   53726
   ],
   "ui.html": [
-   "ac36018ccfd6b8876bb10f7f5ea88f43241774068d513869c6c6bf2b746bff20",
-   162337
+   "7046ad2f8621636b24d81963584eff3e59d8200e0cb2b0cf3414873370e1e1fa",
+   162355
   ],
   "unset.mpy.html": [
    "b9af512274257b85fe6b9e6399b4ac8b2e0139712ee9b778686191de495c3d88",
@@ -248,7 +248,7 @@
    17845
   ],
   "version.py": [
-   "ab00ae351ca9ae636a8b8e4b51d93294436c15aeb983dcf70e79da89be505a2f",
+   "abee9db0e573039491c58c48bdd6432551ab2eca72a822034f93692dd0d73215",
    20
   ],
   "weather.mpy.html": [
@@ -273,7 +273,7 @@
   ]
  },
  "signed": {
-  "body": "{\"files\": {\"app.py\": [\"824c88a87f2503f1d430dd634a57e14278b50cd2ab461b1a78281114684ecae9\", 13295], \"battlog.mpy.html\": [\"21639bbc68b794fb516790242a6f7afb82cf5539d4f8bd33ebc00e9a1761af05\", 919], \"battlog.py\": [\"ecc1a35975746c9a6b987f0f77b9113b635a6392f7ce287a08f45b76397814de\", 2558], \"boiler.mpy.html\": [\"5cf7ec9beb56d83f3b57c15cedb2db2ccf6e481845650d97ba1ba8820d57b4ad\", 16140], \"boiler.py\": [\"7f8c77fcfb215ffedc5a79ddf9759122d5f62615c3b349b7b25f20f2dfa54e69\", 45038], \"built.py\": [\"ec0c0c3b1649241e0ee75a4192ca7d55dacd1c7493e0e7c4dd2930069ece9662\", 4314], \"ca.pem\": [\"d0ab53d287ad4b7d2e5615392e45df092d8eb4ebb87513ffd895f2ca19e6a841\", 7065], \"ca_tado.pem\": [\"109663e5c49093ef6a29b805de3fb3bb6494aaca7b95e7825b5ad4f29f8bfd02\", 1844], \"ca_wx.pem\": [\"c74a0b15884a0536f82cd399e6caaf14ccd9605e2873e5f695ca588e8d739797\", 6261], \"clocklog.mpy.html\": [\"07c10f51d760630c16b948c0d09ae3673eb53d71a1c1a1af5b6e1cd7705efdb0\", 1048], \"clocklog.py\": [\"0856dc56577e0d2880c42e8ecf3f5bb3e5d657968a723505c1c2ce342618db41\", 3546], \"common.js.gz.html\": [\"931860df1e59163e1e87e0a2104d039b9334395637021500bad42476c0395357\", 30078], \"common.js.html\": [\"5ba559e231c38cced1dda80b9a881dfc2359d7ea64d363318db31042e712782c\", 75920], \"core.mpy.html\": [\"d47c5db554733867c64da9495ceb088d872b97148effe8bd32eb5edee7eba103\", 52373], \"core.py\": [\"e3bf7be407e6fd73d3bc77c5919d89b183b64480035d3fc035980f3ef8843e12\", 159399], \"dayblk.mpy.html\": [\"80226bf91994a2ce3d26f7294a5b418b0a3b62a2d544a713f2b179ddb01e621e\", 2748], \"dayblk.py\": [\"48e4cd6b8ab2dd906787e1c1d4b1746fbd773e8ddb50f3d399eb0bb7ba50cda5\", 10852], \"drops.mpy.html\": [\"29c64dfd11a3bc8f6ebf50fd2a7bf3158e51d30a830d5688151a06c7619d8691\", 447], \"drops.py\": [\"7c455aa5a7fce194328644438b811a29b38ce218553c850f7e05ed10a32d5062\", 2186], \"hawki_decode.mpy.html\": [\"2edf9584049c222ce7337763f6cb2625c4faea631bcf94ac18148a76652b8cbc\", 805], \"hawki_decode.py\": [\"09f0f1c410fd552c6c64ac4366f4ec3a40d3941cd26dc50d7133c759efe00328\", 2612], \"heat.mpy.html\": [\"d3226ddd6ae27858e8ac27a988d0c0616f34835ef75d3130df99e51b6d8bc28f\", 13034], \"heat.py\": [\"2e3766970ba330a5d1b0f16b9ea84abf4996896c05b219be9249c5af45a50a46\", 38693], \"hist.gz.html\": [\"053644348d3084f7368a1fdd704721cd1c07076fc8529f8cf01414ba6f503092\", 53390], \"hist.html\": [\"7234200f23b9a10d1381056c08067d98b29b5a5bf16efb3fa441e240d733c8ff\", 155157], \"histstore.mpy.html\": [\"75519db4ca626cfe2e87530ca8fefb005bc67fdc4958e9be627db22d744bda61\", 743], \"histstore.py\": [\"bda02ec38965ec80e7ec6c740bdac9a5fe889f35f1ff64eb12465b1e0dc6ba80\", 2943], \"icon.mpy.html\": [\"231a8bd74d04b4cacf1d7dd1bb4fb328ffb3c7c7951fc0cd13d2a5c9b970bbee\", 5453], \"icon.py\": [\"e55efba09ed648829290cd467c6b1eff120793d31fff2ebe5468bd6aaf918db9\", 6004], \"jsonstream.mpy.html\": [\"ac61f68c8a047e3e098a2fbc2b758cccd76609a0c6bf169ecdbfcda3d698fbe6\", 4011], \"jsonstream.py\": [\"c08df44301f762e0bae70925bc89bb99a25c28de75fb2506073d24c722c92bce\", 16104], \"listen.mpy.html\": [\"060db723a9d095ea84abe9da9c5d1976ff7d2819d1b16c31d7af52144083e2e9\", 1771], \"listen.py\": [\"d76fe1a9528be773d08d189a81c8e138c62bebf69b76911dabcddc833e3a57d9\", 8886], \"mqtt.mpy.html\": [\"cf8149c19d8d214798115b2793bfcc73060e1d15ef1028af8ea3fd4e0e467d54\", 4065], \"mqtt.py\": [\"e508ee1d4f0292d1b7218a5b91ab12faacbde757056a84f31291c34e43c6ac92\", 7953], \"netcfg.mpy.html\": [\"5a4c6c7ae54cc2f34faa8bd9a8c1268bb701778b0943334a52ed7d2c5f5c48dd\", 1489], \"netcfg.py\": [\"a27495840a32cc7fa395d98c89a8cb3f24b2acf036bb0338f9714d82bdb45b34\", 3101], \"notify.mpy.html\": [\"0d0c022b6246fecdb425cce6018894c896383f7b83d1acc47dab19ea9c6fbbe5\", 2851], \"notify.py\": [\"89e09b1297709e3a7b363145f2982ea2f7acdcb4ff504eecaa1e29208065330f\", 5630], \"poke.mpy.html\": [\"c57a95dc52e70077e011f0e0e9ba2fdb22209cabba3ee62f80aa299c054b5cdd\", 698], \"poke.py\": [\"9dfe4aadbce08790b695ffc06067e33411ba45a12a39db2f1923c5113ac6d522\", 3710], \"pokeg.mpy.html\": [\"7874480e19e3d57659358678485058b0cdaaeef31ecd09841fb26c6dfa983379\", 3384], \"pokeg.py\": [\"f3f91a6ca21b280134a0a5c56c911eddd81f062872a5c65de4f6033f70790a6c\", 10339], \"price.mpy.html\": [\"e9db605b69151d8b9c31102be61f03a2bd314bdfc82b08366f40343145e13e2f\", 1517], \"price.py\": [\"b9dd67ddf34e85e467eeb56e4c14c8b3e76ecb4b7a3322d5a2ebf87cea7dae90\", 3981], \"services.mpy.html\": [\"bebfae1b67fd2510dc0542447f0a978b7da3a7da4fac16298b3c881f2dc002fe\", 10197], \"services.py\": [\"b23d9bc0c2e58cb635436b17e86676cc83787650e7c1ec5edc43eea403c4b5cb\", 27321], \"share.mpy.html\": [\"358c579972cb0840e27bce6feb4109b17f395a4834851e22250c28ebcdf1dc7d\", 3548], \"share.py\": [\"90702003d1ab15c680063657584b0b5740d4ed03fd864fc769c98e6555f5e8c6\", 7899], \"tado.mpy.html\": [\"5b32eb882d6fb6d6ef864f7566643620d12260b8ce93a5eb99cf9ac1189384b6\", 26617], \"tado.py\": [\"2122da690b654259bce0a14989f56713319775c4122d7d37646134ee87157bf2\", 78522], \"tankcalc.mpy.html\": [\"29489222b9491b7f349e83a91885193a6ec80977c6172773539d0335ed019179\", 5443], \"tankcalc.py\": [\"a0b213d62f4d406aa2a49e76df45060ab0a9d6effd7a77e4d4cbecc5cfcdd2ff\", 18386], \"tlsres.mpy.html\": [\"f93dcfc6c4d9f230b0a7afe20511172461fb18bb1839e7a956999b126b3f2dac\", 3036], \"tlsres.py\": [\"880714df9ff1e5d021203434296d570db59ee398d170f64d959f31b1064918ab\", 15665], \"ui.gz.html\": [\"772f8e4519cdcd3ae44b3e0516d0fa55a34cdb4941d2251b064af82080377ad3\", 53719], \"ui.html\": [\"ac36018ccfd6b8876bb10f7f5ea88f43241774068d513869c6c6bf2b746bff20\", 162337], \"unset.mpy.html\": [\"b9af512274257b85fe6b9e6399b4ac8b2e0139712ee9b778686191de495c3d88\", 921], \"unset.py\": [\"9001612aab352bccac044b28a3ace2a8dbfad979e7aaf7905bcb7841d429f20c\", 3165], \"updater.mpy.html\": [\"dc791036db022bc52d18cc72043ba48d16f2f44a90ca51a309392815971f0760\", 6830], \"updater.py\": [\"ea6e035ec11f379f869dab2961b850a11b695d137630e441c231817c839e38b6\", 17845], \"version.py\": [\"ab00ae351ca9ae636a8b8e4b51d93294436c15aeb983dcf70e79da89be505a2f\", 20], \"weather.mpy.html\": [\"2fc938c4bff653d82dbd6dc53072bbc1e33009e7003530e7bf2e0603eaad6579\", 5606], \"weather.py\": [\"a73265ac6aafa1ccd7d38df190dab2cba838ae24ac31e4135556449b36114846\", 15442], \"webreq.mpy.html\": [\"cb24a621f3fc93bc1802922634c12dd46e312d8e8e09b62390b992b91d2c3fd9\", 18056], \"webreq.py\": [\"78aab4cddc9bac054190ddf2fadab5c6cf9a660981278c3826997853f65345fd\", 40772], \"widget.js.html\": [\"5056ae7e019faed1a8719f31d1b41b7b610633394addd9f6b9f63cdcb55d6b4d\", 7193]}, \"notes\": \"Rooms are now ranked by how long each room was below its own target temperature; a wall thermostat's asking figure is marked as being for its zone.\", \"ref\": \"v1.3.148\", \"version\": \"1.3.148\"}",
-  "sig": "586a5d42f396973700201e24ddbc4e3049fefedfa249d189f741096ba41804d76462d38053c4590272ebbfaefe4ef9263895c81a6c2ce9a73e72b8f8e74e895781845f6a121254d159c3315af37e575c83caddca1e0be05d969a83ffb5af90dd6909959813172bf1793144b4ecf6cf63af0c8f510efead488c8d88f89637b53e077c149b84e0224751af736d6fbf8ac56a0d4e9d1287988771ef87f09f5e33216c06103093ce68ffa8b55814ad7de4b57dd31d7f4a4ee10d1fc595a39d43c535629827656aa3c3d5684f14f09a1caff2808e9658b40203a50ad9fe46b958c27733389316c055d438b59a962c556d950469ba5e874b839c78c08e0f243d4c9de5"
+  "body": "{\"files\": {\"app.py\": [\"824c88a87f2503f1d430dd634a57e14278b50cd2ab461b1a78281114684ecae9\", 13295], \"battlog.mpy.html\": [\"21639bbc68b794fb516790242a6f7afb82cf5539d4f8bd33ebc00e9a1761af05\", 919], \"battlog.py\": [\"ecc1a35975746c9a6b987f0f77b9113b635a6392f7ce287a08f45b76397814de\", 2558], \"boiler.mpy.html\": [\"5cf7ec9beb56d83f3b57c15cedb2db2ccf6e481845650d97ba1ba8820d57b4ad\", 16140], \"boiler.py\": [\"7f8c77fcfb215ffedc5a79ddf9759122d5f62615c3b349b7b25f20f2dfa54e69\", 45038], \"built.py\": [\"6da679fbaa0a7f9a43e6154fe643fa5e044ce99149f92ad2457b4b4465e4be96\", 4314], \"ca.pem\": [\"d0ab53d287ad4b7d2e5615392e45df092d8eb4ebb87513ffd895f2ca19e6a841\", 7065], \"ca_tado.pem\": [\"109663e5c49093ef6a29b805de3fb3bb6494aaca7b95e7825b5ad4f29f8bfd02\", 1844], \"ca_wx.pem\": [\"c74a0b15884a0536f82cd399e6caaf14ccd9605e2873e5f695ca588e8d739797\", 6261], \"clocklog.mpy.html\": [\"07c10f51d760630c16b948c0d09ae3673eb53d71a1c1a1af5b6e1cd7705efdb0\", 1048], \"clocklog.py\": [\"0856dc56577e0d2880c42e8ecf3f5bb3e5d657968a723505c1c2ce342618db41\", 3546], \"common.js.gz.html\": [\"931860df1e59163e1e87e0a2104d039b9334395637021500bad42476c0395357\", 30078], \"common.js.html\": [\"5ba559e231c38cced1dda80b9a881dfc2359d7ea64d363318db31042e712782c\", 75920], \"core.mpy.html\": [\"d47c5db554733867c64da9495ceb088d872b97148effe8bd32eb5edee7eba103\", 52373], \"core.py\": [\"e3bf7be407e6fd73d3bc77c5919d89b183b64480035d3fc035980f3ef8843e12\", 159399], \"dayblk.mpy.html\": [\"80226bf91994a2ce3d26f7294a5b418b0a3b62a2d544a713f2b179ddb01e621e\", 2748], \"dayblk.py\": [\"48e4cd6b8ab2dd906787e1c1d4b1746fbd773e8ddb50f3d399eb0bb7ba50cda5\", 10852], \"drops.mpy.html\": [\"29c64dfd11a3bc8f6ebf50fd2a7bf3158e51d30a830d5688151a06c7619d8691\", 447], \"drops.py\": [\"7c455aa5a7fce194328644438b811a29b38ce218553c850f7e05ed10a32d5062\", 2186], \"hawki_decode.mpy.html\": [\"2edf9584049c222ce7337763f6cb2625c4faea631bcf94ac18148a76652b8cbc\", 805], \"hawki_decode.py\": [\"09f0f1c410fd552c6c64ac4366f4ec3a40d3941cd26dc50d7133c759efe00328\", 2612], \"heat.mpy.html\": [\"19b03d13571c08570341ba704eab7b4156445432a1f03fb79d8fba044cdd5870\", 13458], \"heat.py\": [\"275ebeb02d96ad705d937b48b475daf925bfbb975ccd14e2b9c47b2ed4de6e43\", 39784], \"hist.gz.html\": [\"9715c817aa844e5f350e4ca8d6dbcd0a08d8fa75f510ac97f13bf2ad9f279e5f\", 53414], \"hist.html\": [\"af1eb738d55eb6fb885c7e55dc522b8644a995da5fb225dcc36c3508ed109ae9\", 155274], \"histstore.mpy.html\": [\"75519db4ca626cfe2e87530ca8fefb005bc67fdc4958e9be627db22d744bda61\", 743], \"histstore.py\": [\"bda02ec38965ec80e7ec6c740bdac9a5fe889f35f1ff64eb12465b1e0dc6ba80\", 2943], \"icon.mpy.html\": [\"231a8bd74d04b4cacf1d7dd1bb4fb328ffb3c7c7951fc0cd13d2a5c9b970bbee\", 5453], \"icon.py\": [\"e55efba09ed648829290cd467c6b1eff120793d31fff2ebe5468bd6aaf918db9\", 6004], \"jsonstream.mpy.html\": [\"ac61f68c8a047e3e098a2fbc2b758cccd76609a0c6bf169ecdbfcda3d698fbe6\", 4011], \"jsonstream.py\": [\"c08df44301f762e0bae70925bc89bb99a25c28de75fb2506073d24c722c92bce\", 16104], \"listen.mpy.html\": [\"060db723a9d095ea84abe9da9c5d1976ff7d2819d1b16c31d7af52144083e2e9\", 1771], \"listen.py\": [\"d76fe1a9528be773d08d189a81c8e138c62bebf69b76911dabcddc833e3a57d9\", 8886], \"mqtt.mpy.html\": [\"cf8149c19d8d214798115b2793bfcc73060e1d15ef1028af8ea3fd4e0e467d54\", 4065], \"mqtt.py\": [\"e508ee1d4f0292d1b7218a5b91ab12faacbde757056a84f31291c34e43c6ac92\", 7953], \"netcfg.mpy.html\": [\"5a4c6c7ae54cc2f34faa8bd9a8c1268bb701778b0943334a52ed7d2c5f5c48dd\", 1489], \"netcfg.py\": [\"a27495840a32cc7fa395d98c89a8cb3f24b2acf036bb0338f9714d82bdb45b34\", 3101], \"notify.mpy.html\": [\"0d0c022b6246fecdb425cce6018894c896383f7b83d1acc47dab19ea9c6fbbe5\", 2851], \"notify.py\": [\"89e09b1297709e3a7b363145f2982ea2f7acdcb4ff504eecaa1e29208065330f\", 5630], \"poke.mpy.html\": [\"c57a95dc52e70077e011f0e0e9ba2fdb22209cabba3ee62f80aa299c054b5cdd\", 698], \"poke.py\": [\"9dfe4aadbce08790b695ffc06067e33411ba45a12a39db2f1923c5113ac6d522\", 3710], \"pokeg.mpy.html\": [\"7874480e19e3d57659358678485058b0cdaaeef31ecd09841fb26c6dfa983379\", 3384], \"pokeg.py\": [\"f3f91a6ca21b280134a0a5c56c911eddd81f062872a5c65de4f6033f70790a6c\", 10339], \"price.mpy.html\": [\"e9db605b69151d8b9c31102be61f03a2bd314bdfc82b08366f40343145e13e2f\", 1517], \"price.py\": [\"b9dd67ddf34e85e467eeb56e4c14c8b3e76ecb4b7a3322d5a2ebf87cea7dae90\", 3981], \"services.mpy.html\": [\"bebfae1b67fd2510dc0542447f0a978b7da3a7da4fac16298b3c881f2dc002fe\", 10197], \"services.py\": [\"b23d9bc0c2e58cb635436b17e86676cc83787650e7c1ec5edc43eea403c4b5cb\", 27321], \"share.mpy.html\": [\"358c579972cb0840e27bce6feb4109b17f395a4834851e22250c28ebcdf1dc7d\", 3548], \"share.py\": [\"90702003d1ab15c680063657584b0b5740d4ed03fd864fc769c98e6555f5e8c6\", 7899], \"tado.mpy.html\": [\"5b32eb882d6fb6d6ef864f7566643620d12260b8ce93a5eb99cf9ac1189384b6\", 26617], \"tado.py\": [\"2122da690b654259bce0a14989f56713319775c4122d7d37646134ee87157bf2\", 78522], \"tankcalc.mpy.html\": [\"29489222b9491b7f349e83a91885193a6ec80977c6172773539d0335ed019179\", 5443], \"tankcalc.py\": [\"a0b213d62f4d406aa2a49e76df45060ab0a9d6effd7a77e4d4cbecc5cfcdd2ff\", 18386], \"tlsres.mpy.html\": [\"f93dcfc6c4d9f230b0a7afe20511172461fb18bb1839e7a956999b126b3f2dac\", 3036], \"tlsres.py\": [\"880714df9ff1e5d021203434296d570db59ee398d170f64d959f31b1064918ab\", 15665], \"ui.gz.html\": [\"fa28ec1ebb006fca2845e828c02653b1d3d93d52c51f19a36b9b37d9cca833a1\", 53726], \"ui.html\": [\"7046ad2f8621636b24d81963584eff3e59d8200e0cb2b0cf3414873370e1e1fa\", 162355], \"unset.mpy.html\": [\"b9af512274257b85fe6b9e6399b4ac8b2e0139712ee9b778686191de495c3d88\", 921], \"unset.py\": [\"9001612aab352bccac044b28a3ace2a8dbfad979e7aaf7905bcb7841d429f20c\", 3165], \"updater.mpy.html\": [\"dc791036db022bc52d18cc72043ba48d16f2f44a90ca51a309392815971f0760\", 6830], \"updater.py\": [\"ea6e035ec11f379f869dab2961b850a11b695d137630e441c231817c839e38b6\", 17845], \"version.py\": [\"abee9db0e573039491c58c48bdd6432551ab2eca72a822034f93692dd0d73215\", 20], \"weather.mpy.html\": [\"2fc938c4bff653d82dbd6dc53072bbc1e33009e7003530e7bf2e0603eaad6579\", 5606], \"weather.py\": [\"a73265ac6aafa1ccd7d38df190dab2cba838ae24ac31e4135556449b36114846\", 15442], \"webreq.mpy.html\": [\"cb24a621f3fc93bc1802922634c12dd46e312d8e8e09b62390b992b91d2c3fd9\", 18056], \"webreq.py\": [\"78aab4cddc9bac054190ddf2fadab5c6cf9a660981278c3826997853f65345fd\", 40772], \"widget.js.html\": [\"5056ae7e019faed1a8719f31d1b41b7b610633394addd9f6b9f63cdcb55d6b4d\", 7193]}, \"notes\": \"Rooms keep each room's reading across restarts; the room page drops its Now tile when there is no reading and says when tado gave it.\", \"ref\": \"v1.3.149\", \"version\": \"1.3.149\"}",
+  "sig": "95d79629755ceada5e930e85c9f98351fa2633efef255c41fc52c6682c48b1af43d25a35c9adfc83b003a95c1018c6af8077a49c8dcabb5a6643b7b0668db1de8cae358e15aa2c99d3b3a3c9c7ef76a2039f0d9376ccefeca9ec17ebefa23fea8d9f94805e525513622bdab8c405df9f517046247014662445962e051ee91340fde93201f33dad426efa002a2694bf5d6c1d089281dba3af0fb5c0d50b36e5a748684dc82e6be2cc8abbb91e038d793059553ce31683fcbd14e41c534c3fac3fe4f82d9a9bd78acab2ad44e3fc059d11fb2853588b73ecbcfb8d88d778529d46e8aeab85a3e30e734732844be503184a22c62b4a5633f60b5c5b50a8fea14726"
  }
 }
