@@ -293,10 +293,11 @@ async def _days(s, today, sess=None):
                 await asyncio.sleep(1 if sess else 2)  # (a request all the same)
                 continue
             a, b, calls, lows, hrs = pr
-            got[int(rid)] = hrs
-            hc += calls
-            ha += calls + lows
+            got[int(rid)] = tado.pack_room(hrs)  # (kept small: every room's hours whole, and every call of every room,
+            hc = tado.union(hc + calls)          # left 29 KB free by the last of 18 rooms and the read ran out of
+            ha = tado.union(ha + calls + lows)   # memory, 2026-12-06; what is saved is the same)
             ab = (a, b)
+            pr = calls = lows = hrs = pq = None
             gc.collect()
             await asyncio.sleep(1 if sess else 2)  # (a second between requests: each holds everything up while it runs, and
             # with no gap the pages never got a turn: a request needs several, within 15 s. v1.3.96's fill, ~2000 in a row,
@@ -398,8 +399,9 @@ async def tado_hours_fill(s, today, sess=None, most=HOURS_FILL_DAYS):
             pr = tado.parse(rep)
             rep = None
             if pr:
-                got[int(rid)] = pr[4]
+                got[int(rid)] = tado.pack_room(pr[4])  # (kept small while the other rooms are read, as _days)
                 ab = (pr[0], pr[1])
+            pr = None
             gc.collect()
             await asyncio.sleep(1 if sess else 2)  # (the pages answered between requests)
         if ab:

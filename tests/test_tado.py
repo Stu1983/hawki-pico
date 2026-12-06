@@ -367,5 +367,75 @@ for bb in (b'[{]]', b'[wat]', b'[{"id":1},]', b'[{"id":1}] x', b'[1 "a"]', b'[{"
         ok(False, 'rooms_read refuses %r' % bb)
     except ValueError:
         ok(True, 'a room list json.loads would refuse (%s): refused' % bb.decode())
+# the night's read keeps each room small as it goes (v1.3.122: pack_room, union): what is saved is byte for byte the same
+import random
+rnd = random.Random(7)
+
+
+def one_day(nrooms, hours=24, shift=0):
+    rooms, hc, ha, ab = {}, [], [], None
+    for r in range(1, nrooms + 1):
+        calls, t = [], rnd.randrange(0, 3000)
+        while t < hours * 3600 - 2000 and rnd.random() < 0.9:
+            e = t + rnd.randrange(60, 5000)
+            calls.append((t, min(e, hours * 3600), rnd.choice(('HIGH', 'MEDIUM', 'LOW', 'LOW'))))
+            t = e + rnd.randrange(0, 4000)
+        temps = [(k * 900, 15 + rnd.random() * 8) for k in range(-1, hours * 4 + 1) if rnd.random() < 0.95]
+        sets = [(-900, 30000, 'ON', 17.0 + r % 4), (30000, hours * 3600 + 900, rnd.choice(('ON', 'OFF')), 20.5)]
+        pr = T.parse(report(calls, temps, sets, day0=DAY0 + (shift * 3600 if r == 2 else 0), hours=hours))
+        if pr is None:
+            continue
+        a, b, c, l, hrs = pr
+        rooms[r] = hrs
+        hc += c
+        ha += c + l
+        ab = ab or (a, b)
+    return rooms, hc, ha, ab
+
+
+def files(d):
+    return dict((n, open(os.path.join(d, n), 'rb').read()) for n in sorted(os.listdir(d)))
+
+
+same = True
+for trial in range(40):
+    hours = (24, 24, 23, 25)[trial % 4]
+    rooms, hc, ha, ab = one_day(rnd.randrange(1, 19), hours, shift=(0, 0, 1, -2)[trial % 4] if trial > 20 else 0)
+    if not ab:
+        continue
+    d1, d2 = tempfile.mkdtemp(), tempfile.mkdtemp()
+    T.save_day(9000 + trial, rooms, hc, ha, ab[0], ab[1], d1)
+    packed, uc, ua = {}, [], []
+    for r in sorted(rooms):  # (as heat._days: a room at a time)
+        packed[r] = T.pack_room(rooms[r])
+    uc, ua = T.union(hc), T.union(ha)
+    step_c, step_a = [], []
+    for k in range(0, len(hc), 5):  # (joined a few at a time, as the rooms come in: the same as all at once)
+        step_c = T.union(step_c + hc[k:k + 5])
+    for k in range(0, len(ha), 7):
+        step_a = T.union(step_a + ha[k:k + 7])
+    same = same and step_c == uc and step_a == ua
+    T.save_day(9000 + trial, packed, step_c, step_a, ab[0], ab[1], d2)
+    f1, f2 = files(d1), files(d2)
+    same = same and f1 == f2 and len(f1) >= 3 and all(len(v) > 8 for v in f1.values())
+    same = same and bytes(T.hours_block(9000 + trial, ab[0], hours, rooms)) == bytes(T.hours_block(9000 + trial, ab[0], hours, packed))
+    same = same and all(T.summary(packed[r]) == T.summary(rooms[r]) for r in rooms)
+ok(same, '40 random days (1-18 rooms, 23/24/25 hours, a room whose day starts at another hour): the files saved from rooms kept packed and calls joined as they come are the same bytes as before')
+rooms, hc, ha, ab = one_day(18)
+d1, d2 = tempfile.mkdtemp(), tempfile.mkdtemp()
+T.save_hours(77, ab[0], 24, rooms, os.path.join(d1, 'o'))
+T.save_hours(77, ab[0], 24, dict((r, T.pack_room(v)) for r, v in rooms.items()), os.path.join(d2, 'o'))
+ok(files(d1) == files(d2) and len(files(d1)['o']) > 18 * 18, "the hours' back-fill (save_hours): the same bytes from packed rooms")
+ok(T.union([]) == [] and T.union([(5, 9), (1, 3), (3, 4), (8, 12), (20, 20), (30, 25), (40, 50, 'x')]) == [(1, 4), (5, 12), (40, 50)],
+   'union: sorted, overlapping and touching ones joined, empty and backward ones dropped, extra fields ignored')
+iv = [(rnd.randrange(0, 90000), 0) for _ in range(300)]
+iv = [(s, s + rnd.randrange(-50, 4000)) for s, _ in iv]
+ok(T.per_hour(T.union(iv), 3000, 80000) == T.per_hour(iv, 3000, 80000) and len(T.union(iv)) < 60, 'per_hour of the joined list is per_hour of them all (300 random intervals -> %d)' % len(T.union(iv)))
+pk = T.pack_room(rooms[1])
+ok(pk[0] == 'p' and len(pk[5]) == 24 and pk[3] == 24 and T.pack_room({})[3] == 0 and T.summary(T.pack_room({})) == T.summary({}), 'a packed room: a byte an hour; no hours at all packs too')
+ok(sys.getsizeof(pk[5]) + 200 < sum(sys.getsizeof(v) for v in rooms[1].values()), 'and is a fraction of the size')
+hsrc = open(os.path.join(os.path.dirname(__file__), '..', 'firmware', 'heat.py')).read()
+ok(hsrc.count('tado.pack_room(') == 2 and 'got[int(rid)] = hrs' not in hsrc and 'got[int(rid)] = pr[4]' not in hsrc and 'hc = tado.union(hc + calls)' in hsrc
+   and 'ha = tado.union(ha + calls + lows)' in hsrc, "heat.py: the night's read and the back-fill both keep rooms packed, the house's calls joined")
 print('\n%d failed' % fails if fails else '\nall passed')
 sys.exit(1 if fails else 0)

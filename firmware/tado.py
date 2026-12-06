@@ -216,8 +216,46 @@ def parse(rep):
     return a, b, calls, lows, hrs
 
 
+def union(iv):
+    """The intervals [(start, end, ...)] as one sorted list of (start, end) with those that overlap or touch joined:
+    per_hour() of it is per_hour() of them all. The night's read keeps the house's calls this way as it goes from
+    room to room (v1.3.122: every room's own list kept whole, with every room's hours, left 29 KB free by the last
+    of 18 rooms, and the read ran out of memory)."""
+    out = []
+    for s, e in sorted((x[0], x[1]) for x in iv):
+        if e <= s:
+            continue
+        if out and s <= out[-1][1]:
+            if e > out[-1][1]:
+                out[-1] = (out[-1][0], e)
+        else:
+            out.append((s, e))
+    return out
+
+
+def pack_room(hrs):
+    """A room's hours from parse(), made small to keep while the other rooms are read: all that save_day() and
+    save_hours() use of them: ('p', summary(hrs), its first hour, how many, the hours its calls cover (a bit each),
+    a byte an hour: the 4-minute steps asking + LOW, 0-15). Measured on the Pico: 2 KB a room as parse() gives them
+    (37 KB for 18 rooms), ~150 bytes this way."""
+    if not hrs:
+        return ('p', summary(hrs), 0, 0, 0, b'')
+    h0 = min(hrs)
+    n = max(hrs) - h0 + 1
+    known, nib = 0, bytearray(n)
+    for k in range(n):
+        v = hrs.get(h0 + k)
+        if v:
+            nib[k] = min(15, (int(v[0] + v[1]) + 120) // 240)
+            if len(v) < 7 or v[6] >= 3540:
+                known |= 1 << k
+    return ('p', summary(hrs), h0, n, known, bytes(nib))
+
+
 def summary(hrs):
     """A room's day: (boiler s, low s, average temperature or None, average target or None, s below its target)."""
+    if isinstance(hrs, tuple):  # (pack_room: worked out when it was packed)
+        return hrs[1]
     ts = [v[2] for v in hrs.values() if v[2] is not None]  # (temperature: the hours' averages, each hour alike)
     gw = sum(v[4] for v in hrs.values() if v[3] is not None)  # (target: over the time the room was on)
     return (sum(v[0] for v in hrs.values()), sum(v[1] for v in hrs.values()),
@@ -457,11 +495,20 @@ def hours_block(day, a, n, rooms):
     for r in rows:
         hrs = rooms[r]
         nib, known = [], 0
-        for k in range(n):
-            v = hrs.get(h0 + k)
-            nib.append(min(15, (int(v[0] + v[1]) + 120) // 240) if v else 0)
-            if v and (len(v) < 7 or v[6] >= 3540):  # (its calls cover the hour: a report starting part-way leaves the hours before not known)
-                known |= 1 << k
+        if isinstance(hrs, tuple):  # (pack_room: the same, worked out when it was packed; its own first hour may differ)
+            rh, rn, rk, rb = hrs[2], hrs[3], hrs[4], hrs[5]
+            for k in range(n):
+                j = h0 + k - rh
+                ok = 0 <= j < rn
+                nib.append(rb[j] if ok else 0)
+                if ok and rk >> j & 1:
+                    known |= 1 << k
+        else:
+            for k in range(n):
+                v = hrs.get(h0 + k)
+                nib.append(min(15, (int(v[0] + v[1]) + 120) // 240) if v else 0)
+                if v and (len(v) < 7 or v[6] >= 3540):  # (its calls cover the hour: a report starting part-way leaves the hours before not known)
+                    known |= 1 << k
         b.extend(struct.pack('<HI', int(r), known))
         b.extend(bytes(nib[i] | ((nib[i + 1] << 4) if i + 1 < n else 0) for i in range(0, n, 2)))
     return b
