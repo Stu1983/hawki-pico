@@ -778,7 +778,7 @@ async function mqOff(){if(!confirm('Stop sending readings to Home Assistant?'))r
 let TDT=null;  /* while a tado login waits for approval: the page asks the Pico every few seconds */
 function tdRender(){const t=S.tado||{on:false},p=t.pending,tm=x=>new Date(x*1000).toLocaleString([],{weekday:'short',hour:'2-digit',minute:'2-digit'});
  $('td1').textContent=t.on?'Connected to tado°':p?'Waiting for you to approve on tado\'s page':'Not connected';
- $('td2').textContent=t.err?t.err:t.on?(t.busy?'Reading the rooms\' days from tado…':t.at?'Last read '+tm(t.at)+' · '+t.rooms+' rooms · '+t.days+(t.days===1?' day':' days')+' so far'+(t.filling?' (earlier days fill in a few each night)':''):'The first read starts in a minute.')+' · '+t.used+' of '+t.budget+' requests used today':p?'':'Connect to see when each room asked for heat.';
+ $('td2').textContent=t.err?t.err:t.on?(t.busy?'Reading the rooms\' days from tado…':t.at?'Last read '+tm(t.at)+' · '+t.rooms+' rooms · '+t.days+(t.days===1?' day':' days')+' so far'+(t.filling?' (earlier days fill in a few each night)':''):'The first read starts in a minute.')+(t.used!=null?' · '+t.used+' of '+t.budget+' requests used today':''):p?'':'Connect to see when each room asked for heat.';
  $('tdOffB').style.visibility=t.on?'visible':'hidden';$('tdOnB').hidden=!!(t.on||p);$('tdP').hidden=!p;
  if(p){$('tdCode').textContent=p.code;$('tdLink').href=p.link;$('tdLeft').textContent='The link works for another '+Math.max(0,Math.round((p.until-Date.now()/1000)/60))+' minutes.'}
  clearTimeout(TDT);if(p)TDT=setTimeout(load,4000)}

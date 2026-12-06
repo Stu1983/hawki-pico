@@ -120,5 +120,9 @@ h['time'] = types.SimpleNamespace(time=lambda: 946688400)  # (a start before the
 day[0] = 1
 h['_tv'][0] = None
 ok(h['tado_view']()['used'] is None, "the clock not set yet: tado's count today not known (None), not 0")
+U = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'firmware', 'ui.html')).read()
+HH = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'firmware', 'hist.html')).read()
+ok("(t.used!=null?' · '+t.used+' of '+t.budget+' requests used today':'')" in U and "t.budget!=null&&t.used!=null?Math.max(0,t.budget-t.used):null" in HH,
+   "...and the pages say nothing of it then (Config never 'null of 3000', the Heating page never counts it as 0: Codex)")
 h['time'] = types.SimpleNamespace(time=lambda: 1796500000)
 sys.exit(1 if fails else 0)

@@ -665,7 +665,7 @@ async function roomSched(id){if(!RS){RS=await fetch('/api/tado?f=s').then(r=>r.o
  $('r1SchN').textContent='As tado has it (read '+schEvery()+', and straight after a change here). Tap a block for its times.';
  const E=$('r1SchE');if(E.dataset.open!==String(id)){delete E.dataset.open;schedBtns(id)}}  /* (an editor left open on another room goes: its Save would change that room) */
 /* tado's allowance as the Pico has it (S.tado: budget, used today, how often it reads): the words the pages use */
-const tdLeft=()=>{const t=S&&S.tado;return t&&t.budget!=null?Math.max(0,t.budget-(t.used||0)):null},tdLeftTxt=()=>{const t=S&&S.tado,l=tdLeft();return l==null?'':l+' of the '+t.budget+' this Pico may use today are left'},
+const tdLeft=()=>{const t=S&&S.tado;return t&&t.budget!=null&&t.used!=null?Math.max(0,t.budget-t.used):null},tdLeftTxt=()=>{const t=S&&S.tado,l=tdLeft();return l==null?'':l+' of the '+t.budget+' this Pico may use today are left'},
  schEvery=()=>{const t=S&&S.tado;return t&&t.sched_every===1?'every night':'once a week'},nowEvery=()=>{const t=S&&S.tado;return !t||t.now_every==null?null:t.now_every<=900?'every '+Math.round(t.now_every/60)+' minutes':'once an hour'};
 function schedBtns(id,readOnly){const E=$('r1SchE');E.innerHTML='';const r=document.createElement('div');r.className='acts';r.style.justifyContent='flex-start';r.style.marginTop='8px';
  if(!readOnly){const bt=document.createElement('button');bt.textContent='Change the schedule';bt.onclick=()=>schedEdit(id);r.appendChild(bt)}
