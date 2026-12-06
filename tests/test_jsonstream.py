@@ -359,5 +359,34 @@ src_v = inspect.getsource(J._value)
 ok('_value(' not in src_v.split('"""', 2)[2] and inspect.getsource(J.load).count('_value(') == 1, '_value never calls itself: one frame for the whole reply')
 small = [(f.__name__, f.__code__.co_nlocals) for f in (J._string, J._number, J._wanted, J._Reader.ch, J._Reader.nb) if f.__code__.co_nlocals > 6]
 ok(not small, 'what is called for every value has 6 names at most (MicroPython puts a bigger frame on the heap, every call: 1.9 s for 3,000 calls on the Pico): %s' % small)
+# v1.3.133: steps(): load() a step at a time (a pause after each piece read), for callers with other tasks to keep going
+rnd = random.Random(5)
+same, pauses_ok = True, True
+for n in range(200):
+    v = val()
+    raw = json.dumps(v, indent=rnd.choice([None, 1])).encode()
+    for size in (1, 16, 512):
+        for keep in (None, (('k1',), ('k0', 'k2'))):
+            out = list(J.steps(reader(raw, size), b'', keep, (), True))
+            same = same and out[-1] == (J.load(reader(raw, size), b'', keep, (), True),) and all(x is None for x in out[:-1])
+            pieces = -(-len(raw) // size)
+            pauses_ok = pauses_ok and len(out) - 1 <= pieces + 1 and (size < 512 or len(raw) < 1024 or len(out) - 1 >= pieces - 1)
+ok(same, 'steps(): 200 documents, kept whole or in part, 1, 16 and 512 bytes at a time: None at each pause, then (the value load() gives,)')
+ok(pauses_ok, 'steps(): a pause for a piece read at most, and one for (nearly) every 512-byte piece')
+big = json.dumps({'a': [{'t': 'x' * 20, 'v': i * 1.5} for i in range(400)], 'b': list(range(500))}).encode()
+out = list(J.steps(reader(big, 512), b'', (('b',),)))
+ok(out[-1] == ({'b': list(range(500))},) and len(out) - 1 >= len(big) // 512 - 1, 'steps(): a %d-byte reply mostly skipped: %d pauses' % (len(big), len(out) - 1))
+for bad in (b'{"a": [1, 2', b'[1, tru]', b'{"a" 1}'):
+    try:
+        list(J.steps(reader(bad, 3)))
+        ok(False, 'steps(): refuses what load() refuses (%r)' % bad)
+    except ValueError:
+        pass
+ok(True, 'steps(): refuses what load() refuses, from whichever step meets it')
+try:
+    list(J.steps(reader(b'[1] x', 2), b'', None, (), True))
+    ok(False, 'steps(whole): junk after the value refused')
+except ValueError:
+    ok(list(J.steps(reader(b'[1] x', 2)))[-1] == ([1],), 'steps(): junk after the value refused only when the whole reply is asked for, as load()')
 print('\n%d failed' % fails if fails else '\nall passed')
 sys.exit(1 if fails else 0)

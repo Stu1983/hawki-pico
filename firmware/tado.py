@@ -1527,7 +1527,7 @@ class Session:
     not have: a new one per report failed after a few (v1.3.61). Reopened by itself if tado closed it meanwhile."""
     def __init__(self, host):
         self.host, self.s, self.extra = host, None, 0  # (extra: requests sent again, for the caller to count)
-        self.ready = None  # (a reply fetched ahead by pre(): (path, token, status, headers in lower case, the body's pieces))
+        self.ready = None  # (a reply fetched ahead by pre(): (path, token, status, the report or decoded JSON, or None))
 
     def close(self):
         if self.s:
@@ -1583,8 +1583,9 @@ class Session:
 
     async def pre(self, path, token, deadline=60):
         """The same request as get(path, token), made ahead with the other tasks running meanwhile: sent, waited for
-        without blocking (_readable), its body read a piece at a time with the pages given their turn between pieces,
-        and left in self.ready for that get(), which then only works it out. Measured on the Pico (2026-12-06): get()
+        without blocking (_readable), its body read and decoded a piece (512 bytes) at a time with the pages given
+        their turn between pieces (jsonstream.steps: v1.3.133; v1.3.132 kept the pieces and get() decoded them in one
+        go, 0.7 s with nobody answered and 22 KB held meanwhile), and left in self.ready for that get() to hand over. Measured on the Pico (2026-12-06): get()
         alone held everything up for 1.6 s a day report (waiting for tado, reading, working out, all in one), and with
         the rest of a report's work the night read blocked 3.3 s of every 4.3. Anything going wrong here is not an
         error: the connection is dropped and get() does it all the plain way (asked twice: counted in extra)."""
@@ -1607,19 +1608,29 @@ class Session:
                 self.close()  # (tado closed it while it was idle: opened again, asked again)
                 self.extra += 1
             st, hl, body = self._frame(head, rd, t0, deadline)
-            head = None
-            pieces = []
-            while True:
-                c = body.read(512)
-                if not c:
-                    break
-                pieces.append(c)
-                await asyncio.sleep(0)
+            head = out = None
+            if st == 200 and keep_for(path):
+                import jsonstream
+                for out in jsonstream.steps(body.read, b'', keep_for(path), ('fahrenheit',)):  # (as load_report)
+                    if out is None:
+                        await asyncio.sleep(0)
+                out = out[0]
+            elif st == 200:
+                out = []
+                while True:
+                    c = body.read(512)
+                    if not c:
+                        break
+                    out.append(c)
+                    await asyncio.sleep(0)
+                out = json.loads(b''.join(out))
+            while body.read(512):  # (the rest of this reply: the next one starts straight after)
+                pass
             if b'connection: close' in hl:
                 self.close()
-            self.ready = (path, token, st, hl, pieces)  # (after: close() drops a reply kept from before it)
+            self.ready = (path, token, st, out)  # (after: close() drops a reply kept from before it)
         except BaseException as ex:  # (the task cancelled part-way too: never a half-read reply left on the connection)
-            pieces = None
+            out = None
             self.close()
             if sent:
                 self.extra += 1
@@ -1630,12 +1641,8 @@ class Session:
         """GET a day report (or any JSON answer): (status, report or decoded JSON, or None)."""
         r, self.ready = self.ready, None
         if r:
-            if r[0] == path and r[1] == token:  # (fetched ahead by pre(): only worked out here)
-                if r[2] != 200:
-                    return r[2], None
-                if keep_for(path):
-                    return 200, load_report(_feeder(r[4]), b'', keep_for(path))
-                return 200, json.loads(b''.join(r[4]))
+            if r[0] == path and r[1] == token:  # (fetched ahead by pre(), and decoded there)
+                return r[2], r[3]
             self.extra += 1  # (fetched ahead, then something else asked for: tado counted it all the same)
             r = None
         for k in (0, 1):
@@ -1679,20 +1686,6 @@ class Session:
         if b'connection: close' in hl:
             self.close()
         return st, out
-
-
-def _feeder(pieces):
-    """rd(n) over a reply's pieces kept in a list (Session.pre), each let go as it is handed over."""
-    i = [0]
-
-    def rd(n):
-        k = i[0]
-        if k >= len(pieces):
-            return b''
-        c, pieces[k] = pieces[k], None
-        i[0] = k + 1
-        return c
-    return rd
 
 
 async def _readable(s, t0, deadline):

@@ -112,19 +112,23 @@ async def _pre(sess, path, tok='tok'):
     return turns[0] - n0
 
 
+BIG = dict(REP, measuredData={'insideTemperature': {'dataPoints': [{'timestamp': '2026-12-04T%02d:%02d:00.000Z' % (i // 4, i % 4 * 15), 'value': {'celsius': 18.5 + i % 7 / 10, 'fahrenheit': 65.3}}
+                                                                    for i in range(96)]}, 'humidity': {'dataPoints': [{'timestamp': 'x' * 24, 'value': 0.5}] * 96}})
+rb = json.dumps(BIG).encode()
 for name, hd, body in (('chunked', H1, chunked(rb, 300)), ('sized', b'HTTP/1.1 200 \r\nContent-Length: %d\r\n\r\n' % len(rb), rb)):
     a_ = fresh(hd + body + H2 + b'[1,2]')
     n = _aio.run(_pre(a_, DR))
     sent = len(a_.s.sent)
     left = len(a_.s.data)
-    ok(a_.ready and a_.ready[0] == DR and a_.ready[2] == 200 and b''.join(a_.ready[4]) == rb and left == len(H2) + 5 and sent == 1,
-       'pre (%s): the request sent once, the whole body read and kept in pieces, not a byte of the next reply taken' % name)
-    ok(n >= len(rb) // 512, '...the other tasks ran between its pieces (%d turns for %d pieces)' % (n, len(a_.ready[4])))
+    ok(a_.ready and a_.ready[0] == DR and a_.ready[2] == 200 and a_.ready[3] == T.load_report(lambda n, q=[rb]: q.pop() if q else b'') and left == len(H2) + 5 and sent == 1,
+       'pre (%s): the request sent once, the whole body read and decoded (as load_report), not a byte of the next reply taken' % name)
+    ok(n >= len(rb) // 512 - 1 and len(rb) > 8000, '...the other tasks ran between its pieces, the decoding included (%d turns for %d bytes)' % (n, len(rb)))
     st, got = a_.get(DR, 'tok')
-    ok(st == 200 and got == fresh(hd + body).get(DR, 'tok')[1] and T.parse(got) == T.parse(REP) and len(a_.s.sent) == 1 and a_.ready is None and a_.extra == 0,
+    ok(st == 200 and got == fresh(hd + body).get(DR, 'tok')[1] and T.parse(got) == T.parse(BIG) and 'humidity' not in got['measuredData'] and len(a_.s.sent) == 1 and a_.ready is None and a_.extra == 0,
        '...then get(): the same report as the plain way, nothing sent again, nothing counted twice')
     st, b2 = a_.get('/api/v2/homes/1/zones', 'tok')
     ok(st == 200 and b2 == [1, 2], '...and the next request on the same connection reads rightly')
+rb = json.dumps(REP).encode()
 a_ = fresh(H2 + b'[1,2]')
 _aio.run(_pre(a_, '/api/v2/homes/1/zones'))
 ok(a_.get('/api/v2/homes/1/zones', 'tok') == (200, [1, 2]), 'pre of a reply kept whole (no keep list): decoded the same')
@@ -191,10 +195,11 @@ async def _cancelled():
 
 a_ = _aio.run(_cancelled())
 ok(a_.s is None and a_.ready is None and a_.extra == 1, 'a fetch ahead cancelled part-way: the connection dropped (never a half-read reply on it), the request counted')
-# memory: the pieces are let go as they are read
-pcs = [b'[1,', b'2,', b'3]']
-rd_ = T._feeder(pcs)
-ok(rd_(512) == b'[1,' and pcs[0] is None and rd_(512) == b'2,' and rd_(512) == b'3]' and rd_(512) == b'' and pcs == [None] * 3, 'the pieces kept are let go one by one as they are read')
+rb = json.dumps(REP).encode()
+a_ = fresh(H1 + chunked(b'{"interval": {"from": tru'))
+_aio.run(_pre(a_, DR))
+ok(a_.ready is None and a_.s is None and a_.extra == 1, 'a reply that is not JSON, met while fetching ahead: nothing kept, the connection dropped (get() then reports it the plain way)')
+ok(not hasattr(T, '_feeder'), 'no pieces of a reply are kept any more: decoded as they arrive')
 src_h = open(os.path.join(os.path.dirname(__file__), '..', 'firmware', 'heat.py')).read()
 ok(src_h.count('rep = await tado_get_q(') == 3 and 'rep = tado_get(tado.API' not in src_h, "heat.py: the night's three day-report loops all fetch ahead")
 print('\n%d failed' % fails if fails else '\nall passed')

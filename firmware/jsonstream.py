@@ -32,11 +32,14 @@ class _Reader:
         self.rd, self.b, self.i = rd, first, 0
         self.m = memoryview(first)  # (the piece in hand, to look at a part of it without copying it: _string)
         self.e = None  # (the character after the value just read, if one had to be read to find its end: _value)
+        self.f = False  # (another piece has been read since _value last paused: it pauses at the next value)
+        self.v = None  # (_value's result: it is a generator, so it leaves it here)
 
     def ch(self, end_ok=False):
         if self.i >= len(self.b):
             self.b, self.i = self.rd(512), 0
             self.m = memoryview(self.b)
+            self.f = True
             if not self.b:
                 if end_ok:  # (after a number at the top level, the end is where it stops)
                     return -1
@@ -194,9 +197,13 @@ def _number(t, i, n):
 
 
 def _value(r, c, path, mode, keep, drop, hooks=None):
-    """The value starting with character c: built (mode 2), looked inside (1) or skipped (0); returns the value, and
-    leaves in r.e the character after it if one had to be read to find its end, else None. Anything json.loads would
+    """The value starting with character c: built (mode 2), looked inside (1) or skipped (0); leaves the value in r.v,
+    and in r.e the character after it if one had to be read to find its end, else None. Anything json.loads would
     refuse is an error, skipped parts too.
+
+    A generator: it pauses (yields None) at the next value after each piece read from rd, so a caller with other
+    tasks to keep going (steps(): tado's day reports, 22 KB each) can give them their turn about every 512 bytes;
+    load() just runs it to the end.
 
     ONE loop with its own stacks for the objects and arrays that are open, not a call for each value inside. Measured
     on the Pico (2026-12-06): MicroPython keeps a call's frame on the heap, not the stack, when the function has more
@@ -207,6 +214,9 @@ def _value(r, c, path, mode, keep, drop, hooks=None):
     cs, ts, ps, ms, ks = [], [], [], [], []  # open objects/arrays: what is built, { or [, and its own path, mode, key
     k, key = None, False
     while True:
+        if r.f:
+            r.f = False
+            yield
         if key:  # an object's next key (c: its opening quote), then the value's first character
             key = False
             if c != 34:
@@ -287,7 +297,8 @@ def _value(r, c, path, mode, keep, drop, hooks=None):
         while True:  # the value v is whole (e: the character after it, if one was read): into what it is in, and on
             if not cs:
                 r.e = e
-                return v
+                r.v = v
+                return
             if e == -1:
                 raise ValueError('the reply ended early')
             if ts[-1] == 123:
@@ -324,11 +335,26 @@ def load(rd, first=b'', keep=None, drop=(), whole=False, hooks=None):
     in its place; read(n) gives its UTF-8 bytes, b'' at its end), never built whole (the update manifest's signed body:
     hashed and parsed as it goes, v1.3.74)."""
     r = _Reader(rd, first)
-    v = _value(r, r.nb(), (), 2 if keep is None else 1, keep or (), drop, hooks)
+    for _ in _value(r, r.nb(), (), 2 if keep is None else 1, keep or (), drop, hooks):
+        pass
+    return _end(r, whole)
+
+
+def steps(rd, first=b'', keep=None, drop=(), whole=False, hooks=None):
+    """load() a step at a time: a generator that yields None after each piece read from rd (the place to let other
+    tasks run: `await asyncio.sleep(0)`), and last of all a one-item tuple holding the value. Errors as load()."""
+    r = _Reader(rd, first)
+    for _ in _value(r, r.nb(), (), 2 if keep is None else 1, keep or (), drop, hooks):
+        yield None
+    yield (_end(r, whole),)
+
+
+def _end(r, whole):
     c = r.e
     if whole:
         if c is None:
             c = r.nb(True)
         if c != -1:
             raise ValueError('bad JSON: more after the value')
+    v, r.v = r.v, None
     return v
