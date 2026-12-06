@@ -2674,6 +2674,21 @@ def data_stamps():
     return _stamps[1]
 
 
+async def stamp_task():
+    # v1.3.156: the stamps worked out ahead, every STAMP_S - 10 s: working them out takes ~210 ms on the Pico (22 file
+    # stats, measured), which the first state after a minute without one paid: a page opened after a while away waited
+    # for it (a state in 300 ms instead of 60). They are never older than STAMP_S, as before. Only with no connection
+    # open: the 210 ms would hold up a page being sent (Codex); if one stays open, a state works them out as before
+    while True:
+        await asyncio.sleep(STAMP_S - 10)
+        for _ in range(8):
+            if not conns[0]:
+                _stamps[1] = None
+                data_stamps()
+                break
+            await asyncio.sleep(1)
+
+
 _mac = []  # this Pico's own address as text, worked out once (1.4 KB and 7 ms each time, measured, at every state)
 
 
@@ -3553,7 +3568,7 @@ async def main():
     tasks = ((recorder, 'recorder'), (scan_scheduler, 'scan'), (alerts, 'alerts'),
                      (weather_task, 'weather'), (price_task, 'price'), (mqtt_task, 'mqtt'), (boiler_task, 'boiler'), (tado_task, 'tado'),
                      (net_trial_guard, 'net trial'), (update_guard, 'update guard'), (bootsel_reset, 'bootsel'), (dns_task, 'setup dns'),
-                     (poke_task, 'measure now'), (share_task, 'share'))
+                     (poke_task, 'measure now'), (share_task, 'share'), (stamp_task, 'stamps'))
     asyncio.create_task(keep(wifi_keeper, 'wifi'))
     if want:
         try:
