@@ -20,7 +20,8 @@ try:
 except ImportError:  # (the updater must work whatever else is on the flash: a missing helper never stops an install)
     class tlsres:
         free = staticmethod(gc.collect)
-        wrap = staticmethod(lambda ctx, s, h: ctx.wrap_socket(s, server_hostname=h))  # (handshake straight away, as before)
+        ROOM = 0
+        wrap = staticmethod(lambda ctx, s, h, room=0: ctx.wrap_socket(s, server_hostname=h))  # (handshake straight away, as before)
         ctx = staticmethod(lambda name, make: make())
 try:
     import hashlib
@@ -136,7 +137,7 @@ def _get1(path, sink, limit, deadline=120, load=None):
     try:
         s.connect(ai[-1])
         ctx = _ctx()
-        raw, s = s, tlsres.wrap(ctx, s, HOST)  # (the memory held for TLS used if it runs short)
+        raw, s = s, tlsres.wrap(ctx, s, HOST, tlsres.ROOM)  # (the memory held for TLS used if it runs short)
         req = 'GET %s HTTP/1.0\r\nHost: %s\r\nUser-Agent: hawki-pico\r\nConnection: close\r\n\r\n' % (path, HOST)
         (s.write if hasattr(s, 'write') else s.sendall)(req.encode())
         rd = s.read if hasattr(s, 'read') else s.recv

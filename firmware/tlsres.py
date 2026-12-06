@@ -32,11 +32,18 @@ stats = {'freed': 0, 'taken': 0, 'missed': 0, 'used': 0}  # (used: connections t
 _open = [0]  # kept-open connections (tado.Session): not taken back while one is open (its replies need the room)
 
 
-def opened():
+_kept = []  # the kept-open connections' owners (their .close() shuts them, their .s is the Conn): see _room
+
+
+def opened(owner=None):
     _open[0] += 1
+    if owner is not None:
+        _kept.append(owner)
 
 
-def closed():
+def closed(owner=None):
+    if owner is not None and owner in _kept:
+        _kept.remove(owner)
     _open[0] = max(0, _open[0] - 1)
     take()  # (the kept-open connection is done: held again at once, before anything else settles in the hole)
 
@@ -101,6 +108,42 @@ def release(collect=True):
             gc.collect()
 
 
+ROOM = 40960  # free memory a handshake with a long RSA chain needs, its record buffers already set up. Measured on the
+# Pico (2026-12-06, GitHub: three certificates up to a 4096-bit root, memory taken away a KB at a time): fine with
+# 60 KB free before the connection (39 KB once its 21 KB of buffers are there), refused with 55 KB, and refused as
+# "The certificate is not correctly signed by the trusted CA": mbedtls ran out of memory checking a signature and
+# called that a bad signature. With tado's night connection open the Pico has 35-74 KB: update checks failed at night
+# with that message, and a phone alert could have. So a connection that says it needs the room (wrap(..., ROOM)) gets
+# it before its handshake (_room), and if it still can't, the failure is called what it is: out of memory.
+
+
+def _room(conn):
+    """Room for conn's handshake: the held blocks let go if memory is short of conn.room, then the other kept-open
+    connections shut (tado's night one opens again by itself at its next request). True if it is still short."""
+    mf = getattr(gc, 'mem_free', None)
+    if mf is None or mf() >= conn.room:
+        return False
+    if _blk:
+        del _blk[:]
+        stats['freed'] += 1
+        gc.collect()
+        if mf() >= conn.room:
+            return False
+    shut = False
+    for o in list(_kept):
+        if getattr(o, 's', None) is not conn:
+            try:
+                o.close()
+            except Exception:
+                pass
+            shut = True
+    if shut:
+        stats['shut'] = stats.get('shut', 0) + 1
+        del _blk[:]  # (closed() held them again)
+        gc.collect()
+    return mf() < conn.room
+
+
 def _oom(ex):
     return isinstance(ex, MemoryError) or isinstance(ex, OSError) and bool(ex.args) and ex.args[0] == 12  # (ENOMEM: mbedtls' MBEDTLS_ERR_SSL_ALLOC_FAILED)
 
@@ -109,8 +152,8 @@ class Conn:
     """A TLS connection that closes its plain socket too. When the deferred handshake fails (a certificate refused,
     memory short), MicroPython detaches the plain socket from the TLS one before raising, and the TLS one's close()
     then does nothing (extmod/modtls_mbedtls.c), so the plain socket would be left open: this closes both."""
-    def __init__(self, t, raw):
-        self.t, self.raw = t, raw
+    def __init__(self, t, raw, room=0):
+        self.t, self.raw, self.room = t, raw, room  # (room: free memory its handshake needs: ROOM, or 0 = as it comes)
         self.shook = False  # (the handshake is done by the first write, or read: see _first)
         self.held = self.brief = False  # (held: this connection has the collect rule off; brief: only for its handshake)
 
@@ -136,12 +179,16 @@ class Conn:
         has the rule back straight after the handshake."""
         self.shook = True
         gc.collect()
+        short = bool(self.room) and _room(self)
         hold()
         self.held = True
         try:
             r = f(x)
-        except BaseException:
+        except BaseException as ex:
             self.rest()  # (a handshake that failed: back at once, whatever the caller does next)
+            if short and isinstance(ex, ValueError):  # (mbedtls's "certificate not correctly signed", with too
+                stats['short'] = stats.get('short', 0) + 1  # little memory to check one: see ROOM)
+                raise OSError(12)
             raise
         if self.brief or not LONG:
             self.rest()
@@ -171,7 +218,7 @@ class Conn:
         # a kept-open connection is open: take() waits for that one's close)
 
 
-def wrap(ctx, sock, host):
+def wrap(ctx, sock, host, room=0):  # (room: the free memory the handshake will need: ROOM, or 0: see _room)
     """ctx.wrap_socket(sock, server_hostname=host), the held blocks used only if it runs out of memory without them:
     tried first as it is (memory that is still whole, at the start, needs no help, and the blocks' hole stays clean
     for later, when it does: v1.3.67 let them go for every connection, and the start's own fetches filled their hole
@@ -183,7 +230,7 @@ def wrap(ctx, sock, host):
     have gone, is never retried here. (Tested on the Pico: a deferred handshake connects, and a server whose
     certificate isn't in the list is still refused, at the first write.)"""
     try:
-        return Conn(ctx.wrap_socket(sock, server_hostname=host, do_handshake_on_connect=False), sock)
+        return Conn(ctx.wrap_socket(sock, server_hostname=host, do_handshake_on_connect=False), sock, room)
     except Exception as ex:
         if not _oom(ex) or not _blk:
             raise
@@ -191,7 +238,7 @@ def wrap(ctx, sock, host):
     stats['used'] += 1
     stats['by'] = host  # (the last connection that needed them)
     try:
-        return Conn(ctx.wrap_socket(sock, server_hostname=host, do_handshake_on_connect=False), sock)
+        return Conn(ctx.wrap_socket(sock, server_hostname=host, do_handshake_on_connect=False), sock, room)
     except Exception as ex:
         if _oom(ex):
             _dump()  # (short even with the blocks let go: the heap as it is then, for a look)

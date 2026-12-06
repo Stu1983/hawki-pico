@@ -1535,7 +1535,7 @@ class Session:
                 self.s.close()
             except Exception:
                 pass
-            __import__('tlsres').closed()
+            __import__('tlsres').closed(self)
         self.s = None
         if self.ready:  # (a reply fetched ahead and never used: gone with the connection, but tado counted it)
             self.ready = None
@@ -1553,7 +1553,7 @@ class Session:
         except Exception:
             s.close()
             raise
-        __import__('tlsres').opened()  # (open: the block held for TLS stays let go till it's closed)
+        __import__('tlsres').opened(self)  # (open: the block held for TLS stays let go till it's closed)
 
     def _send(self, path, token):
         s = self.s
@@ -1599,7 +1599,10 @@ class Session:
                 sent = True  # (from here on tado may have had it, and counted it)
                 rd = self._send(path, token)
                 t0 = time.time()
-                await _readable(self.s, t0, deadline)
+                s0 = self.s
+                await _readable(s0, t0, deadline, lambda: self.s is s0)
+                if self.s is not s0:  # (shut meanwhile to make room for another connection: tlsres._room)
+                    raise OSError('closed')
                 head, whole = __import__('tlsres').read_head(rd, 4000, lambda: time.time() - t0 <= deadline)
                 if whole:
                     break
@@ -1688,7 +1691,7 @@ class Session:
         return st, out
 
 
-async def _readable(s, t0, deadline):
+async def _readable(s, t0, deadline, alive=None):
     """Wait until the reply on s has begun to arrive (or `deadline` seconds have gone), the other tasks running
     meanwhile: the plain socket under the secure one asked every 20 ms whether there is anything to read. Where that
     can't be asked (tests' stand-ins), nothing is waited for: the read that follows waits the old way."""
@@ -1698,7 +1701,7 @@ async def _readable(s, t0, deadline):
         p.register(s.raw, select.POLLIN)
     except Exception:
         return
-    while not p.poll(0) and time.time() - t0 <= deadline:
+    while (alive is None or alive()) and not p.poll(0) and time.time() - t0 <= deadline:
         await asyncio.sleep(0.02)
 
 

@@ -161,14 +161,28 @@ CA_WX = 'ca_wx.pem'  # Open-Meteo's own, short list of roots (v1.3.114). Measure
 # Each certificate in a list also costs ~0.17 s a connection (measured), so they aren't added to ca.pem for every host.
 
 
-def _ctx(host=''):
+def _ca(host=''):
+    # which list a host is checked against: Open-Meteo's own short one if it is on the flash, else ca.pem
     if host == 'open-meteo.com' or host.endswith('.open-meteo.com'):  # (the domain and its own hosts: never a look-alike)
         try:
             os.stat(CA_WX)
-            return tlsres.ctx(CA_WX, lambda: _make_ctx(CA_WX))  # (made once and kept: tlsres.ctx)
+            return CA_WX
         except OSError:
             pass  # (not there: an install without it: ca.pem, as before)
+    return 'ca.pem'
+
+
+def _ctx(host=''):
+    name = _ca(host)
+    if name == CA_WX:
+        return tlsres.ctx(CA_WX, lambda: _make_ctx(CA_WX))  # (made once and kept: tlsres.ctx)
     return tlsres.ctx('ca.pem', _make_ctx)
+
+
+def _need(host):
+    # the room the handshake needs (tlsres.ROOM): none made for Open-Meteo's short list (ECDSA: little to work out);
+    # for anything checked against ca.pem (long RSA chains) the full room
+    return 0 if _ca(host) == CA_WX else tlsres.ROOM
 
 
 def _make_ctx(name='ca.pem'):
@@ -191,7 +205,7 @@ def get(host, path, deadline=25):
     s.settimeout(15)
     try:
         s.connect(ai[-1])
-        raw, s = s, tlsres.wrap(_ctx(host), s, host)  # (the memory held for TLS used if it runs short)
+        raw, s = s, tlsres.wrap(_ctx(host), s, host, _need(host))  # (the memory held for TLS used if it runs short)
         req = 'GET %s HTTP/1.0\r\nHost: %s\r\nUser-Agent: hawki-pico\r\nConnection: close\r\n\r\n' % (path, host)
         (s.write if hasattr(s, 'write') else s.sendall)(req.encode())
         rd = s.read if hasattr(s, 'read') else s.recv
@@ -229,7 +243,7 @@ def get_json(host, path, deadline=25, keep=None, cap=60000):
     s.settimeout(15)
     try:
         s.connect(ai[-1])
-        raw, s = s, tlsres.wrap(_ctx(host), s, host)  # (the memory held for TLS used if it runs short)
+        raw, s = s, tlsres.wrap(_ctx(host), s, host, _need(host))  # (the memory held for TLS used if it runs short)
         req = 'GET %s HTTP/1.0\r\nHost: %s\r\nUser-Agent: hawki-pico\r\nConnection: close\r\n\r\n' % (path, host)
         (s.write if hasattr(s, 'write') else s.sendall)(req.encode())
         rd0 = s.read if hasattr(s, 'read') else s.recv

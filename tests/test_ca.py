@@ -32,7 +32,7 @@ ok(len(ca) == 5, 'ca.pem itself is as it was (five roots): nothing added for eve
 # weather.py: Open-Meteo's hosts use it; every other host, and an install without the file, ca.pem
 import weather
 asked = []
-weather.tlsres = types.SimpleNamespace(ctx=lambda name, make: asked.append(name) or name)
+weather.tlsres = types.SimpleNamespace(ctx=lambda name, make: asked.append(name) or name, ROOM=40960)
 os.chdir(tempfile.mkdtemp())
 ok(weather._ctx('api.open-meteo.com') == 'ca.pem' and weather._ctx('www.cheapestoil.co.uk') == 'ca.pem', 'without the file (an older install): ca.pem, as before')
 open(weather.CA_WX, 'wb').write(b'x')
@@ -41,6 +41,12 @@ ok(weather._ctx('www.cheapestoil.co.uk') == 'ca.pem' and weather._ctx('') == 'ca
 core = open(os.path.join(FW, 'core.py')).read()
 ok("weather._ctx('api.open-meteo.com')" in core, 'made at the start with the other TLS contexts, while memory is whole')
 src = open(os.path.join(FW, 'weather.py')).read()
-ok(src.count('tlsres.wrap(_ctx(host), s, host)') == 2, 'both of its fetches choose by host')
+ok(src.count('tlsres.wrap(_ctx(host), s, host, _need(host))') == 2, 'both of its fetches choose by host')
+del asked[:]
+ok(weather._need('api.open-meteo.com') == 0 and weather._need('archive-api.open-meteo.com') == 0, "Open-Meteo's short ECDSA list: no room made for its handshake (v1.3.134)")
+ok(asked == [], '...worked out from the host alone: no certificate list read or context made to find out')
+ok(weather._need('www.cheapestoil.co.uk') == weather.tlsres.ROOM and weather._need('open-meteo.com.evil.example') == weather.tlsres.ROOM, 'any other host (ca.pem, long RSA chains): the full room')
+os.remove(weather.CA_WX)
+ok(weather._need('api.open-meteo.com') == weather.tlsres.ROOM, "...and Open-Meteo too when it is checked against ca.pem (an install without the short list)")
 print('\n%d failed' % fails if fails else '\nall passed')
 sys.exit(1 if fails else 0)

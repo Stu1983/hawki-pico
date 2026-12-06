@@ -295,5 +295,121 @@ for n_, f in (('tado.py', 3), ('weather.py', 1)):  # (tado: the one-off get, Ses
     src = open(os.path.join(fw, n_)).read()
     ok(src.count('read_head(') == f and 'head += c' not in src.replace("            head += c\n            k = head.find", '') and "head.endswith(b'\\r\\n\\r\\n')" not in src.split('def req(')[0] + src.split('def req(')[-1].split('finally:', 1)[-1],
        '%s: its byte-at-a-time header reads go through read_head (%d)' % (n_, f))
+# v1.3.134: room for a long-chain handshake (ROOM), measured on the Pico: with too little memory mbedtls calls the
+# certificate badly signed. The reserve is let go, then the other kept-open connections shut; a failure for lack of
+# memory is reported as that.
+class _GM(_GC):  # a collector that also says how much is free: BASE, plus the reserve when let go, plus 25 KB a
+    def __init__(self, base):  # kept-open connection shut
+        _GC.__init__(self, 8192)
+        self.base = base
+
+    def mem_free(self):
+        return self.base + (0 if tlsres._blk else 21184) + 25000 * sum(1 for o in owners if o.s is None)
+
+
+class _Own:
+    def __init__(self):
+        self.s = object()
+        tlsres.opened(self)
+
+    def close(self):
+        if self.s is not None:
+            self.s = None
+            tlsres.closed(self)
+
+
+class _TV(_T):
+    def write(self, b):
+        self.seen.append('write')
+        raise ValueError('\nThe certificate is not correctly signed by the trusted CA\n')
+
+
+def scene(base, n_owners=0, room=None, t=_T):
+    global owners
+    tlsres.gc = real_gc
+    del tlsres._kept[:]
+    tlsres._open[0] = 0
+    tlsres._rule[0], tlsres._rule[1] = 0, None
+    tlsres.take()
+    owners = []
+    owners = [_Own() for _ in range(n_owners)]
+    for k in ('shut', 'short'):
+        tlsres.stats.pop(k, None)
+    g = tlsres.gc = _GM(base)
+    c = tlsres.Conn(t(g), t(g), tlsres.ROOM if room is None else room)
+    return g, c
+
+
+ROOM = tlsres.ROOM
+g, c = scene(ROOM + 5000)
+c.write(b'GET')
+ok(tlsres.held() and 'shut' not in tlsres.stats, 'room enough: the reserve stays held, nothing shut')
+g, c = scene(ROOM - 5000)
+c.write(b'GET')
+ok(not tlsres.held() and 'shut' not in tlsres.stats and c.t.seen, '5 KB short: the reserve let go (21 KB), which is enough')
+c.close()
+ok(tlsres.held(), '...and held again when the connection is done')
+g, c = scene(ROOM - 30000, 1)
+c.write(b'GET')
+ok(owners[0].s is None and tlsres.stats.get('shut') == 1 and not tlsres.held() and tlsres._kept == [] and c.t.seen, "30 KB short with tado's night connection open: the reserve let go, then that connection shut (it opens again by itself)")
+c.close()
+ok(tlsres.held() and tlsres._open[0] == 0, '...the reserve held again after')
+g, c = scene(ROOM - 5000, 1)
+c.write(b'GET')
+ok(owners[0].s is not None and 'shut' not in tlsres.stats, 'only 5 KB short: the reserve is enough, the kept-open connection left alone')
+g, c = scene(ROOM - 30000, 1, 0)
+c.write(b'GET')
+ok(owners[0].s is not None and tlsres._blk == [] or tlsres.held() and owners[0].s is not None, 'a connection that asks for no room (tado, Open-Meteo): nothing let go or shut for it, as before')
+g, c = scene(ROOM - 30000, 0)
+own = _Own()
+own.s = c  # (the kept-open connection's own handshake)
+owners.append(own)
+c.write(b'GET')
+ok(own.s is c and 'shut' not in tlsres.stats, "a kept-open connection's own handshake never shuts itself")
+tlsres.closed(own)
+g, c = scene(ROOM - 60000, 1, None, _TV)
+try:
+    c.write(b'GET')
+    ok(False, 'short even after everything: the handshake refused')
+except OSError as ex:
+    ok(ex.args[0] == 12 and tlsres.stats.get('short') == 1 and tlsres._rule == [0, None], 'still short, and mbedtls says "certificate not correctly signed": reported as out of memory (errno 12), which callers retry or explain')
+except ValueError:
+    ok(False, 'still short: out of memory, not a certificate error')
+c.close()
+g, c = scene(ROOM + 5000, 0, None, _TV)
+try:
+    c.write(b'GET')
+    ok(False, 'a bad certificate with room enough: refused')
+except ValueError:
+    ok('short' not in tlsres.stats, 'room enough and the certificate refused: that is a certificate error, as ever')
+except OSError:
+    ok(False, 'room enough and the certificate refused: a certificate error')
+c.close()
+g, c = scene(ROOM - 60000, 0, None, _T)
+g2 = tlsres.gc
+
+
+class _TO(_T):
+    def write(self, b):
+        raise OSError(-29312)
+
+
+c = tlsres.Conn(_TO(g2), _TO(g2), ROOM)
+try:
+    c.write(b'GET')
+except OSError as ex:
+    ok(ex.args[0] == -29312, 'short, and the handshake fails some other way (the connection reset): that error, unchanged')
+c.close()
+tlsres.gc = real_gc
+del tlsres._kept[:]
+tlsres._open[0] = 0
+tlsres.gc = type('g', (), {'collect': staticmethod(lambda: None)})  # (CPython: no mem_free)
+c = tlsres.Conn(_T(_GC(8192)), _T(_GC(8192)), ROOM)
+ok(tlsres._room(c) is False, 'where free memory cannot be asked (not a Pico): nothing done')
+tlsres.gc = real_gc
+ok(38000 <= ROOM <= 48000, 'ROOM is what was measured on the Pico: fine with 39 KB after the buffers, refused with 34 KB (%d)' % ROOM)
+for n_, want in (('updater.py', 'tlsres.wrap(ctx, s, HOST, tlsres.ROOM)'), ('notify.py', 'tlsres.wrap(ctx, s, host, tlsres.ROOM)'), ('share.py', 'tlsres.wrap(ctx, s, host, tlsres.ROOM)'),
+                 ('weather.py', 'tlsres.wrap(_ctx(host), s, host, _need(host))'), ('tado.py', "__import__('tlsres').opened(self)")):
+    ok(want in open(os.path.join(fw, n_)).read(), '%s: %s' % (n_, want))
 print('\n%d failed' % fails if fails else '\nall passed')
 sys.exit(1 if fails else 0)

@@ -132,7 +132,7 @@ def _send(method, host, path, key, body_file=None, deadline=60, invite=None):
     try:
         s.connect(ai[-1])
         ctx = notify._ctx()
-        raw, s = s, tlsres.wrap(ctx, s, host)  # (the memory held for TLS used if it runs short)
+        raw, s = s, tlsres.wrap(ctx, s, host, tlsres.ROOM)  # (the memory held for TLS used if it runs short)
         w = s.write if hasattr(s, 'write') else s.sendall
         w(('%s %s HTTP/1.0\r\nHost: %s\r\nUser-Agent: hawki-pico\r\nX-Key: %s\r\nContent-Type: application/json\r\n'
            '%sContent-Length: %d\r\nConnection: close\r\n\r\n'
