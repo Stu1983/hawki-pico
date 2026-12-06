@@ -64,8 +64,36 @@ class NoReport(OSError):
 
 
 # ---------- times ----------
+_ISO = ['?' * 25, 0]  # the last date met ('2026-12-03') and its midnight's unix seconds: iso_t (at first: what no
+# 24-character time can begin with)
+
+
 def iso_t(s):
-    """'2026-12-03T06:29:56.000Z' -> unix seconds (a whole number: the Pico's floats are 32-bit)"""
+    """'2026-12-03T06:29:56.000Z' -> unix seconds (a whole number: the Pico's floats are 32-bit).
+
+    Measured on the Pico (2026-12-06): a day report has ~200 of these, and read the long way (_iso_slow: eight pieces
+    of the text cut out, a dozen names) each took 4 ms: 0.87 s of a report's 1.28 s, the Pico answering nobody. A
+    report's times are nearly all on one date and all written the same way, so: the date worked out once and kept, the
+    time read from its digits. Anything written another way goes the long way, exactly as before.
+    (s[i] on text is slow here: MicroPython looks each single character up among every name the program has, ~100 us
+    a time, measured: nine of them made a first quick way no quicker than the long one. Bytes give numbers at once.)"""
+    if type(s) is str and len(s) == 24 and s.startswith(_ISO[0]) and s.endswith('Z'):
+        b = s.encode()  # (as bytes: taking one character out of text costs ~100 us each on the Pico, see below)
+        # plain ASCII (as many bytes as characters: else the places below are not the characters'), T : : . and nine
+        # digits (no loop, two names: a frame small enough for MicroPython to keep on the stack)
+        if (len(b) == 24 and b[10] == 84 and b[13] == 58 and b[16] == 58 and b[19] == 46 and 48 <= b[11] <= 57 and 48 <= b[12] <= 57
+                and 48 <= b[14] <= 57 and 48 <= b[15] <= 57 and 48 <= b[17] <= 57 and 48 <= b[18] <= 57
+                and 48 <= b[20] <= 57 and 48 <= b[21] <= 57 and 48 <= b[22] <= 57):
+            # (the time of day summed first, the midnight added last: unix seconds are past the Pico's small numbers
+            # (2^30), so every sum with them makes a new long number; 1933008: the six digits' '0's taken off)
+            return _ISO[1] + ((b[11] * 10 + b[12]) * 3600 + (b[14] * 10 + b[15]) * 60 + b[17] * 10 + b[18] - 1933008 + (b[20] >= 53))
+    t = _iso_slow(s)
+    if type(s) is str and len(s) == 24:  # (written the usual way but on another date: that date kept for the next)
+        _ISO[0], _ISO[1] = s[:10], _iso_slow(s[:10] + 'T00:00:00')
+    return t
+
+
+def _iso_slow(s):
     y, mo, d = int(s[0:4]), int(s[5:7]), int(s[8:10])
     y2 = y - (mo <= 2)
     era = y2 // 400

@@ -437,5 +437,72 @@ ok(sys.getsizeof(pk[5]) + 200 < sum(sys.getsizeof(v) for v in rooms[1].values())
 hsrc = open(os.path.join(os.path.dirname(__file__), '..', 'firmware', 'heat.py')).read()
 ok(hsrc.count('tado.pack_room(') == 2 and 'got[int(rid)] = hrs' not in hsrc and 'got[int(rid)] = pr[4]' not in hsrc and 'hc = tado.union(hc + calls)' in hsrc
    and 'ha = tado.union(ha + calls + lows)' in hsrc, "heat.py: the night's read and the back-fill both keep rooms packed, the house's calls joined")
+# v1.3.131: iso_t's quick way (the date kept, the time read from its digits): the same answer as the long way for
+# anything at all, the same refusal for what the long way refuses
+import random as _rnd
+_r = _rnd.Random(41)
+
+
+def _both(s):
+    out = []
+    for f in (T.iso_t, T._iso_slow):
+        try:
+            out.append(('v', f(s)))
+        except Exception as ex:
+            out.append(('x', type(ex).__name__))
+    return out
+
+
+def _stamp():
+    return '%04d-%02d-%02dT%02d:%02d:%02d.%03dZ' % (_r.choice((2025, 2026, 2027, 2000, 2100)), _r.randint(1, 12), _r.randint(1, 28), _r.randint(0, 23), _r.randint(0, 59),
+                                                    _r.randint(0, 59), _r.choice((0, 0, 0, 1, 499, 500, 999, _r.randint(0, 999))))
+
+
+same, n_ok = True, 0
+days = [_stamp()[:10] for _ in range(6)]
+for _ in range(4000):
+    s = _r.choice(days) + _stamp()[10:]  # (a few dates, in any order: the kept date changes and comes back)
+    a, b = _both(s)
+    same = same and a == b and a[0] == 'v' and a[1] == calendar.timegm(time.strptime(s[:19], '%Y-%m-%dT%H:%M:%S')) + (s[20] >= '5')
+ok(same, 'iso_t: 4,000 times written the usual way on six dates in any order: as the long way, and as the calendar says')
+ODD = '0123456789-+.:TZ zx'
+same, n_bad = True, 0
+for _ in range(6000):
+    s = list(_r.choice(days) + _stamp()[10:])
+    k = _r.random()
+    if k < 0.5:
+        for _ in range(_r.randint(1, 2)):
+            s[_r.randrange(len(s))] = _r.choice(ODD)
+    elif k < 0.65:
+        s = s[:_r.randrange(len(s) + 1)]
+    elif k < 0.8:
+        s = s[:19] + list(_r.choice(('', 'Z', '.5', '.49Z', '.5000Z', '+01:00', '.000+01:00', '.500-02:30', '.000z', '.0001')))
+    else:
+        s.insert(_r.randrange(len(s)), _r.choice(ODD))
+    s = ''.join(s)
+    a, b = _both(s)
+    n_bad += a[0] == 'x'
+    if a != b:
+        same = False
+        print('   differs: %r quick %r long %r' % (s, a, b))
+ok(same and n_bad > 500, 'iso_t: 6,000 times written oddly (characters changed, cut short, other endings, a character too many): the same answer or the same refusal as the long way (%d refused)' % n_bad)
+for bad in (None, 5, b'2026-12-03T06:29:56.000Z', ['2'] * 24):
+    a, b = _both(bad)
+    ok(a == b or a[0] == b[0] == 'x', 'iso_t: not text (%r): refused either way (%s, %s)' % (type(bad).__name__, a, b))
+for odd in ('2026\U0001f60012T03:06:29.56000xZ', '\x00026-12-03T06:29:56.000Z', '?' * 24, '2026-12-03T06:29:5\u0666.000Z', '2026-12-0\u0663T06:29:56.000Z'):
+    r1 = [_both(odd), _both(odd)]  # (twice: the second time with whatever the first left kept)
+    ok(all(a == b for a, b in r1), 'iso_t: %r, twice: as the long way (Codex: characters that are not ASCII moved the places; the first kept date matched a NUL)' % odd)
+ok(len(T._ISO[0]) in (10, 25), 'iso_t: what is kept at first is longer than any time it could be the start of')
+T._ISO[0], T._ISO[1] = '?' * 25, 0
+ok(T.iso_t('2026-12-03T06:29:56.000Z') == 1796279396 and T._ISO[0] == '2026-12-03' and T.iso_t('2026-12-03T00:00:00.000Z') == T._ISO[1]
+   and T.iso_t('2026-12-03T23:59:59.999Z') == T._ISO[1] + 86400, 'iso_t: the date kept is its midnight; the last second of the day rounds into the next')
+try:
+    T.iso_t('2026-1x-03T06:29:56.000Z')
+    ok(False, 'a bad date refused')
+except ValueError:
+    ok(T._ISO[0] == '2026-12-03', 'iso_t: a date that cannot be read is refused and never kept')
+import inspect as _insp
+_src = _insp.getsource(T.iso_t)
+ok(T.iso_t.__code__.co_nlocals <= 3 and 'int(' not in _src.split('"""')[2].split('t = _iso_slow')[0], 'iso_t: the quick way cuts nothing out of the text and has 3 names at most (a bigger frame goes on the heap, each call)')
 print('\n%d failed' % fails if fails else '\nall passed')
 sys.exit(1 if fails else 0)
