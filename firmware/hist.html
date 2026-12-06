@@ -60,8 +60,7 @@ svg text{font:11px system-ui,sans-serif;fill:var(--mut)}
 .rmkd{font-size:12px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.4}
 .rmk{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut);margin-bottom:2px}
 .rmn{min-height:44px}.rmn .big{display:block;font-size:22px;font-weight:600;line-height:1.15;font-variant-numeric:tabular-nums}.rmn .mut{font-size:12px;white-space:nowrap}
-.rmtr{height:8px;border-radius:4px;background:var(--grid);overflow:hidden;margin:4px 0;display:flex}.rmtr i{display:block;height:100%;background:var(--s1)}.rmtr i.lo{opacity:.35}
-.rg[hidden]{display:none}.rg{display:flex;gap:4px;flex-wrap:wrap;margin:2px 0 6px}.rg button{font-size:12px;padding:3px 8px;border-radius:6px}
+.rmtr{height:8px;border-radius:4px;background:var(--grid);overflow:hidden;margin:4px 0;display:flex}.rmtr i{display:block;height:100%;background:var(--s1)}.rg[hidden]{display:none}.rg{display:flex;gap:4px;flex-wrap:wrap;margin:2px 0 6px}.rg button{font-size:12px;padding:3px 8px;border-radius:6px}
 #tip{position:fixed;pointer-events:none;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:13px;box-shadow:0 4px 14px #0003;z-index:9;max-width:220px}
 #tip b{display:block;font-size:15px}
 table{border-collapse:collapse;width:100%;font-size:13px;margin-top:8px}th,td{text-align:right;padding:4px 6px;border-bottom:1px solid var(--line)}th:first-child,td:first-child{text-align:left}
@@ -171,13 +170,13 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);co
 <div id="roomList">
 <h2>Rooms</h2>
 <div class="card">
- <div class="stc">Rooms by share of the heating, as the tado app counts it. Tap a room for its day and schedule.</div>
+ <div class="stc">Rooms by time asking the boiler for heat. Most first. Tap a room for its day and schedule.</div>
  <div class="mut" id="rmNow" style="min-height:1.4em">&nbsp;</div>
  <div id="tdRooms"></div>
  <div class="mut key" style="margin-top:10px">
   <div><b>Now</b>: tado's latest reading, <span id="rmEvery">once an hour</span>.</div>
-  <div><b>Dark bar</b>: asking the boiler for heat.</div>
-  <div><b>Light bar</b>: keeping temperature, valve slightly open.</div>
+  <div><b>Bar</b>: asking the boiler, against the room that asked most.</div>
+  <div><b>Valve just open</b>: keeping temperature without asking.</div>
   <div>Thermostat rooms ask sooner than valve rooms.</div>
  </div>
 </div>
@@ -484,9 +483,9 @@ function drawRooms(){if(!TD||PG!=='rooms')return;if(!drawRooms.asked){drawRooms.
  const td=new Date(midnight(now)*1000),d1=Math.round(Date.UTC(td.getFullYear(),td.getMonth(),td.getDate())/86400000)-10957,by={};
  const nb=()=>({a:0,l:0,t:[],g:[],n:0,b:0,bn:0});
  for(const [d,rm,a,lw,tp,tg,bl] of TD.r){if(d<d1-nd||d>=d1)continue;const o=by[rm]||(by[rm]=nb());o.a+=a*60;o.l+=lw*60;o.n++;if(tp!=null)o.t.push(tp);if(tg!=null)o.g.push(tg);if(bl!=null){o.b+=bl*60;o.bn++}}
- const ids=new Set(Object.keys(TD.n).concat(Object.keys(by))),rows=[...ids].map(rm=>[rm,by[rm]||nb()]).sort((x,y)=>y[1].a+y[1].l-x[1].a-x[1].l||y[1].a-x[1].a),avg=l=>l.length?l.reduce((s,v)=>s+v,0)/l.length:null,
-  mx=Math.max(1,...rows.map(r=>r[1].a+r[1].l)),tot=rows.reduce((s,r)=>s+r[1].a+r[1].l,0);
- /* (v1.3.88: by each room's heating activity as the tado app counts it: the time its heating was on at all (asking the boiler, or keeping temperature with the valve slightly open), as a share of every room's together (checked against the app's 30 days: each room within half a percent). Asking the boiler alone can't compare rooms: a wall thermostat switches the boiler on for its whole zone, while a room on radiator valves mostly reports a low call (Isaac's wall thermostat came top by it). Then each room's time below its own target, from its quarter hours (days from before v1.3.88 past the 15-minute month have none)) */
+ const ids=new Set(Object.keys(TD.n).concat(Object.keys(by))),rows=[...ids].map(rm=>[rm,by[rm]||nb()]).sort((x,y)=>y[1].a-x[1].a||y[1].b-x[1].b||y[1].l-x[1].l),
+  mx=Math.max(1,...rows.map(r=>r[1].a));
+ /* (Stu, 2026-12-06: ranked by the time each room asked the boiler for heat; the time its heating was "on" at all (v1.3.88: asking, or keeping temperature with the valve just open, tado's own count) is nearly all the time for every room and says nothing. A wall thermostat asks for its whole zone, which its tile says. Then each room's time below its own target, from its quarter hours (days from before v1.3.88 past the 15-minute month have none)) */
  {const ev=nowEvery(),e=$('rmEvery');if(ev&&e)e.textContent=ev}
  $('rmNow').textContent=RN&&RN.at?'Now: as tado said at '+new Date(RN.at*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):' ';  /* (a line of its own, there from the start: nothing moves when it comes) */
  if(!rows.length){t.innerHTML='<div class="empty">No rooms read yet.</div>';return}
@@ -494,19 +493,18 @@ function drawRooms(){if(!TD||PG!=='rooms')return;if(!drawRooms.asked){drawRooms.
  const KN=TD.kinds||{},KT={wall:'Wall thermostat',sensor:'Free-standing thermostat',valves:'Radiator valves'},anyK=Object.keys(KN).length>0;
  const mk=(tag,cls,txt,par)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;if(par)par.appendChild(e);return e};
  /* a tile a room: what it is doing now (tado's latest), then the days chosen, kept apart; the whole tile opens the room */
- for(const [rm,o] of rows){const at=avg(o.t),ag=avg(o.g),nw=RN&&RN.rooms[rm],name=TD.n[rm]||'Room '+rm,d=mk('div','rmt');d.tabIndex=0;d.setAttribute('role','button');d.setAttribute('aria-label',name+': details');
+ for(const [rm,o] of rows){const nw=RN&&RN.rooms[rm],name=TD.n[rm]||'Room '+rm,d=mk('div','rmt');d.tabIndex=0;d.setAttribute('role','button');d.setAttribute('aria-label',name+': details');
   d.onclick=()=>roomOpen(rm);d.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();roomOpen(rm)}};
-  const h=mk('div','rmh',null,d);const hn=mk('div','',null,h);mk('b','',name,hn);if(anyK)mk('div','rmkd',KT[KN[rm]]||'\u00a0',hn);mk('span','go','Details ›',h);
+  const h=mk('div','rmh',null,d);const hn=mk('div','',null,h);mk('b','',name,hn);if(anyK)mk('div','rmkd',KN[rm]==='wall'?'Wall thermostat: asks for its zone':KT[KN[rm]]||'\u00a0',hn);mk('span','go','Details ›',h);
   /* now (left) and the days chosen (right), side by side; the rest of the days' figures under both */
   const z1=mk('div','',null,d);mk('div','rmk','Now',z1);const n=mk('div','rmn',null,z1);
   mk('span','big',nw&&nw[0]!=null?nw[0].toFixed(1)+'°':'–',n);if(nw)mk('span','mut',(nw[1]!=null?'set to '+nw[1]+'°':'heating off')+(nw[2]?' · '+nw[2]+'%':''),n);
   const z2=mk('div','rmz2',null,d);mk('div','rmk',per+(o.n<nd&&o.n?' ('+o.n+' read)':''),z2);const tr=mk('div','rmtr',null,z2);
-  mk('div','',(tot?Math.round(100*(o.a+o.l)/tot):0)+'% of the heating',z2);z2.appendChild(tr);mk('i','',null,tr).style.width=(100*o.a/mx).toFixed(1)+'%';mk('i','lo',null,tr).style.width=(100*o.l/mx).toFixed(1)+'%';
-  /* the days' figures: a heading, then a fact a line (Stu, 2026-12-05: one long wrapped sentence broke mid-fact on a phone). Always the same four lines, so every tile is the same height */
-  const rd=mk('div','mut rmd',null,d);mk('div','',"Heating on "+hm2((o.a+o.l)/3600)+':',rd);
-  for(const ln of ['Asking the boiler '+hm2(o.a/3600)+(KN[rm]==='wall'?' (for its zone)':''),'Keeping temperature '+hm2(o.l/3600),
-    o.bn?'Below its target '+hm2(o.b/3600)+(o.bn<o.n?' ('+o.bn+' of '+o.n+' days)':''):'Below its target: not measured',
-    at!=null?'Average '+at.toFixed(1)+' °C'+(ag!=null?' against '+ag.toFixed(1)+' °C set':''):'Average temperature: none read'])mk('div','rml','· '+ln,rd);
+  mk('div','','Asking the boiler '+hm2(o.a/3600),z2);z2.appendChild(tr);mk('i','',null,tr).style.width=(100*o.a/mx).toFixed(1)+'%';
+  /* the days' other figures, a fact a line (Stu, 2026-12-05: one long wrapped sentence broke mid-fact on a phone; 2026-12-06: no "Heating on" total, no average temperature against an average of the targets, which is a temperature the room was never set to). Always the same two lines, so every tile is the same height */
+  const rd=mk('div','mut rmd',null,d);
+  for(const ln of [o.bn?'Below its target '+hm2(o.b/3600)+(o.bn<o.n?' ('+o.bn+' of '+o.n+' days)':''):'Below its target: not measured',
+    'Valve just open, not asking '+hm2(o.l/3600)])mk('div','rml','· '+ln,rd);
   t.appendChild(d)}
  drawOil();lossWhenSeen()}
 /* the Losing heat card works from every room's quarter hours (67 KB, ~2 s from the Pico): fetched and drawn once the card
