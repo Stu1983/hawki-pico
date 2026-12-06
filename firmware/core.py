@@ -1062,8 +1062,8 @@ wifi_try = [0]  # failed joins in a row by wifi_keeper (every third goes to whic
 # (WIFI_FILE, to read afterwards), the update check's reason says what the last one saw, and a start that has never
 # been on the Wi-Fi restarts after WIFI_RST_TRIES tries: the more tries, the more such restarts have come one after
 # another (the note 'wifi.rst' each leaves is read at the next start), so a router that is off costs a restart
-# every 2.4 hours in the end. Whatever the scans heard: v1.3.141 restarted only when this network was heard (or nothing was), and
-# on the Pico that never came about (with the setup network up a scan can miss the home one). Never while somebody is
+# every 2.4 hours in the end. Whatever the scans heard: v1.3.141 restarted only when this network was heard (or nothing
+# was), which a scan with the setup network up can miss. Never while somebody is
 # using the setup network (a request in the last WIFI_QUIET_S), setting it up. A Pico that was on the Wi-Fi and lost
 # it for 2.4 hours of tries restarts the same way (till now it only went on trying).
 WIFI_FILE = 'wifi.json'
