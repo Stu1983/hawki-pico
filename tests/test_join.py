@@ -52,7 +52,7 @@ async def nosleep(s):
 
 T = types.SimpleNamespace(ticks_ms=lambda: 0, ticks_add=lambda a, b: a + b, ticks_diff=lambda a, b: a - b, time=lambda: 1795400000)
 names = ('setup_restart_ok', 'ap_channel', 'note_seen', 'wifi_seen', 'SEEN_S', 'aps_of', 'best_ap', 'STICK_DB', 'pick_ap', 'keep_ap', 'keeper_hit', 'join_wifi', 'try_join', 'join_view', 'joining', 'join', 'ap_hold', 'handle', 'serve1', '_conn', 'KA_IDLE_MS', 'KA_MOST', 'KA_REQS', 'SEND_CHUNK', '_rd', 'CACHE_V', '_stamps', 'send', 'parse_q', 'jb', 'BadRequest', '_Req', '_Resp',
-         'LOADS', 'ICON_PATHS', 'WEB_MANIFEST', 'MUTATING', 'read_body_to', 'FIRST_PIN_SECS', 'captive_to')
+         'LOADS', 'ICON_PATHS', 'WEB_MANIFEST', 'MUTATING', 'read_body_to', 'FIRST_PIN_SECS', 'captive_to', 'wifi_joined', 'wifi_try', 'wifi_kept', 'wifi_up_once', 'wifi_dbg', 'wifi_keep', 'WIFI_FILE', 'wifi_rst_n', 'wifi_rst_prev')
 saved = []
 aps = []
 CLOCK = [1000]
@@ -65,7 +65,7 @@ def fresh(script, have=None):
          'network': types.SimpleNamespace(STAT_WRONG_PASSWORD=-3, STAT_NO_AP_FOUND=-2, STAT_CONNECT_FAIL=-1),
          'wlan': Wlan(script), 'led': types.SimpleNamespace(toggle=lambda: None), 'net_apply': lambda: None, 'ap_on': lambda: aps.append(1),
          'cfg': dict(have or {}, tanks={}, pin='x'), 'save_cfg': lambda c: saved.append(dict(c)), 'mono_s': lambda: CLOCK[0],
-         'first_pin_until': [1800], 'ntp_wait': [5, 2], 'ntp_sync': nosleep_ntp, 'conns': [0], 'on_ap': lambda p: True,
+         'first_pin_until': [1800], 'ntp_wait': [5, 2], 'ntp_sync': nosleep_ntp, 'conns': [0], 'req_s': [None], 'on_ap': lambda p: True,
          'net_proof': lambda: None, 'page_s': [None], 'TOKEN': 'tok', 'authed': lambda a: a == 'good',
          'unset': types.SimpleNamespace(clear=lambda m: None), 'last_saved': {}, 'HOSTNAME': 'hawki-pico',
          'ap': types.SimpleNamespace(active=lambda: True, ifconfig=lambda: ('192.168.4.1',) * 4),
@@ -90,6 +90,7 @@ g = fresh([1, 1, 1, 3])
 j = run(g)
 ok(j['state'] == 'ok' and j['ip'] == '192.168.1.57' and 'pw' not in j, 'it joins: "ok", with its new address, the password not kept in the answer')
 ok(saved and saved[-1]['ssid'] == 'HomeNet' and saved[-1]['pw'] == 'rightpassword', 'saved only now it works')
+ok(g['wifi_up_once'][0] is True and g['wifi_try'][0] == 0, 'a join from the setup screen counts as having been on the Wi-Fi this start (no restart for never joining after it)')
 ok(g['wlan'].calls[0] == ('disconnect',) and g['wlan'].calls[1] == ('connect', 'HomeNet', 'rightpassword') and aps,
    'always drops whatever connect was under way first (never a second on top), with the setup Wi-Fi up (%r)' % g['wlan'].calls)
 ok(g['ap_hold'][0] == 1600 and g['first_pin_until'][0] == 2800, 'the setup Wi-Fi stays up 10 minutes, and a first PIN can still be set from home for 30')

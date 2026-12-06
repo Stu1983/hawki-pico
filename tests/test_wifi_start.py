@@ -6,7 +6,7 @@ import ast, json, os, sys, tempfile
 FW = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'firmware')
 src = open(os.path.join(FW, 'core.py')).read()
 tree = ast.parse(src)
-names = ('WIFI_FILE', 'WIFI_RST_TRIES', 'wifi_dbg', 'wifi_up_once', 'wifi_rst_prev', 'wifi_kept', 'wifi_fail', 'wifi_keep', 'wifi_said', 'wifi_restart_due', 'wifi_try', 'wifi_joined', 'wifi_rst_blocked')
+names = ('WIFI_FILE', 'WIFI_RST_TRIES', 'wifi_dbg', 'wifi_up_once', 'wifi_rst_prev', 'wifi_kept', 'wifi_fail', 'wifi_keep', 'wifi_said', 'wifi_restart_due', 'wifi_try', 'wifi_joined', 'wifi_rst_blocked', 'wifi_rst_n', 'WIFI_QUIET_S', 'req_s')
 fails = 0
 
 
@@ -24,19 +24,25 @@ exec(compile(ast.Module([n for n in tree.body if isinstance(n, ast.FunctionDef) 
 os.chdir(tempfile.mkdtemp())
 due = g['wifi_restart_due']
 N = g['WIFI_RST_TRIES']
-ours = [(0, 7, 2, -60, 1)] * 3   # the network heard, joins failing
-deaf = [(0, 0, 0, None, 1)] * 3  # nothing heard at all
-scanx = [(0, -1, 0, None, 1)] * 3  # the scan itself failing
-gone = [(0, 5, 0, None, -2)] * 3  # other networks heard, not this one: it is not there
-ok(due(N, False, ours, None) and due(N, False, deaf, None) and due(N, False, scanx, None) and due(N + 20, False, ours, None),
-   'never on the Wi-Fi this start, %d tries on, the network heard (or nothing heard, or the scan failing): restart' % N)
-ok(not due(N - 1, False, ours, None), '...not before that many tries')
-ok(not due(N, False, gone, None) and not due(N, False, ours[:2] + gone[:1], None) and not due(N, False, gone[:1] + ours[:2], None),
-   'the network not heard among others, in any of the last three tries: it is simply not there, no restart')
-ok(not due(N, True, ours, None), 'a Pico that has been on the Wi-Fi since it started: never (a dropped connection is not this)')
-ok(not due(N, False, ours, {'boot': 256}), 'the start before restarted for this: not again (once, never a loop)')
-ok(not due(N, False, ours[:2], None), 'fewer than three tries noted: no')
-ok(6 <= N <= 15, 'about three minutes of tries before it (%d)' % N)
+Q = g['WIFI_QUIET_S']
+ok(due(N[0], False, 0, None) and due(N[0] + 20, False, 0, None) and due(N[0], False, 0, Q) and due(N[0], False, 0, 5000),
+   'never on the Wi-Fi this start, %d tries on, whatever the scans heard: restart' % N[0])
+ok(not due(N[0] - 1, False, 0, None), '...not before that many tries')
+ok(not due(10 ** 6, True, 0, None), 'a Pico that has been on the Wi-Fi since it started: never (a dropped connection is not this)')
+ok([due(N[1] - 1, False, 1, None), due(N[1], False, 1, None), due(N[2] - 1, False, 2, None), due(N[2], False, 2, None), due(N[3] - 1, False, 3, None), due(N[3], False, 3, None),
+    due(N[3] - 1, False, 50, None), due(N[3], False, 50, None)] == [False, True] * 4,
+   'the start before restarted for this: only after %d tries; two running: %d; three or more: %d (never a quick loop)' % N[1:])
+ok(not due(10 ** 6, False, 0, 0) and not due(10 ** 6, False, 0, Q - 1) and not due(10 ** 6, False, 3, 30),
+   'somebody used its pages in the last %d s (the setup network: they are setting it up): no restart under them' % Q)
+ok(due(N[0], False, 0, -5) and due(N[0], False, -3, None), 'odd numbers (a clock gone back, a count below nought) never stop it for good')
+ok(list(N) == sorted(N) and 6 <= N[0] <= 15 and 150 <= N[-1] <= 400 and len(N) >= 3, 'about three minutes of tries the first time, about an hour between them in the end %s' % (N,))
+rn = g['wifi_rst_n']
+res = []
+for p_ in (None, {}, {'boot': 258, 'tries': 9}, {'n': 1}, {'n': 2}, {'n': 7}, {'n': 'x'}, {'n': 0}, {'n': -4}, {'n': 10 ** 9}, {'n': True}):
+    g['wifi_rst_prev'][0] = p_
+    res.append(rn())
+ok(res == [0, 0, 1, 1, 2, 7, 1, 1, 1, 1, 1], "the count from the last start's note: none 0; v1.3.141's (no count) 1; its own; anything odd 1 %s" % res)
+g['wifi_rst_prev'][0] = None
 # what is noted
 g['wifi_try'][0] = 0
 for k in range(1, 31):
@@ -131,14 +137,20 @@ ok(g['wifi_dbg'][-1][4] is None, 'a radio that will not even say its status: not
 # the keeper, as written
 k = src[src.index('async def wifi_keeper'):src.index('# ---------- history')]
 ok(k.index('heard, ours = -1, 0') < k.index('wlan.disconnect()  # (a connect still under way'), 'wifi_keeper: what the scan heard has a value before anything that can fail')
-ok("if wifi_restart_due(wifi_try[0], wifi_up_once[0], wifi_dbg, wifi_rst_prev[0]) and not wifi_rst_blocked():" in k
-   and "if leave_note('wifi.rst', {'boot': BOOT, 'tries': wifi_try[0]}):  # (no note, no restart: the note\n                        restart()" in k
+ok("if wifi_restart_due(wifi_try[0], wifi_up_once[0], wifi_rst_n(),\n                                    None if req_s[0] is None else mono_s() - req_s[0]) and not wifi_rst_blocked():" in k
+   and "if leave_note('wifi.rst', {'boot': BOOT, 'tries': wifi_try[0], 'n': min(wifi_rst_n() + 1, 99)}):\n                        restart()" in k
    and 'if not wlan.isconnected() and not joining():\n                wifi_fail(heard, ours, keeper_hit[0])' in k, 'wifi_keeper: a failed try is noted, then the restart rule asked; the note left before restarting')
 ok(k.count('wifi_joined()') == 2 and k.index("print('wifi ok'") < k.index('wifi_joined()') < k.index('await ntp_sync()'),
    'wifi_keeper: joined is marked where it is first seen, before the clock is asked (a connection that drops meanwhile was still a join), and wherever it is found joined')
 a_ = k[k.index('if not wlan.isconnected() and not joining():'):k.index("if join[0] and join[0]['state'] == 'ok'")]
 ok('await' not in a_, 'wifi_keeper: nothing else runs between the checks and the restart')
 ok("wifi_rst_prev[0] = take_note('wifi.rst')" in src and src.index("def take_note(") < src.index("wifi_rst_prev[0] = take_note('wifi.rst')"), "the last start's note is read once, at the start, after take_note exists")
+h_ = src[src.index('async def handle(r, w):'):][:400]
+h2_ = src[src.index('async def handle(r, w):'):src.index('except BadRequest as ex:', src.index('async def handle(r, w):'))]
+ok('if not me:\n        req_s[0] = mono_s()' in h_ and h2_.count('req_s[0] = mono_s()') == 2 and h2_.index('await serve1(') < h2_.rindex('req_s[0] = mono_s()'),
+   "handle: the time of each request is kept, the later ones down a kept connection too (not the Pico's own check of its pages)")
+ok(Q >= 240, 'quiet for long enough to type a password in (%d s)' % Q)
+ok("if st == 'ok':\n        wifi_joined()" in src[src.index('async def try_join'):src.index('def joining')], 'a join from the setup screen is marked as joined too')
 ok("why += wifi_said()" in src, 'update_guard: the reason for putting the old version back says what the last try saw')
 
 
