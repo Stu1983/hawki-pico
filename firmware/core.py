@@ -1055,6 +1055,91 @@ keeper_hit = [None, False]  # the access point wifi_keeper's last join went to (
 wifi_try = [0]  # failed joins in a row by wifi_keeper (every third goes to whichever access point answers)
 
 
+# ---- a start that never gets onto the Wi-Fi. Seen on the Pico (2026-12-06, the first start of v1.3.140, one start in
+# about ten that day): ten minutes of joins every ~20 s, none working, the watchdog content (the loop was running),
+# until the update check put the old version back and restarted: which joined at once. What the joins saw is not
+# known, so: each failed try is noted (WIFI_FILE, to read afterwards), the update check's reason says what the last
+# one saw, and a start that has never been on the Wi-Fi restarts ONCE after WIFI_RST_TRIES tries if the trouble looks
+# like its own (the network heard, or nothing heard at all); never when the network is simply not there, and never
+# twice running (the note 'wifi.rst' the restart leaves is read at the next start).
+WIFI_FILE = 'wifi.json'
+WIFI_RST_TRIES = 9  # (~3 minutes: a try is a 2 s scan and up to 10 s waiting, then 10 s before the next)
+wifi_dbg = []  # this spell's failed tries, the last 12: (mono_s, networks heard (-1: the scan failed), ours among them,
+#                the signal of the one tried or None, wlan.status() after the wait)
+wifi_up_once = [False]
+wifi_kept = [0]  # the count of tries WIFI_FILE was last written at (0: not this spell)
+wifi_rst_prev = [None]  # the note the last start left if it restarted for this (read where the start's notes are: boot_why)
+
+
+def wifi_fail(heard, ours, hit):
+    try:
+        st = wlan.status()
+    except Exception:
+        st = None
+    wifi_dbg.append((mono_s(), heard, ours, hit[0] if hit else None, st))
+    if len(wifi_dbg) > 12:
+        del wifi_dbg[0]
+    if wifi_try[0] in (4, 12) and wifi_kept[0] != wifi_try[0]:  # (twice a spell at most: the flash isn't written at
+        wifi_kept[0] = wifi_try[0]                               # every try of a long outage, nor again if the count
+        wifi_keep()                                              # stands still: a radio call failing before it is counted)
+
+
+def wifi_joined():
+    # on the Wi-Fi: the count of failed tries starts again and the spell is forgotten (a long one kept to read first)
+    if wifi_try[0] >= 4:
+        wifi_keep('joined')
+    wifi_try[0] = wifi_kept[0] = 0
+    wifi_up_once[0] = True
+    del wifi_dbg[:]
+
+
+def wifi_rst_blocked():
+    # no restart for the Wi-Fi with an install under way, nor with an update not yet confirmed that is past its first
+    # start: it is allowed three (rollback.boot_check), and this restart must never be the one that puts a good version
+    # back (the update check does that itself, after its 10 minutes)
+    if installing[0]:
+        return True
+    try:
+        f = open('upd.pending')
+    except OSError as ex:
+        return not (ex.args and ex.args[0] == 2)  # (2: there is none, no update waiting; any other error: can't tell)
+    try:
+        with f:
+            p = json.load(f)
+        return not (p.get('stage') == 'installed' and p.get('boots') in (0, 1))  # (anything else: the update check's
+    except Exception:                                                            # or rollback.py's to deal with)
+        return True
+
+
+def wifi_keep(why=None):
+    try:
+        with open(WIFI_FILE, 'w') as f:
+            json.dump({'boot': BOOT, 'v': VERSION, 'tries': wifi_try[0], 'up_once': wifi_up_once[0], 'why': why, 'log': wifi_dbg}, f)
+    except Exception as ex:
+        print('wifi note', ex)
+
+
+def wifi_said():
+    # the last failed try in words, for the update check's reason
+    if not wifi_dbg:
+        return ''
+    e = wifi_dbg[-1]
+    return ' (%d tries; the last: %s, %s of them this network, status %s)' % (
+        wifi_try[0], 'the scan failed' if e[1] < 0 else '%d networks heard' % e[1], e[2], e[4])
+
+
+def wifi_restart_due(tries, up_once, dbg, prev):
+    """A start that has never been on the Wi-Fi, WIFI_RST_TRIES tries on, the last three all looking like its own
+    trouble (the network heard, or no network heard at all / the scan failing): restart, unless the start before did
+    (prev). (Also never with an install or an unconfirmed update's later starts under way: wifi_rst_blocked.)"""
+    if up_once or prev or tries < WIFI_RST_TRIES or len(dbg) < 3:
+        return False
+    for e in dbg[-3:]:
+        if not (e[2] > 0 or e[1] <= 0):
+            return False  # (other networks heard, not this one: it is not there)
+    return True
+
+
 async def wifi_keeper():
     wlan.active(True)
     wlan.config(pm=0xa11140)  # power-save off: steadier for BLE coexistence + HTTP
@@ -1064,12 +1149,18 @@ async def wifi_keeper():
         if joining():
             await try_join(join[0])
         if cfg.get('ssid') and not wlan.isconnected():
+            heard, ours = -1, 0
             try:
                 wlan.disconnect()  # (a connect still under way from the last try: never a second on top)
                 net_apply()
                 ph_on(2)
                 try:
-                    note_seen(wlan.scan())  # (~2 s: which of its access points is nearest, before every join)
+                    nets = wlan.scan()  # (~2 s: which of its access points is nearest, before every join)
+                    note_seen(nets)
+                    heard, sb = len(nets), cfg['ssid'].encode()
+                    for n in nets:
+                        ours += n[0] == sb
+                    nets = None
                 except Exception as ex:
                     print('scan err', ex)
                 ph_off(2)
@@ -1087,17 +1178,23 @@ async def wifi_keeper():
                     break  # (the setup screen's network goes first; try_join drops this attempt)
                 if wlan.isconnected():
                     print('wifi ok', wlan.ifconfig())
-                    wifi_try[0] = 0  # (the count is of failed tries in a row)
+                    wifi_joined()  # (the count is of failed tries in a row; and it has been on the Wi-Fi this start)
                     ntp_wait[0] = ntp_wait[1] = 0  # (a fresh join: try straight away)
                     await ntp_sync()
                     break
                 led.toggle()
                 await asyncio.sleep(0.5)
+            if not wlan.isconnected() and not joining():
+                wifi_fail(heard, ours, keeper_hit[0])
+                if wifi_restart_due(wifi_try[0], wifi_up_once[0], wifi_dbg, wifi_rst_prev[0]) and not wifi_rst_blocked():
+                    wifi_keep('restart')
+                    if leave_note('wifi.rst', {'boot': BOOT, 'tries': wifi_try[0]}):  # (no note, no restart: the note
+                        restart()                                                   # is what stops a second)
         if join[0] and join[0]['state'] == 'ok' and (not wlan.isconnected() or mono_s() >= ap_hold[0]):
             join[0] = None  # (that setup is over: never shown again as "connected" later)
         if wlan.isconnected():
             led.value(1)
-            wifi_try[0] = 0  # (however late the join came: it worked)
+            wifi_joined()  # (however late the join came: it worked)
             if keeper_hit[1]:
                 keeper_hit[1] = False
                 keep_ap(keeper_hit[0])
@@ -2191,6 +2288,7 @@ def may_setup(auth, peer):
 
 
 boot_why = (take_note('boot.why') or {}).get('why')  # 'memory': this start was the Pico freeing up memory
+wifi_rst_prev[0] = take_note('wifi.rst')
 
 
 _upd = [None, None, None]  # update_info's two looks at the flash (15 ms, measured), kept UPD_KEEP_S: when, last, pending
@@ -2314,6 +2412,8 @@ async def update_guard():
                 return
             why = 'the web page of the new version is not working'
     import rollback
+    if why.startswith('no Wi-Fi'):
+        why += wifi_said()  # (what the last try saw: this has happened to a version with nothing wrong with it)
     if rollback.undo(why):  # (not finished: the journal stays and the next boot tries again;
         restart()     # restarting now would only loop)
 

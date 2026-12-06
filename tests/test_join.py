@@ -167,7 +167,7 @@ ok("join[0]['state'] == 'ok' and (not wlan.isconnected() or mono_s() >= ap_hold[
    'the keeper forgets a finished setup once its time is up or the Wi-Fi drops')
 # the keeper's own reconnects: scan, then the strongest access point; every third try any of them
 ks = src_keeper[src_keeper.index("if cfg.get('ssid') and not wlan.isconnected():"):src_keeper.index('for _ in range(20):')]
-ok('note_seen(wlan.scan())' in ks and "join_wifi(cfg['ssid'], cfg.get('pw', ''), keeper_hit[0])" in ks and 'pick_ap(' in ks and 'wifi_try[0] % 3 == 0' in ks
+ok('nets = wlan.scan()' in ks and 'note_seen(nets)' in ks and ks.index('note_seen(nets)') < ks.index('join_wifi(') and "join_wifi(cfg['ssid'], cfg.get('pw', ''), keeper_hit[0])" in ks and 'pick_ap(' in ks and 'wifi_try[0] % 3 == 0' in ks
    and 'wlan.connect(' not in ks, 'reconnects scan first and join the access point picked (the one it was on, else the nearest; every third: any)')
 ok(ks.index('wlan.disconnect()') < ks.index('join_wifi('), 'each reconnect drops the last attempt first (never a second connect on top)')
 # it goes back to the access point it was on (signals on a mesh sit within a few dB and swap from scan to scan)
@@ -196,13 +196,13 @@ ok(g['wlan'].calls == [('connect', 'HomeNet', 'pw', b'near'), ('connect', 'HomeN
    'normal joins: the access point only; the setup join: with its channel; none known: any (%r)' % g['wlan'].calls)
 ok('on_channel=True' not in src_keeper, 'the keeper never tells the chip the channel')
 ok('keep_ap(keeper_hit[0])' in src_keeper and 'keeper_hit[:] = [pick_ap(' in src_keeper, 'the keeper joins the remembered one and remembers what worked')
-outer = src_keeper[src_keeper.index('led.value(1)'):][:300]
+outer = src_keeper[src_keeper.index('led.value(1)'):][:400]
 ok('if keeper_hit[1]:' in outer and 'keep_ap(keeper_hit[0])' in outer, 'recorded whenever it is first seen joined (a join that came late too)')
 g = fresh([1, 3])
 g['keeper_hit'][:] = [(-50, 11, b'old'), True]
 run(g)
 ok(g['keeper_hit'][1] is False, 'a setup join drops the keeper\'s pending one: never recorded over the setup\'s choice')
-ok("wifi_try[0] = 0" in src_keeper[src_keeper.index("led.value(1)"):][:120], 'the count of failed tries starts again whenever it is found joined (a late join too)')
+ok("wifi_joined()" in src_keeper[src_keeper.index("led.value(1)"):][:120] and 'wifi_try[0] = wifi_kept[0] = 0' in src[src.index('def wifi_joined'):][:400], 'the count of failed tries starts again whenever it is found joined (a late join too)')
 
 ok('mono_s() >= ap_hold[0] and not joining()' in src_keeper, 'the setup Wi-Fi is never switched off with a join waiting')
 hold = src_keeper[src_keeper.index('mono_s() >= ap_hold[0] and not joining()'):]

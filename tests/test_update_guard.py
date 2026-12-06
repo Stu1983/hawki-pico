@@ -8,7 +8,7 @@ import ast, asyncio, os, sys, types
 
 src = open(os.path.join(os.path.dirname(__file__), '..', 'firmware', 'core.py')).read()
 tree = ast.parse(src)
-names = ('_Req', '_Resp', '_Resp2', 'web_ok', 'update_guard')
+names = ('_Req', '_Resp', '_Resp2', 'web_ok', 'update_guard', 'wifi_said', 'wifi_dbg', 'wifi_try')
 fails = 0
 
 
@@ -25,6 +25,9 @@ class Reset(BaseException):
 clock = [0]
 
 
+DBG = []  # the Wi-Fi keeper's failed tries, as it notes them
+
+
 def run(handle, wifi=True):
     log = []
     clock[0] = 0
@@ -37,7 +40,7 @@ def run(handle, wifi=True):
          'mono_s': lambda: clock[0],
          'update_info': lambda fresh=False: {'pending': fresh}, 'wlan': types.SimpleNamespace(isconnected=lambda: wifi),
          'cfg': {'ssid': 'home'}, 'machine': types.SimpleNamespace(reset=lambda: (_ for _ in ()).throw(Reset())),
-         'handle': handle, 'restart': lambda: (_ for _ in ()).throw(Reset())}
+         'handle': handle, 'restart': lambda: (_ for _ in ()).throw(Reset()), 'wifi_dbg': list(DBG), 'wifi_try': [len(DBG) and 28]}
     exec(compile(ast.Module([n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and n.name in names], []),
                  'app.py', 'exec'), g)
     try:
@@ -95,6 +98,12 @@ log, _ = run(err500)
 ok(log[:1] == ['undo: the web page of the new version is not working'], 'pages answering 500: back to the old version (%s)' % log)
 log, _ = run(good, wifi=False)
 ok(log[:1] == ['undo: no Wi-Fi after the update'], 'no Wi-Fi for 10 minutes: back to the old version, as before (%s)' % log)
+DBG[:] = [(580, 7, 2, -61, 1)]
+log, _ = run(good, wifi=False)
+ok(log[:1] == ['undo: no Wi-Fi after the update (28 tries; the last: 7 networks heard, 2 of them this network, status 1)'], '...and the reason says what the last failed join saw (%s)' % log)
+log, _ = run(broken)
+ok(log[:1] == ['undo: the web page of the new version is not working'], '...only that reason: a page fault is said as before (%s)' % log)
+DBG[:] = []
 log, _ = run(cut_off)
 ok(log[:1] == ['undo: the web page of the new version is not working'], 'a page cut off part-way: not counted as working (%s)' % log)
 log, _ = run(slow)
