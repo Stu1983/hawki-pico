@@ -4,7 +4,7 @@ import ast, asyncio, io, json, os, random, sys
 FW = os.path.join(os.path.dirname(__file__), '..', 'firmware')
 src = open(os.path.join(FW, 'core.py')).read()
 tree = ast.parse(src)
-names = ('send_state', 'state_buf', '_sb', 'send', 'drained', '_conn', 'name_key', '_name_key', '_nk', 'mem_view', '_mf', 'MEM_KEEP_S', 'mac_text', '_mac')
+names = ('send_state', 'state_buf', '_sb', 'send', 'drained', '_conn', 'name_key', '_name_key', '_nk', 'mem_view', '_mf', 'MEM_KEEP_S', '_ff', 'FLASH_KEEP_S', 'mac_text', '_mac')
 fails = 0
 
 
@@ -159,16 +159,32 @@ def mem_free():
     return 50000 + counted[0]
 
 
-g.update(mono_s=lambda: clock[0], gc=type('g', (), {'mem_free': staticmethod(mem_free)}), tlsres=type('t', (), {'view': staticmethod(lambda: {'held': True})}))
+vfs = [0]
+
+
+def statvfs(p):
+    vfs[0] += 1
+    return (4096, 4096, 640, 265 - vfs[0], 265, 0, 0, 0, 0, 255)
+
+
+g.update(os=type('o', (), {'statvfs': staticmethod(statvfs)}), mono_s=lambda: clock[0], gc=type('g', (), {'mem_free': staticmethod(mem_free)}), tlsres=type('t', (), {'view': staticmethod(lambda: {'held': True})}))
 a = g['mem_view']()
 b = g['mem_view']()
 clock[0] += g['MEM_KEEP_S'] - 1
 c = g['mem_view']()
 clock[0] += 1
 d = g['mem_view']()
-ok(a == b == c == {'free': 50001, 'tls': {'held': True}} and d['free'] == 50002 and counted[0] == 2 and 1 <= g['MEM_KEEP_S'] <= 5, 'mem_view: the free memory counted once, kept MEM_KEEP_S seconds, then counted again')
+ok(a == b == c == {'free': 50001, 'tls': {'held': True}, 'flash': 264 * 4} and d['free'] == 50002 and counted[0] == 2 and 1 <= g['MEM_KEEP_S'] <= 5, 'mem_view: the free memory counted once, kept MEM_KEEP_S seconds, then counted again')
 clock[0] = 5  # (the clock it goes by started again)
 ok(g['mem_view']()['free'] == 50003, 'mem_view: a clock that went back: counted again')
+ok(vfs[0] == 2 and g['mem_view']()['flash'] == 263 * 4 and 120 <= g['FLASH_KEEP_S'] <= 900, 'mem_view: free flash in KB (v1.3.154), counted far less often (statvfs 26 ms on the Pico), and again when the clock goes back')
+clock[0] += g['FLASH_KEEP_S']
+ok(g['mem_view']()['flash'] == 262 * 4, '...and again after FLASH_KEEP_S')
+def _bad(p):
+    raise OSError(5)
+g['os'] = type('o', (), {'statvfs': staticmethod(_bad)})
+clock[0] += g['FLASH_KEEP_S']
+ok(g['mem_view']()['flash'] == -1, 'statvfs failing: -1, the state still answers')
 asked = [0]
 
 

@@ -307,10 +307,20 @@ def mem_view():
     t = mono_s()
     if _mf[0] is None or not 0 <= t - _mf[1] < MEM_KEEP_S:
         _mf[0], _mf[1] = gc.mem_free(), t
-    return {'free': _mf[0], 'tls': tlsres.view()}
+    if _ff[0] is None or not 0 <= t - _ff[1] < FLASH_KEEP_S:
+        try:
+            st = os.statvfs('/')
+            _ff[0] = st[0] * st[3] // 1024
+        except OSError:
+            _ff[0] = -1
+        _ff[1] = t
+    return {'free': _mf[0], 'tls': tlsres.view(), 'flash': _ff[0]}
 
 
 MEM_KEEP_S = 3
+FLASH_KEEP_S = 300  # (v1.3.153: free flash in KB, to see from outside before an update is refused for want of it, as
+_ff = [None, 0]     # v1.3.152 was: an update needs room for each changed file twice. statvfs takes 26 ms on the Pico,
+                    # measured: counted every 5 minutes, not at every state)
 
 
 def make_room():
