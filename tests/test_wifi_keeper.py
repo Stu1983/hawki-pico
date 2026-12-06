@@ -1,0 +1,110 @@
+"""python3 tests/test_wifi_keeper.py - the whole Wi-Fi keeper loop (core.py wifi_keeper) run with joins that never work:
+a start that never gets onto the Wi-Fi restarts, whatever its scans hear (v1.3.141's rule, tested only in pieces, never
+came about on the Pico), later each time, and not under somebody using its pages."""
+import ast, asyncio, json, os, sys, tempfile, types, binascii
+src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'firmware', 'core.py')).read()
+tree = ast.parse(src)
+names = ('wifi_keeper', 'WIFI_FILE', 'WIFI_RST_TRIES', 'WIFI_QUIET_S', 'req_s', 'wifi_dbg', 'wifi_up_once', 'wifi_rst_prev', 'wifi_kept', 'wifi_fail', 'wifi_keep', 'wifi_said',
+         'wifi_restart_due', 'wifi_try', 'wifi_joined', 'wifi_rst_blocked', 'wifi_rst_n', 'wifi_rst_next', 'note_seen', 'wifi_seen', 'SEEN_S', 'aps_of', 'best_ap', 'STICK_DB', 'pick_ap', 'keep_ap',
+         'keeper_hit', 'join_wifi', 'joining', 'join', 'ap_hold', 'ap_channel', 'ap_on', 'boot_grace_over', 'leave_note', 'AP_NAME', 'AP_PASSWORD', 'setup_restart_ok')
+
+
+async def nocheck():
+    return False
+
+
+class Reset(BaseException):
+    pass
+
+
+def drive(scan, prev=None, most=800, req=None, connect_at=None):
+    os.chdir(tempfile.mkdtemp())
+    clock = [0]
+    log = []
+
+    async def nap(s):
+        clock[0] += s
+        if clock[0] > most * 25:
+            raise Reset('gave up')
+
+    class Wlan:
+        def active(self, *a): return True
+        def config(self, *a, **k): return None
+        def scan(self): clock[0] += 2; return scan(clock[0], AP.on)
+        def connect(self, *a, **k): log.append('connect')
+        def disconnect(self): pass
+        def isconnected(self): return connect_at is not None and clock[0] >= connect_at and clock[0] < connect_at + 60
+        def status(self, *a): return 1
+        def ifconfig(self, *a): return ('0.0.0.0',) * 4
+
+    class Ap:
+        on = False
+        def active(self, *a):
+            if a: Ap.on = bool(a[0])
+            return Ap.on
+        def config(self, *a, **k): return None
+    AP = Ap
+
+    def restart():
+        raise Reset('restart')
+    g = {**__import__('_phstub').STUB, 'binascii': binascii, 'json': json, 'os': os, 'print': lambda *a: None, 'open': open,
+         'asyncio': types.SimpleNamespace(sleep=nap), 'network': types.SimpleNamespace(), 'wlan': Wlan(), 'ap': Ap(),
+         'led': types.SimpleNamespace(toggle=lambda: None, value=lambda v: None), 'net_apply': lambda: None,
+         'cfg': {'ssid': 'Home', 'pw': 'pw', 'tanks': {}}, 'save_cfg': lambda c: None, 'mono_s': lambda: clock[0], 'installing': [False],
+         'BOOT': 5, 'VERSION': 'x', 'restart': restart, 'hx': lambda b: 'abcd', 'machine': types.SimpleNamespace(unique_id=lambda: b'1234'),
+         'time': types.SimpleNamespace(time=lambda: 1795400000), 'update_info': lambda fresh=False: {'pending': False}}
+    exec(compile(ast.Module([n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name in names
+                             or isinstance(n, ast.Assign) and any(getattr(t, 'id', '') in names for t in n.targets)], []), 'core.py', 'exec'), g)
+    g['wifi_rst_prev'][0] = prev
+    g['net_check'] = nocheck
+    g['ntp_sync'] = nocheck
+    g['ntp_wait'] = [0, 0]
+    g['ntp_due'] = lambda: False
+    if req:
+        g['mono_s'] = lambda: (g['req_s'].__setitem__(0, clock[0]) if req(clock[0]) else None) or clock[0]
+    try:
+        asyncio.run(g['wifi_keeper']())
+    except Reset as ex:
+        return ex.args[0], clock[0], g['wifi_try'][0], os.listdir('.'), (json.load(open('wifi.rst')) if os.path.exists('wifi.rst') else None), list(g['wifi_dbg'])[-3:]
+    except Exception as ex:
+        return 'RAISED %r' % ex, clock[0], g['wifi_try'][0]
+
+
+HOME = (b'Home', b'\x01\x02\x03\x04\x05\x06', 6, -60, 5, 0)
+OTHER = (b'Next', b'\x09\x02\x03\x04\x05\x06', 1, -80, 5, 0)
+fails = 0
+
+
+def ok(c, m):
+    global fails
+    print(('ok   ' if c else 'FAIL ') + m)
+    fails += 0 if c else 1
+
+
+N = (9, 27, 81, 400)
+for name, scan in (('this network heard at every scan', lambda t, ap: [HOME, OTHER]), ('this network never heard, another is', lambda t, ap: [OTHER]),
+                   ('this network heard only until the setup network comes up', lambda t, ap: [OTHER] if ap else [HOME, OTHER]), ('nothing heard at all', lambda t, ap: [])):
+    r = drive(scan)
+    ok(r[0] == 'restart' and r[2] == N[0] and 150 <= r[1] <= 260 and r[4] == {'boot': 5, 'tries': N[0], 'n': 1} and 'wifi.json' in r[3],
+       'joins never work, %s: restarts after %d tries (%d s), the note and the record left %s' % (name, N[0], r[1], r[:3]))
+for n in (1, 2, 3, 9):
+    r = drive(lambda t, ap: [OTHER], prev={'n': n})
+    want = N[min(n, 3)]
+    ok(r[0] == 'restart' and r[2] == want and r[4]['n'] == n + 1, '...the start after %d such restart(s): only after %d tries (%d min), the count carried on %s' % (n, want, r[1] // 60, r[:3]))
+r = drive(lambda t, ap: [HOME], prev={'boot': 4, 'tries': 9})
+ok(r[0] == 'restart' and r[2] == N[1], "...after v1.3.141's note (no count): as after one")
+r = drive(lambda t, ap: [HOME], req=lambda t: t < 600)
+ok(r[0] == 'restart' and 880 <= r[1] <= 960, 'somebody using its pages for the first 10 minutes: no restart under them, then 5 quiet minutes on (%d s)' % r[1])
+r = drive(lambda t, ap: [HOME], req=lambda t: True, most=200)
+ok(r[0] == 'gave up', '...and never while they go on using them')
+r = drive(lambda t, ap: [HOME], connect_at=100)
+ok(r[0] == 'restart' and r[2] == N[3] and 2.2 * 3600 <= r[1] <= 2.7 * 3600 and r[4]['n'] == 3, 'on the Wi-Fi for a minute, then never again: %d tries (%.1f h, longer than the 2 h a stuck advert is saved after), then a restart whose note asks the longest wait of the next start too %s' % (r[2], r[1] / 3600, r[4]))
+r = drive(lambda t, ap: [HOME], connect_at=100, prev={'n': 1})
+ok(r[0] == 'restart' and r[2] == N[3], '...the same wait whatever the start before did')
+r = drive(lambda t, ap: [], prev={'n': 3})
+ok(r[0] == 'restart' and r[2] == N[3] and r[1] >= 2.2 * 3600, 'the router off for a day: a restart every %.1f h, never sooner' % (r[1] / 3600))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'firmware'))
+import listen
+ok(N[3] * 20 > listen.STUCK + 600, 'the longest wait is longer than listen.STUCK (%d s): the save-anyway rule for an advert that never changes still gets its turn between restarts' % listen.STUCK)
+print('\n%d failed' % fails if fails else '\nall passed')
+sys.exit(1 if fails else 0)

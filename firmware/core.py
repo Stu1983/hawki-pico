@@ -1061,13 +1061,16 @@ wifi_try = [0]  # failed joins in a row by wifi_keeper (every third goes to whic
 # until the update check put the old version back and restarted: which joined at once. So: each failed try is noted
 # (WIFI_FILE, to read afterwards), the update check's reason says what the last one saw, and a start that has never
 # been on the Wi-Fi restarts after WIFI_RST_TRIES tries: the more tries, the more such restarts have come one after
-# another (the note 'wifi.rst' each leaves is read at the next start), so a router that is off costs a restart an
-# hour at most. Whatever the scans heard: v1.3.141 restarted only when this network was heard (or nothing was), and
+# another (the note 'wifi.rst' each leaves is read at the next start), so a router that is off costs a restart
+# every 2.4 hours in the end. Whatever the scans heard: v1.3.141 restarted only when this network was heard (or nothing was), and
 # on the Pico that never came about (with the setup network up a scan can miss the home one). Never while somebody is
-# using the setup network (a request in the last WIFI_QUIET_S), setting it up.
+# using the setup network (a request in the last WIFI_QUIET_S), setting it up. A Pico that was on the Wi-Fi and lost
+# it for 2.4 hours of tries restarts the same way (till now it only went on trying).
 WIFI_FILE = 'wifi.json'
-WIFI_RST_TRIES = (9, 27, 81, 180)  # (~3, 10, 30 minutes, then every hour or so: a try is a 2 s scan, up to 10 s waiting,
-#                                    then 10 s before the next), by how many restarts for this came just before
+WIFI_RST_TRIES = (9, 27, 81, 400)  # (~3, 10, 30 minutes, then every 2.4 hours: a try is a 2 s scan, up to 10 s waiting,
+#                                    then 10 s before the next), by how many restarts for this came just before. The
+#                                    last is longer than listen.STUCK (2 h): a monitor whose advert never changes is
+#                                    saved by that rule, which starts again at every restart
 WIFI_QUIET_S = 300  # (long enough to type a Wi-Fi password in)
 req_s = [None]  # mono_s() of the last request answered (handle)
 wifi_dbg = []  # this spell's failed tries, the last 12: (mono_s, networks heard (-1: the scan failed), ours among them,
@@ -1143,12 +1146,19 @@ def wifi_rst_n():
     return n if type(n) is int and 0 < n < 1000 else 1
 
 
+def wifi_rst_next(n, up_once):
+    # the count the restart's note carries: one more; after a lost connection (the longest wait) the longest again
+    return min(max(n + 1, len(WIFI_RST_TRIES) - 1 if up_once else 0), 99)
+
+
 def wifi_restart_due(tries, up_once, n, idle):
     """A start that has never been on the Wi-Fi restarts after WIFI_RST_TRIES[n] failed tries (n: the restarts for this
-    that came just before, wifi_rst_n), if nobody has used its pages for WIFI_QUIET_S (idle: seconds since the last
-    request, None: none yet). (Also never with an install or an unconfirmed update's later starts: wifi_rst_blocked.)"""
-    if up_once or (idle is not None and 0 <= idle < WIFI_QUIET_S):
+    that came just before, wifi_rst_n), one that has been on it after the last (longest) of them, if nobody has used
+    its pages for WIFI_QUIET_S (idle: seconds since the last request, None: none yet). (Also never with an install or an unconfirmed update's later starts: wifi_rst_blocked.)"""
+    if idle is not None and 0 <= idle < WIFI_QUIET_S:
         return False
+    if up_once:  # (it was on the Wi-Fi and lost it: joins have always come back by themselves, so only after the longest
+        return tries >= WIFI_RST_TRIES[-1]  # wait; a radio that is stuck is then freed like any other)
     return tries >= WIFI_RST_TRIES[min(max(n, 0), len(WIFI_RST_TRIES) - 1)]
 
 
@@ -1201,7 +1211,7 @@ async def wifi_keeper():
                 if wifi_restart_due(wifi_try[0], wifi_up_once[0], wifi_rst_n(),
                                     None if req_s[0] is None else mono_s() - req_s[0]) and not wifi_rst_blocked():
                     wifi_keep('restart')
-                    if leave_note('wifi.rst', {'boot': BOOT, 'tries': wifi_try[0], 'n': min(wifi_rst_n() + 1, 99)}):
+                    if leave_note('wifi.rst', {'boot': BOOT, 'tries': wifi_try[0], 'n': wifi_rst_next(wifi_rst_n(), wifi_up_once[0])}):
                         restart()  # (no note, no restart: the note is what spaces them out)
         if join[0] and join[0]['state'] == 'ok' and (not wlan.isconnected() or mono_s() >= ap_hold[0]):
             join[0] = None  # (that setup is over: never shown again as "connected" later)
