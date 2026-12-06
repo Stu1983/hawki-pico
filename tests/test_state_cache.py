@@ -53,7 +53,7 @@ ok(ui()['pending'] is False and len(opens) == 3, '5 s on: looked up again (the u
 clock[0] -= 50
 ok(ui() is not None and len(opens) == 4, 'the clock gone backwards: looked up, never an old copy kept for ever')
 ok(g['UPD_KEEP_S'] <= 5, "kept 5 s at most (each page asks every 10 s: never two answers from one look for the same page)")
-for where, n in (('core.py', 2), ('webreq.py', 2)):
+for where, n in (('core.py', 3), ('webreq.py', 2)):
     s = open(os.path.join(FW, where)).read()
     ok(s.count("update_info(True)['pending']") == n and "update_info()['pending']" not in s, where + ': every decision on "an update not yet confirmed" asks fresh')
 # ---- tado_view

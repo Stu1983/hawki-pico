@@ -112,7 +112,8 @@ def build(ver, notes, key, fw=FW):
     files = {}
     for n in sorted(os.listdir(fw)):
         p = os.path.join(fw, n)
-        if n in KEEP or not os.path.isfile(p) or not n.endswith(('.py', '.html', '.pem')):
+        if n in KEEP or n in GZ_PAGES or not os.path.isfile(p) or not n.endswith(('.py', '.html', '.pem')):  # (the big pages: only
+            # their compressed copies go out since v1.3.153, the Pico sends those to every browser: flash for updates)
             continue
         b = open(p, 'rb').read()
         files[n] = [hashlib.sha256(b).hexdigest(), len(b)]
@@ -165,8 +166,11 @@ def check_tag(tag):
         if hashlib.sha256(b).hexdigest() != sha or len(b) != size:
             bad.append(n)
     at_tag = {p.rsplit('/', 1)[1] for p in git('ls-tree', '--name-only', tag, 'firmware/').stdout.decode().split()}
-    extra = sorted(n for n in at_tag if n not in KEEP and n.endswith(('.py', '.html', '.pem')) and n not in m['files'])
+    extra = sorted(n for n in at_tag if n not in KEEP and n not in GZ_PAGES and n.endswith(('.py', '.html', '.pem')) and n not in m['files'])
     bad += ['%s (not in the manifest)' % n for n in extra]
+    for n in GZ_PAGES:  # (since v1.3.153 only their copies are signed: each copy at the tag is its page at the tag)
+        if n in at_tag and n not in m['files'] and git('show', '%s:firmware/%s' % (tag, n[:-5] + '.gz.html')).stdout != gz_bytes(git('show', '%s:firmware/%s' % (tag, n)).stdout):
+            bad.append('%s (its copy is not of it)' % n)
     g = {}
     bp = git('show', '%s:firmware/built.py' % tag)
     exec(bp.stdout.decode() if not bp.returncode else 'SRC = {}', g)

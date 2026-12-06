@@ -45,8 +45,8 @@ def refused(files, notes='n'):
 
 
 ok(refused({'app.py': b'x' * 1000, 'ui.html': b'y' * 2000}) is None, 'an ordinary release passes the Pico\'s own checks')
-e = refused({'app.py': b'x' * 1000, 'ui.html': b'y' * 200001})
-ok(e and 'ui.html' in e, 'a file over 200 KB: refused before publishing (%s)' % e)
+e = refused({'app.py': b'x' * 1000, 'tado.py': b'y' * 200001})
+ok(e and 'tado.py' in e, 'a file over 200 KB: refused before publishing (%s)' % e)
 e = refused({'app.py': b'x' * 1000, 'empty.py': b''})
 ok(e and 'empty.py' in e, 'an empty file: refused (%s)' % e)
 e = refused({'f%03d.py' % i: b'x' for i in range(130)})

@@ -2565,6 +2565,7 @@ async def update_guard():
     # pages work: a version that imports and joins the Wi-Fi but whose page is broken could never be updated again
     # from that page. Otherwise, after 10 minutes, put the old version back.
     if not update_info(True)['pending']:
+        drop_pages()
         try:  # a power cut during a download leaves its .new files (only load the updater if there are any)
             if any(n.endswith('.new') or n == 'upd.tmp' for n in os.listdir()):
                 import updater
@@ -2584,6 +2585,8 @@ async def update_guard():
                 good = False
             if good:
                 print('update confirmed', updater.commit())
+                if not update_info(True)['pending']:
+                    drop_pages()
                 return
             why = 'the web page of the new version is not working'
     import rollback
@@ -3122,30 +3125,43 @@ def takes_gzip(v):
 
 def gz_of(name):
     """The ready-compressed copy of a page (X.gz.html beside X.html, made by tools/release.py: the Pico can't compress),
-    if it is this page's: its own record of the size it unpacks to (gzip's last 4 bytes) is the page's size. A page put
-    on by hand loses its copy (PUT /file); one that changed some other way and kept its size is the release's to get right."""
+    if there is one that is gzip. Since v1.3.153 releases ship only these copies, and the copy is what every browser
+    gets: a plain page left beside it is an older release's (a rollback's to use) and goes once no update is waiting
+    (drop_pages). A page put on by hand loses its copy (PUT /file), so it is sent as it is."""
     g = name[:-5] + '.gz.html'
     try:
         n = os.stat(g)[6]
         if n < 18:
             return None
         with open(g, 'rb') as f:
-            if f.read(2) != b'\x1f\x8b':
-                return None
-            f.seek(n - 4)
-            t = f.read(4)
-        return g if t[0] | t[1] << 8 | t[2] << 16 | t[3] << 24 == os.stat(name)[6] else None
+            return g if f.read(2) == b'\x1f\x8b' else None
     except OSError:
         return None
+
+
+PAGES = ('ui.html', 'hist.html', 'common.js.html')
+
+
+def drop_pages():
+    """v1.3.153: a page with its compressed copy is kept only as that copy: 393 KB of flash back. An update needs room
+    for each changed file twice, and v1.3.152 (the dashboard, its script and core changed) was refused with 655 KB
+    free. Only with no update waiting to be confirmed: a rollback may put back a version that needs the pages."""
+    for n in PAGES:
+        try:
+            if gz_of(n) and os.stat(n):
+                os.remove(n)
+        except OSError:
+            pass
 
 
 async def send_page(w, name, ctype, inm='', gz=False):
     # the pages and common.js only change with an update: the browser keeps its copy and asks each time
     # (no-cache + ETag), and gets a tiny 304 instead of up to 87 KB over weak Wi-Fi when nothing changed.
-    # gz: the browser takes gzip: the ready-compressed copy goes instead (v1.3.101: the dashboard and its script
-    # 233 KB -> 82 KB, measured on the Pico: 3.6 s of a first load's 7 down to about 1.3)
-    g = gz_of(name) if gz else None
-    st = os.stat(name)  # (version, size and modified time: a file put on by maintenance, or swapped in by an update
+    # The ready-compressed copy goes (v1.3.101: the dashboard and its script 233 KB -> 82 KB, measured on the Pico:
+    # 3.6 s of a first load's 7 down to about 1.3); since v1.3.153 to everyone (gz: whether the request said it takes
+    # gzip: every browser does), as the plain pages aren't kept
+    g = gz_of(name)
+    st = os.stat(g or name)  # (version, size and modified time: a file put on by maintenance, or swapped in by an update
     tag = '"%s-%d-%d%s"' % (VERSION, st[6], st[8], 'z' if g else '')  # before the restart, gets a new tag; littlefs keeps mtimes, checked on the Pico)
     vary = 'Vary: Accept-Encoding\r\n'
     if inm and (tag in inm or inm.strip() == '*'):  # (a W/ weak tag or a list of them match too)

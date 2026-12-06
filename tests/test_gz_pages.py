@@ -15,8 +15,8 @@ def ok(c, m):
 
 src = open(os.path.join(ROOT, 'firmware', 'core.py')).read()
 src += '\n' + open(os.path.join(ROOT, 'firmware', 'webreq.py')).read()  # (and the request handler: webreq.py since v1.3.107)
-keep = [x for x in ast.parse(src).body if isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef)) and x.name in ('gz_of', 'send_page', 'send_file', 'takes_gzip', '_conn', '_rd', 'drained')]
-g = {'os': os, 'asyncio': asyncio, 'VERSION': '9.9.9', 'SEND_CHUNK': 4096, 'gc': __import__('gc')}
+keep = [x for x in ast.parse(src).body if isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef)) and x.name in ('gz_of', 'drop_pages', 'send_page', 'send_file', 'takes_gzip', '_conn', '_rd', 'drained')]
+g = {'os': os, 'asyncio': asyncio, 'VERSION': '9.9.9', 'SEND_CHUNK': 4096, 'gc': __import__('gc'), 'PAGES': ('ui.html', 'hist.html', 'common.js.html')}
 exec(compile(ast.Module(keep, []), 'core.py', 'exec'), g)
 
 
@@ -46,26 +46,22 @@ os.chdir(d)
 page = ('<!doctype html><title>t</title>' + 'some page text, again and again. ' * 4000).encode()
 open('ui.html', 'wb').write(page)
 h, body = get('ui.html', gz=True)
-ok('Content-Encoding' not in h and body == page, 'no compressed copy: the page as it is')
+ok('Content-Encoding' not in h and body == page, 'no compressed copy (a page put on by hand): the page as it is')
 open('ui.gz.html', 'wb').write(R.gz_bytes(page))
 h, body = get('ui.html', gz=True)
 ok('Content-Encoding: gzip' in h and 'Vary: Accept-Encoding' in h and gzip.decompress(body) == page and len(body) < len(page) // 3
    and 'Content-Length: %d' % len(body) in h, 'a browser that takes gzip: the compressed copy, a third of the size or less (%d of %d)' % (len(body), len(page)))
 tz = [x for x in h.split('\r\n') if x.startswith('ETag')][0].split(': ')[1]
 h2, body2 = get('ui.html')
-tp = [x for x in h2.split('\r\n') if x.startswith('ETag')][0].split(': ')[1]
-ok('Content-Encoding' not in h2 and body2 == page and tp != tz and 'Vary: Accept-Encoding' in h2, 'one that does not (the Pico checking its own page too): the page as it is, under another tag')
+ok('Content-Encoding: gzip' in h2 and body2 == body, 'v1.3.153: one that did not say it takes gzip gets the copy too (every browser does; the plain page is not kept)')
 h3, body3 = get('ui.html', inm=tz, gz=True)
 ok(h3.startswith('HTTP/1.0 304') and body3 == b'', 'asked again with its tag: a 304, nothing sent')
-h4, _ = get('ui.html', inm=tp, gz=True)
-ok(h4.startswith('HTTP/1.0 200') and 'gzip' in h4, "the plain copy's tag from a browser that takes gzip: sent again, compressed")
-open('ui.html', 'wb').write(page + b'<!-- changed by hand -->')
+open('ui.html', 'wb').write(page[:1000])
 h, body = get('ui.html', gz=True)
-ok('Content-Encoding' not in h and body.endswith(b'changed by hand -->'), "the page changed, its copy not: the copy isn't used (it unpacks to another size)")
-open('ui.gz.html', 'wb').write(b'not gzip at all, but long enough to look at')
-ok(g['gz_of']('ui.html') is None, 'a copy that is not gzip: not used')
-open('ui.gz.html', 'wb').write(b'\x1f\x8b')
-ok(g['gz_of']('ui.html') is None, 'a copy cut short: not used')
+ok('Content-Encoding: gzip' in h and gzip.decompress(body) == page, "an older release's plain page left beside the copy (releases ship only the copy since v1.3.153): the copy goes, never the old page")
+open('ui.html', 'wb').write(page)
+open('upd.pending', 'w').write('{}')
+g['update_info'] = lambda fresh=False: {'pending': os.path.exists('upd.pending')}
 ok("rm(name[:-5] + '.gz.html')" in src and src.index("rm(name[:-5] + '.gz.html')") < src.index("if name.endswith('.py'):  # a module put on by hand"),
    'a page put on by maintenance: its compressed copy removed')
 tg = g['takes_gzip']
@@ -87,6 +83,9 @@ with open(os.path.join(fw, 'ui.html'), 'ab') as f:
     f.write(b' ')
 ok(R.gz_stale(fw) == ['ui.html'], 'a page edited after: the release stops (its copy is stale)')
 ok(all(n[:-5] + '.gz.html' not in ('ui.html', 'hist.html', 'common.js.html') and (n[:-5] + '.gz.html').endswith('.html') for n in R.GZ_PAGES), 'names every updater takes (.html)')
+ok("n in KEEP or n in GZ_PAGES or" in open(os.path.join(ROOT, 'tools', 'release.py')).read(), 'the release signs only the copies of the big pages, never the pages themselves (v1.3.153)')
+rs = open(os.path.join(ROOT, 'tools', 'release.py')).read()
+ok("n not in KEEP and n not in GZ_PAGES and" in rs and "(its copy is not of it)" in rs, 'release.py --check: a tag that signs only the copies passes, and each copy must be of its page at the tag (Codex)')
 shutil.rmtree(d)
 print('\n%d failed' % fails if fails else '\nall passed')
 sys.exit(1 if fails else 0)
