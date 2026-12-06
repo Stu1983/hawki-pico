@@ -112,6 +112,30 @@ async def boiler_task():
 # through a link and code the page shows (tado's device code login); each night yesterday's report for every room,
 # and earlier days a few at a time, within tado's daily allowance.
 tado_st = {'pending': None, 'err': None, 'at': None, 'tok': None, 'busy': False, 'ran': None, 'now': None}
+NOWF = 'tadonow.json'  # each room now, as tado last said, kept across restarts: (at, {room: [temp, target, %, humidity]})
+NOW_KEEP_S = 6 * 3600  # (older than this after a restart: not shown as "now")
+
+
+def now_keep(nw):
+    tado_st['now'] = nw
+    try:
+        with open(NOWF + '.tmp', 'w') as f:
+            json.dump(nw, f)
+        os.rename(NOWF + '.tmp', NOWF)
+    except Exception as ex:
+        print('tado now keep', repr(ex))
+
+
+def now_load():
+    try:
+        with open(NOWF) as f:
+            if os.stat(NOWF)[6] > 8192:
+                return
+            at, rooms = json.load(f)
+        if isinstance(at, int) and isinstance(rooms, dict) and 0 <= time.time() - at < NOW_KEEP_S and all(k.isdigit() for k in rooms):  # (room ids only)
+            tado_st['now'] = (at, rooms)
+    except Exception:
+        pass
 
 
 _tv = [None, None]  # tado_view's part that comes from tado.json: what it was worked out for, and the figures
@@ -285,7 +309,7 @@ async def tado_fetch():
     try:
         rooms = await tado_rooms(s, today)  # tado X
         s['names'] = dict((str(r['id']), str(r.get('name') or r['id'])[:40]) for r in rooms)
-        tado_st['now'] = (int(time.time()), tado.now_parse(rooms))  # (each room now: the same answer)
+        now_keep((int(time.time()), tado.now_parse(rooms)))  # (each room now: the same answer)
         s['gen'] = 'x'
     except OSError as ex:
         if not str(ex).startswith('tado said 4'):  # (short of memory, a dropped connection: not a V3+ home. Only tado
@@ -681,11 +705,14 @@ async def tado_now():
     tado_st['now_try'] = int(time.time())  # (the attempt counts: one that fails waits a whole period, as one that works;
     await web_quiet()                      # the readings keep the time tado gave them)
     rooms = await tado_rooms(s, today)
-    tado_st['now'] = (int(time.time()), tado.now_parse(rooms))
+    now_keep((int(time.time()), tado.now_parse(rooms)))
 
 
 async def tado_task():
+    now_load()  # (each room as tado said before the restart, shown while the first fetch waits)
     await asyncio.sleep(60)
+    if tado_st['now'] is None:
+        now_load()  # (the clock not yet set at the first go: again)
     try:
         tado.kinds_file()  # (once: the rooms' kinds on their own, from where an older version kept them)
         gc.collect()
