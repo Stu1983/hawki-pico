@@ -62,7 +62,7 @@ blk = src[i:i + 600]
 ok('time.ticks_add(time.ticks_ms(), 60000)' in blk and blk.index("if not tried and time.time() > 1.7e9:") < blk.index('tried = True') < blk.index('now_load()') < blk.index('await asyncio.sleep(1)') and 'asyncio.sleep(60)' not in blk,
    'read back within a second of the clock being set, during the minute tado_task waits (it came only after the minute: seen on the Pico)')
 H = open(os.path.join(FW, 'hist.html')).read()
-ok("tiles2('r1S',[...(nw&&nw[0]!=null?[['Now'" in H and "]]:[]),['Asking the boiler'" in H, "the room's page: no Now tile at all when there is no reading (Stu)")
+ok("tiles2('r1S',[...(nw&&nw[0]!=null?[['Now'" in H and "]]:[]),['Below its target'" in H, "the room's page: no Now tile at all when there is no reading (Stu)")
 ok("(RN.at?'\\nas tado said at '" in H, '...and the tile always says when tado said it (one read back after a restart may be hours old: Codex)')
 print('\n%d failed' % fails if fails else '\nall passed')
 sys.exit(1 if fails else 0)

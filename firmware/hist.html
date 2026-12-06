@@ -176,8 +176,7 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);co
  <div class="mut key" style="margin-top:10px">
   <div><b>Now</b>: tado's latest reading, <span id="rmEvery">once an hour</span>.</div>
   <div><b>Bar</b>: time below target, against the room below longest.</div>
-  <div><b>Asking the boiler</b>: a wall thermostat asks for its whole zone, so its figure reads high beside a valve room's.</div>
-  <div><b>Valve just open</b>: keeping temperature without asking.</div>
+  <div><b>Calling for heat</b>: any call, 1 to 3 bars. Counted the same for valves and wall thermostats.</div>
  </div>
 </div>
 <h2>Oil by room</h2>
@@ -205,8 +204,8 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);co
  <div class="st" id="r1H"><div><div class="k">Warms up</div><div class="v">…</div><div class="n">&nbsp;</div></div><div><div class="k">Loses heat</div><div class="v">…</div><div class="n">&nbsp;</div></div><div><div class="k">Oil, last 30 days</div><div class="v">…</div><div class="n">&nbsp;</div></div></div>
  <div class="mut" style="margin-bottom:4px">Temperature against its target</div>
  <svg id="cr1" viewBox="0 0 640 200" role="img" aria-label="The room's temperature and its target over the days chosen"></svg>
- <svg id="cr2" viewBox="0 0 640 60" role="img" aria-label="When the room asked the boiler for heat, or kept its temperature with its valve slightly open"></svg>
- <div class="legend"><span><i class="l" style="border-color:var(--s2)"></i>Temperature</span><span><i class="l" style="border-color:var(--s1)"></i>Target</span><span><i style="background:var(--s1)"></i>Asking the boiler</span><span><i style="background:var(--s1);opacity:.3"></i>Keeping temperature</span></div>
+ <svg id="cr2" viewBox="0 0 640 60" role="img" aria-label="When the room called for heat, at any level"></svg>
+ <div class="legend"><span><i class="l" style="border-color:var(--s2)"></i>Temperature</span><span><i class="l" style="border-color:var(--s1)"></i>Target</span><span><i style="background:var(--s1)"></i>Calling for heat (1 to 3 bars)</span></div>
 </div>
 <h2>Schedule</h2>
 <div class="card"><div id="r1Sch"><div class="empty">Loading…</div></div><div class="mut" id="r1SchN" style="margin-top:6px"></div><div id="r1SchE"></div></div>
@@ -484,7 +483,7 @@ function drawRooms(){if(!TD||PG!=='rooms')return;if(!drawRooms.asked){drawRooms.
  const td=new Date(midnight(now)*1000),d1=Math.round(Date.UTC(td.getFullYear(),td.getMonth(),td.getDate())/86400000)-10957,by={};
  const nb=()=>({a:0,l:0,t:[],g:[],n:0,b:0,bn:0});
  for(const [d,rm,a,lw,tp,tg,bl] of TD.r){if(d<d1-nd||d>=d1)continue;const o=by[rm]||(by[rm]=nb());o.a+=a*60;o.l+=lw*60;o.n++;if(tp!=null)o.t.push(tp);if(tg!=null)o.g.push(tg);if(bl!=null){o.b+=bl*60;o.bn++}}
- const ids=new Set(Object.keys(TD.n).concat(Object.keys(by))),rows=[...ids].map(rm=>[rm,by[rm]||nb()]).sort((x,y)=>bd(y[1])-bd(x[1])||y[1].a+y[1].l-x[1].a-x[1].l||y[1].a-x[1].a),
+ const ids=new Set(Object.keys(TD.n).concat(Object.keys(by))),rows=[...ids].map(rm=>[rm,by[rm]||nb()]).sort((x,y)=>bd(y[1])-bd(x[1])||y[1].a+y[1].l-x[1].a-x[1].l),
   mx=Math.max(1,...rows.map(r=>bd(r[1])));
  /* (Stu, 2026-12-06, the third time round: ranked by the time each room spent BELOW ITS OWN TARGET, from its quarter hours: the one figure that compares a wall-thermostat room with a radiator-valve room. "Asking the boiler" (tado's MEDIUM/HIGH calls) cannot: a wall thermostat is the zone's controller and reports high calls where valve rooms report low ones for the same want of heat, so ranking by it puts the wall-thermostat rooms on top (v1.3.84, and again v1.3.146) though a valve room such as the coldest bedroom wants heat far longer. The total with the valve open at all (v1.3.88) is nearly all the time for every room. NEVER rank by asking again. Days from before v1.3.88 past the 15-minute month have no below-target figure) */
  {const ev=nowEvery(),e=$('rmEvery');if(ev&&e)e.textContent=ev}
@@ -504,8 +503,7 @@ function drawRooms(){if(!TD||PG!=='rooms')return;if(!drawRooms.asked){drawRooms.
   mk('div','',o.bn?'Below its target '+hm2(o.b/3600):'Below its target: not measured',z2);z2.appendChild(tr);mk('i','',null,tr).style.width=(100*Math.max(0,bd(o))/mx).toFixed(1)+'%';
   /* the days' other figures, a fact a line (Stu, 2026-12-05: one long wrapped sentence broke mid-fact on a phone; 2026-12-06: no "Heating on" total, no average temperature against an average of the targets, which is a temperature the room was never set to). Always the same two lines, so every tile is the same height */
   const rd=mk('div','mut rmd',null,d);
-  for(const ln of [(KN[rm]==='wall'?'Asking for its zone ':'Asking the boiler ')+hm2(o.a/3600),
-    'Valve just open, not asking '+hm2(o.l/3600)+(o.bn&&o.bn<o.n?' · target: '+o.bn+' of '+o.n+' days':'')])mk('div','rml','· '+ln,rd);
+  mk('div','rml','· Calling for heat '+hm2((o.a+o.l)/3600)+(o.bn&&o.bn<o.n?' · target: '+o.bn+' of '+o.n+' days':''),rd);  /* (Stu, 2026-12-06: the rooms comparable, never a wall thermostat "asking the most": tado's levels split by device, not by need - a wall thermostat (zone valve, on or off) reports 2-3 bars where valves report 1 bar for the same want of heat. Any level, 1-3 bars, counts the same for every kind of room) */
   t.appendChild(d)}
  drawOil();lossWhenSeen()}
 /* the Losing heat card works from every room's quarter hours (67 KB, ~2 s from the Pico): fetched and drawn once the card
@@ -634,9 +632,9 @@ async function roomPage(){const id=ROOM;$('r1Name').textContent=TD.n[id]||'Room 
  /* the days chosen on the Rooms list (its range buttons): the same figures as its tile */
  let nd=7;{const r=RGS.tdRooms;let k=r&&r.k;if(!k)try{k=localStorage.getItem('hawkiR_tdRooms')}catch(e){}if(['1','7','14','30','90','365'].includes(k))nd=+k}
  const per=(nd===1?'yesterday':nd===365?'last year':'last '+nd+' days')+(TD.rFrom&&dayNow()-nd<TD.rFrom?'\n(last '+RDAYS+' days only)':'');  /* (the older days couldn't be read: said on its own line) */
- let a=0,l=0,tt=[],gg=[];for(const [d,rm,x,lw,tp,tg] of TD.r){if(String(rm)!==id||d<d1-nd||d>=d1)continue;a+=x/60;l+=lw/60;if(tp!=null)tt.push(tp);if(tg!=null)gg.push(tg)}
+ let a=0,l=0,b=0,bn=0,dn=0,tt=[],gg=[];for(const [d,rm,x,lw,tp,tg,bl] of TD.r){if(String(rm)!==id||d<d1-nd||d>=d1)continue;dn++;a+=x/60;l+=lw/60;if(bl!=null){b+=bl/60;bn++}if(tp!=null)tt.push(tp);if(tg!=null)gg.push(tg)}
  const avg=L=>L.length?L.reduce((s,v)=>s+v,0)/L.length:null;
- tiles2('r1S',[...(nw&&nw[0]!=null?[['Now',nw[0].toFixed(1)+' °C',(nw[1]!=null?'set to '+nw[1]+' °C':'off')+(nw[2]?'\nheating '+nw[2]+'%':'')+(RN.at?'\nas tado said at '+new Date(RN.at*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):'')]]:[]),['Asking the boiler',hmS(a),per],['Keeping temperature',hmS(l),per],['Average temperature',avg(tt)!=null?avg(tt).toFixed(1)+' °C':'–',(avg(gg)!=null?'set '+avg(gg).toFixed(1)+' °C\n':'')+per]]);  /* (each note a fact a line: \n, shown by .st .n's pre-line) */
+ tiles2('r1S',[...(nw&&nw[0]!=null?[['Now',nw[0].toFixed(1)+' °C',(nw[1]!=null?'set to '+nw[1]+' °C':'off')+(nw[2]?'\nheating '+nw[2]+'%':'')+(RN.at?'\nas tado said at '+new Date(RN.at*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):'')]]:[]),['Below its target',bn?hmS(b):'–',bn?per+(bn<dn?'\nmeasured on '+bn+' of '+dn+' days':''):'not measured'],['Calling for heat',hmS(a+l),per+'\nany call, 1 to 3 bars'],['Average temperature',avg(tt)!=null?avg(tt).toFixed(1)+' °C':'–',(avg(gg)!=null?'set '+avg(gg).toFixed(1)+' °C\n':'')+per]]);  /* (each note a fact a line: \n, shown by .st .n's pre-line) */
  const lm=d=>{const x=new Date((946684800+d*86400)*1000);return new Date(x.getUTCFullYear(),x.getUTCMonth(),x.getUTCDate())/1000};  /* (the day's local midnight: what midnight() snaps to, summer time too) */
  const first15=q.T.length?q.T[0][0]:now,daily=TD.r.filter(r=>String(r[1])===id).map(r=>[lm(r[0]),r[4],r[5]]).sort((x,y)=>x[0]-y[0]);
  const first=Math.min(first15,daily.length?daily[0][0]:now),fine=span=>span<=32*DAY;
@@ -648,10 +646,10 @@ async function roomPage(){const id=ROOM;$('r1Name').textContent=TD.n[id]||'Room 
    return{unit:'°C',ymin:lo,series:[{kind:'line',color:'var(--s1)',pts:G,gap:res==='q'?8*DAY:3*DAY,sw:2,dash:res==='q'?'':'4 3'},{kind:'line',color:'var(--s2)',pts:T,gap:res==='q'?2*H:3*DAY,sw:2}],empty:'Nothing for these days (15 minutes are kept for a month)',
     snap:t=>res==='q'?Math.round(t/900)*900:midnight(t),
     tip:t=>{const p=(res==='q'?q.T.find(x=>Math.abs(x[0]-t)<450):daily.find(x=>x[0]===t));if(!p)return null;let g=null;if(res==='q'){const c=q.G.find(x=>x[0]<=t&&t<x[2]);g=c?(c[1]===255?'off':(c[1]/4-10)+' °C'):null}else g=p[2]!=null?p[2].toFixed(1)+' °C':null;
-     const c=res==='q'?q.C.find(x=>x[0]<=t&&t<x[2]):null;return[(p[1]!=null?p[1].toFixed(1)+' °C':'–')+(g?' · target '+g:''),(res==='q'?fmtDT(t):fmtD(t)+' (the day\'s average)')+(c&&c[1]?' · '+['','keeping temperature (valve slightly open)','asking the boiler','asking the boiler (high)'][c[1]]:'')]}}}},sp));
- TC('cr2',Object.assign({h:60,std:(v0,v1,res)=>{const A=[],Lw=[];if(res==='q'){for(const c of q.C){if(!c[1]||c[2]<v0||c[0]>v1)continue;for(let t=c[0];t<c[2];t+=900)(c[1]>=2?A:Lw).push([t,1])}}
-   else for(const [d,rm,x,lw] of TD.r){if(String(rm)!==id)continue;const t=lm(d),dl=(lm(d+1)-t)/60;if(t<v0-DAY||t>v1)continue;A.push([t,x/dl]);Lw.push([t,lw/dl])}  /* (the day's own length: 23 or 25 hours when the clocks change) */
-   return{unit:'',ymax:1,noY:true,series:[{kind:'stack',color:'var(--s1)',pts:A,w:res==='q'?900:DAY},{kind:'stack',color:'var(--s1)',op:.3,pts:Lw,w:res==='q'?900:DAY}],empty:' '}},norow:true},sp));
+     const c=res==='q'?q.C.find(x=>x[0]<=t&&t<x[2]):null;return[(p[1]!=null?p[1].toFixed(1)+' °C':'–')+(g?' · target '+g:''),(res==='q'?fmtDT(t):fmtD(t)+' (the day\'s average)')+(c&&c[1]?' · calling for heat ('+c[1]+(c[1]>1?' bars)':' bar)'):'')]}}}},sp));
+ TC('cr2',Object.assign({h:60,std:(v0,v1,res)=>{const A=[];if(res==='q'){for(const c of q.C){if(!c[1]||c[2]<v0||c[0]>v1)continue;for(let t=c[0];t<c[2];t+=900)A.push([t,1])}}
+   else for(const [d,rm,x,lw] of TD.r){if(String(rm)!==id)continue;const t=lm(d),dl=(lm(d+1)-t)/60;if(t<v0-DAY||t>v1)continue;if(dl>0)A.push([t,Math.min(1,(x+lw)/dl)])}  /* (the day's own length: 23 or 25 hours when the clocks change) */
+   return{unit:'',ymax:1,noY:true,series:[{kind:'stack',color:'var(--s1)',pts:A,w:res==='q'?900:DAY}],empty:' '}},norow:true},sp));
  roomHeatShow(id);roomSched(id)}
 async function roomSched(id){if(!RS){RS=await fetch('/api/tado?f=s').then(r=>r.ok?r.json():{}).catch(()=>({}))}if(ROOM!==id)return;const box=$('r1Sch'),bl=RS&&RS[id];box.textContent='';
  if(!bl||!bl.length){box.innerHTML='<div class="empty">No schedule read yet (it comes '+schEvery()+', at night, or read it now).</div>';$('r1SchN').textContent='';const E0=$('r1SchE');delete E0.dataset.open;schedBtns(id,true);return}  /* (read it now, but not changed: there is nothing known to start from) */

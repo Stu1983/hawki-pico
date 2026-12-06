@@ -18,13 +18,18 @@ i = H.index('function drawRooms()')
 D = H[i:H.index('drawOil();lossWhenSeen()}', i)]
 D = re.sub(r'/\*.*?\*/', '', D, flags=re.S)  # (what runs, not what the comments say)
 m = re.search(r"\.sort\(\(x,y\)=>(.*?)\),\s*mx=Math\.max\(1,\.\.\.rows\.map\(r=>(.*?)\)\);", D, re.S)
-ok(bool(m) and m.group(1) == 'bd(y[1])-bd(x[1])||y[1].a+y[1].l-x[1].a-x[1].l||y[1].a-x[1].a' and m.group(2) == 'bd(r[1])' and 'function bd(o){return o.bn?o.b/o.bn:-1}' in H,
+ok(bool(m) and m.group(1) == 'bd(y[1])-bd(x[1])||y[1].a+y[1].l-x[1].a-x[1].l' and m.group(2) == 'bd(r[1])' and 'function bd(o){return o.bn?o.b/o.bn:-1}' in H,
    'ranked by the time below its own target (then any call for heat, then asking); the bar against the room below longest')
 ok("o.bn?'Below its target '+hm2(o.b/3600):'Below its target: not measured',z2)" in D and "style.width=(100*Math.max(0,bd(o))/mx)" in D and "'lo'" not in D and 'o.a/mx' not in D, "the tile's headline is the time below target, its bar that alone")
 ok('% of the heating' not in H and 'Heating on ' not in D and 'share of the heating' not in H, 'no "Heating on" total and no share of it anywhere')
 ok("'Average '" not in D and 'against ' not in D and 'avg(' not in D, 'no average temperature against an average target in the list')
-ok(D.count("mk('div','rml'") == 1 and "(KN[rm]==='wall'?'Asking for its zone ':'Asking the boiler ')+hm2(o.a/3600)" in D and "'Valve just open, not asking '" in D, 'two more facts, a line each, on every tile (the same height)')
-ok("Asking for its zone" in D and 'reads high beside a valve room' in H, "a wall thermostat's asking figure says it is for its whole zone, and the key says why it reads high")
+ok(D.count("mk('div','rml'") == 1 and "mk('div','rml','· Calling for heat '+hm2((o.a+o.l)/3600)" in D, 'one more fact on every tile, the same for every room: calling for heat at any level (the same height)')
+RP = H[H.index('/* the days chosen on the Rooms list'):H.index('roomHeatShow(id);roomSched(id)}')]
+ok(not any(w in D + RP for w in ("'Asking the boiler", "Asking for its zone", "Valve just open", "'Keeping temperature", "asking the boiler (high)")) and '<b>Asking the boiler</b>' not in H and 'Calling for heat</b>: any call, 1 to 3 bars' in H,
+   "Stu: rooms comparable: nowhere on the list or a room's page is a room shown 'asking the boiler' (a wall thermostat reports 2-3 bars where valves report 1 for the same need)")
+ok("bn<dn?'\\nmeasured on '+bn+' of '+dn+' days'" in RP and "if(dl>0)A.push([t,Math.min(1,(x+lw)/dl)])" in RP, "the room's page says on how many days below target was measured; its daily bars never past full (a 25-hour day) nor NaN (Codex)")
+ok("['Below its target',bn?hmS(b):'–'" in RP and "['Calling for heat',hmS(a+l)" in RP and "(c[1]>=2?A:Lw)" not in RP,
+   "the room's page: below its target and calling for heat (any level) in its tiles; its strip one shade for any call")
 ok('Rooms by time below their own target temperature. Most first.' in H and '<b>Bar</b>: time below target, against the room below longest.' in H and 'Light bar' not in H and 'by time asking' not in H, 'the card and its key say the same')
 # the ranking itself, as the page's own expression, on rooms like Stu's
 rooms = [('wall A', 41700, 18720, 40500), ('wall B', 39420, 64440, 45900), ('wall C', 25800, 19320, 33300), ('valves K', 22320, 90900, 64800),
