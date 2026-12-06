@@ -5,7 +5,8 @@ python3 case/make_case.py  ->  case/out/*.stl and hawki_case.3mf (needs trimesh,
 Base: the board sits on 4 pegs 10 mm up (room for soldered headers underneath): short pins on one diagonal line it up,
 two M2 self-tapping screws on the other hold it down. USB opening at one end, two screw ears to fix it to a wall or
 beam. Lid: a skirt that overlaps the top of the base wall, with a V ridge that snaps into a V groove (the same
-fit as the popular Raspberry Pi Pico case: thin overlapping walls flex, nothing sticks out to break; no posts), a hole over the BOOTSEL button (hold it 5 s with a pen to clear a forgotten PIN), raised text.
+fit as the popular Raspberry Pi Pico case: thin overlapping walls flex, nothing sticks out to break; no posts), a flexible
+button over BOOTSEL (hold it 5 s to clear a forgotten PIN), text inlaid flush, and a key so it only goes on one way round.
 All sizes in mm; change them below.
 """
 import os
@@ -58,7 +59,12 @@ TIE_W, TIE_H = 2.6, 5.2                        # tie slot, on its side (ties up 
 TAB_W, TAB_LEN, TAB_TIP, SLOT = 7.0, 12.0, 2.5, 0.8   # width, hinge to tip, tip past the button centre, slot round it
 TAB_T = 1.44                                   # tongue thickness (the lid is thinned under it)
 NUB_R, NUB_GAP, NUB_CH = 1.2, 0.2, 0.48        # plunger radius, gap above the actuator, tip chamfer
-INLAY = 0.6                                    # text/logo inlaid flush into the lid face, this deep (3 layers at 0.2)
+INLAY = 1.0                                    # text/logo inlaid flush into the lid face, this deep (5 layers at 0.2): half
+                                               # the lid's thickness, so the second colour is solid, not see-through
+# a key so the lid only goes on one way round (it fitted either way: the button and LED hole then sit at the wrong end):
+# a lump on the shoulder of the base's stepped wall at the far end from the USB, near one corner, and a notch for it
+# in the lid's skirt. The other way round the lump meets solid skirt and the lid stands KEY_H proud.
+KEY_Y, KEY_W, KEY_H, KEY_CLR = 3.6, 2.4, 2.0, 0.2   # from the long edge, width, height, clearance each side and above
 
 IN_L = PCB_L + 2 * GAP + USB_OVER
 IN_W = PCB_W + 2 * GAP
@@ -168,6 +174,7 @@ def base():
     for side in (0, 1):
         body = D(body, prism_yz(Polygon([(st - 0.01, zm - SNAP_H), (st + SNAP_D, zm), (st - 0.01, zm + SNAP_H)]),
                                 OUT_L / 2 - SNAP_LEN / 2 - 1, OUT_L / 2 + SNAP_LEN / 2 + 1, side))
+    body = U(body, box(OUT_L - st - 0.1, KEY_Y, BASE_H - SKIRT - 0.1, OUT_L, KEY_Y + KEY_W, BASE_H - SKIRT + KEY_H))   # the lid's key
     top = FLOOR + UNDER                       # the board's underside
     posts, pilots = [], []
     for i, (x, y) in enumerate(holes):
@@ -241,7 +248,8 @@ def lid():
     thin = extrude(tongue.buffer(SLOT, resolution=32), -LIP - 1, LIP + 1 + TOP - TAB_T)   # thin the lid under the tongue
     body = D(body, extrude(slot, -LIP - 1, LIP + TOP + 2), thin,
              cyl(X0 + LED_X, Y0 + LED_Y, -LIP - 1, TOP + 1, LED_D),
-             box(-1, Y0 + PCB_W / 2 - PLUG_W / 2 - 0.5, -LIP - 1, WALL + c + 0.01, Y0 + PCB_W / 2 + PLUG_W / 2 + 0.5, 0.01))
+             box(-1, Y0 + PCB_W / 2 - PLUG_W / 2 - 0.5, -LIP - 1, WALL + c + 0.01, Y0 + PCB_W / 2 + PLUG_W / 2 + 0.5, 0.01),
+             box(OUT_L - SKIRT_T - 0.5, KEY_Y - KEY_CLR, -SKIRT - 1, OUT_L + 1, KEY_Y + KEY_W + KEY_CLR, -SKIRT + KEY_H + KEY_CLR))   # the key's notch
     nub_bot = -OVER + BOOTSEL_TOP + NUB_GAP        # lid underside is z 0; the board's component face is z -OVER
     nub = U(cyl(bx, by, nub_bot + NUB_CH, TOP - TAB_T + 0.01, 2 * NUB_R), cone(bx, by, nub_bot, nub_bot + NUB_CH + 0.01, 2 * (NUB_R - NUB_CH), 2 * NUB_R))
     body = U(body, nub)
