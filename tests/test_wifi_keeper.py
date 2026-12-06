@@ -4,7 +4,7 @@ came about on the Pico), later each time, and not under somebody using its pages
 import ast, asyncio, json, os, sys, tempfile, types, binascii
 src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'firmware', 'core.py')).read()
 tree = ast.parse(src)
-names = ('wifi_keeper', 'wifi_keeper_run', 'wifi_err', 'wifi_restart_check', 'wifi_broke', 'wifi_stuck_due', 'wifi_stuck_check', 'WIFI_STUCK_S', 'WIFI_FILE', 'WIFI_RST_TRIES', 'WIFI_QUIET_S', 'req_s', 'wifi_dbg', 'wifi_up_once', 'wifi_rst_prev', 'wifi_kept', 'wifi_fail', 'wifi_keep', 'wifi_said',
+names = ('wifi_keeper', 'WIFI_SLOW_MS', 'WIFI_SLOW_RST', 'wifi_slow_n', 'wifi_slow', 'wifi_keeper_run', 'wifi_err', 'wifi_restart_check', 'wifi_broke', 'wifi_stuck_due', 'wifi_stuck_check', 'WIFI_STUCK_S', 'WIFI_FILE', 'WIFI_RST_TRIES', 'WIFI_QUIET_S', 'req_s', 'wifi_dbg', 'wifi_up_once', 'wifi_rst_prev', 'wifi_kept', 'wifi_fail', 'wifi_keep', 'wifi_said',
          'wifi_restart_due', 'wifi_try', 'wifi_joined', 'wifi_rst_blocked', 'wifi_rst_n', 'wifi_rst_next', 'note_seen', 'wifi_seen', 'SEEN_S', 'aps_of', 'best_ap', 'STICK_DB', 'pick_ap', 'keep_ap',
          'keeper_hit', 'join_wifi', 'joining', 'join', 'ap_hold', 'ap_channel', 'ap_on', 'boot_grace_over', 'leave_note', 'AP_NAME', 'AP_PASSWORD', 'setup_restart_ok')
 
@@ -17,13 +17,13 @@ class Reset(BaseException):
     pass
 
 
-def drive(scan, prev=None, most=800, req=None, connect_at=None, broken=None, led_broken=None, blocked=False):
+def drive(scan, prev=None, most=800, req=None, connect_at=None, broken=None, led_broken=None, blocked=False, slow=None, held=None, late=False):
     os.chdir(tempfile.mkdtemp())
     clock = [0]
     log = []
 
     async def nap(s):
-        clock[0] += s
+        clock[0] += s + (held(clock[0]) if held else 0)  # (held: another task keeping the loop to itself)
         if clock[0] > most * 25:
             raise Reset('gave up')
 
@@ -36,7 +36,10 @@ def drive(scan, prev=None, most=800, req=None, connect_at=None, broken=None, led
         def scan(self): clock[0] += 2; return scan(clock[0], AP.on)
         def connect(self, *a, **k): log.append('connect')
         def disconnect(self): pass
-        def isconnected(self): return connect_at is not None and clock[0] >= connect_at and clock[0] < connect_at + 60
+        def isconnected(self):
+            if late and clock[0] > 20 and g['wifi_dbg']:
+                return True  # (the join comes just as the try is given up)
+            return connect_at is not None and clock[0] >= connect_at and clock[0] < connect_at + 60
         def status(self, *a): return 1
         def ifconfig(self, *a): return ('0.0.0.0',) * 4
 
@@ -52,10 +55,10 @@ def drive(scan, prev=None, most=800, req=None, connect_at=None, broken=None, led
         raise Reset('restart')
     g = {**__import__('_phstub').STUB, 'binascii': binascii, 'json': json, 'os': os, 'print': lambda *a: None, 'open': open,
          'asyncio': types.SimpleNamespace(sleep=nap), 'network': types.SimpleNamespace(), 'wlan': Wlan(), 'ap': Ap(),
-         'led': types.SimpleNamespace(toggle=lambda: (_ for _ in ()).throw(OSError(110)) if led_broken and led_broken(clock[0]) else None, value=lambda v: None), 'net_apply': lambda: None,
+         'led': types.SimpleNamespace(toggle=lambda: (_ for _ in ()).throw(OSError(110)) if led_broken and led_broken(clock[0]) else clock.__setitem__(0, clock[0] + (slow(clock[0]) if slow else 0)), value=lambda v: None), 'net_apply': lambda: None,
          'cfg': {'ssid': 'Home', 'pw': 'pw', 'tanks': {}}, 'save_cfg': lambda c: None, 'mono_s': lambda: clock[0], 'installing': [False],
          'BOOT': 5, 'VERSION': 'x', 'restart': restart, 'hx': lambda b: 'abcd', 'machine': types.SimpleNamespace(unique_id=lambda: b'1234'),
-         'time': types.SimpleNamespace(time=lambda: 1795400000), 'update_info': lambda fresh=False: {'pending': False}}
+         'time': types.SimpleNamespace(time=lambda: 1795400000, ticks_ms=lambda: int(clock[0] * 1000) & 0x3fffffff, ticks_diff=lambda a, b: ((a - b + 0x20000000) & 0x3fffffff) - 0x20000000), 'update_info': lambda fresh=False: {'pending': False}}
     exec(compile(ast.Module([n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name in names
                              or isinstance(n, ast.Assign) and any(getattr(t, 'id', '') in names for t in n.targets)], []), 'core.py', 'exec'), g)
     g['wifi_rst_prev'][0] = prev
@@ -137,6 +140,30 @@ for _ in range(50):
 ok(writes == [], 'the note that spaces the restarts cannot be written: no restart, and the record is not written at every try either (Codex)')
 ks = src[src.index('async def wifi_keeper():'):src.index('async def wifi_keeper_run():')]
 ok('except Exception as ex:' in ks and 'wifi_broke(ex)' in ks and 'await asyncio.sleep(10)' in ks and 'BaseException' not in ks, 'the keeper: every error caught here (not left to the task restarter and its growing waits)')
+
+# a radio that answers, but takes many seconds over every call (2026-12-06, on record: 2 tries in 20 minutes, no error)
+r = drive(lambda t, ap: [HOME], slow=lambda t: 30)
+ok(r[0] == 'restart' and r[2] == 1 and 20 < r[1] <= 100 and r[4] == {'boot': 5, 'tries': 1, 'n': 1} and r[6]['why'] == 'slow' and r[6]['slow'] == 1,
+   'every look at the radio taking 30 s: the first try given up and the Pico restarted (%d s, %d try), the record says slow' % (r[1], r[2]))
+r = drive(lambda t, ap: [HOME], slow=lambda t: 30, prev={'n': 2})
+ok(r[0] == 'restart' and r[4]['n'] == 3 and r[1] <= 100, '...again at the start after two such restarts')
+r = drive(lambda t, ap: [HOME], slow=lambda t: 30, prev={'n': 3}, most=2000)
+ok(r[0] == 'restart' and r[6]['why'] == 'restart' and r[2] >= 400, '...after three in a row no more for slowness: the spaced-out rule only (%d tries, %d min)' % (r[2], r[1] // 60))
+r = drive(lambda t, ap: [HOME], slow=lambda t: 30, blocked=True, most=40)
+ok(r[0] == 'gave up', '...never during an install or an unconfirmed update\'s later starts')
+r = drive(lambda t, ap: [HOME], slow=lambda t: 30, req=lambda t: t < 600)
+ok(r[0] == 'restart' and 880 <= r[1] <= 1000 and r[6]['why'] == 'slow', '...nor under somebody using its pages (Codex): 5 quiet minutes first (%d s)' % r[1])
+r = drive(lambda t, ap: [HOME], slow=lambda t: 30 if 200 < t < 400 else 0, connect_at=100)
+ok(r[0] == 'restart' and r[6]['why'] == 'slow' and r[6]['slow'] == 2 and 200 < r[1] < 420, 'a Pico that was on the Wi-Fi, lost it, and whose radio then goes slow: the second slow try in a row restarts it (%d s)' % r[1])
+r = drive(lambda t, ap: [HOME], slow=lambda t: 30 if 200 < t < 250 else 0, connect_at=100, most=60)
+ok(r[0] == 'gave up' and r[7]['wifi_slow_n'][0] == 0, '...one slow try and then ordinary ones: no restart, the count cleared')
+r = drive(lambda t, ap: [HOME], slow=lambda t: 0.5)
+ok(r[0] == 'restart' and r[6]['why'] == 'restart' and r[2] == 9, 'a radio merely sluggish (half a second a look, 10 s a try): not slow by this rule; the ordinary 9 tries (%d s)' % r[1])
+r = drive(lambda t, ap: [HOME], held=lambda t: 59 if t < 300 else 0)
+ok(r[0] == 'restart' and r[6]['why'] == 'restart' and r[6]['slow'] == 0, 'another task holding the loop for a minute at a time while the radio answers at once (Codex): not the radio, no restart for slowness (%s)' % (r[6]['why'],))
+r = drive(lambda t, ap: [HOME], slow=lambda t: 30, late=True, most=3)
+ok(r[0] == 'gave up' and r[7]['wifi_up_once'][0] and 'wifi.rst' not in r[3], 'a slow try, and the join there after all when looked at once more (Codex): no restart, joined')
+
 
 # whatever the reason: 20 minutes up, never on the Wi-Fi, hardly a try counted -> the keeper is not running
 g = drive(lambda t, ap: [HOME], most=1)[7]

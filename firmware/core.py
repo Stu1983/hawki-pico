@@ -1135,6 +1135,7 @@ def wifi_joined():
     if wifi_try[0] >= 4:
         wifi_keep('joined')
     wifi_try[0] = wifi_kept[0] = 0
+    wifi_slow_n[0] = 0
     wifi_up_once[0] = True
     del wifi_dbg[:]
 
@@ -1160,7 +1161,7 @@ def wifi_rst_blocked():
 def wifi_keep(why=None):
     try:
         with open(WIFI_FILE, 'w') as f:
-            json.dump({'boot': BOOT, 'v': VERSION, 'tries': wifi_try[0], 'up_once': wifi_up_once[0], 'why': why, 'n': wifi_rst_n(), 'err': wifi_err[0], 'errs': wifi_err[1], 'log': wifi_dbg}, f)
+            json.dump({'boot': BOOT, 'v': VERSION, 'tries': wifi_try[0], 'up_once': wifi_up_once[0], 'why': why, 'n': wifi_rst_n(), 'err': wifi_err[0], 'errs': wifi_err[1], 'slow': wifi_slow_n[0], 'log': wifi_dbg}, f)
     except Exception as ex:
         print('wifi note', ex)
 
@@ -1202,6 +1203,26 @@ def wifi_restart_due(tries, up_once, n, idle):
 
 
 WIFI_STUCK_S = 1200
+WIFI_SLOW_MS = 20000  # (in one try, the 20 looks at the radio, whether it is on and the light, take a few ms together)
+WIFI_SLOW_RST = 3  # (restarts in a row for it at most: after that the slower rules, WIFI_RST_TRIES and WIFI_STUCK_S)
+wifi_slow_n = [0]  # tries in a row that took over WIFI_SLOW_S
+
+
+def wifi_slow():
+    """A failed try whose looks at the radio took over WIFI_SLOW_MS between them (only the calls themselves are timed:
+    another task holding the loop up is not the radio): the radio chip is answering, but each call into it takes many seconds
+    (2026-12-06, on record: after a restart the first scan heard the network, the first join failed, and then two
+    tries took 20 minutes; no error, the loop still turning, the light dark). Nothing gets better from waiting: a
+    restart at once if this start has never been on the Wi-Fi (the second such try in a row if it has), unless
+    WIFI_SLOW_RST starts in a row were already restarts for the Wi-Fi, an install or unconfirmed update is under way, or somebody has used its pages in the last WIFI_QUIET_S."""
+    wifi_slow_n[0] += 1
+    idle = None if req_s[0] is None else mono_s() - req_s[0]
+    if idle is not None and 0 <= idle < WIFI_QUIET_S:
+        return  # (somebody is using its pages, the setup network's: a radio that serves them is not that ill)
+    if (not wifi_up_once[0] or wifi_slow_n[0] >= 2) and wifi_rst_n() < WIFI_SLOW_RST and not wifi_rst_blocked():
+        if leave_note('wifi.rst', {'boot': BOOT, 'tries': wifi_try[0], 'n': wifi_rst_n() + 1}):
+            wifi_keep('slow')
+            restart()
 wifi_err = [None, 0]  # the keeper's own last error, and how many it has had this start
 
 
@@ -1267,6 +1288,7 @@ async def wifi_keeper_run():
             await try_join(join[0])
         if cfg.get('ssid') and not wlan.isconnected():
             heard, ours = -1, 0
+            ms = 0  # (the time the looks at the radio themselves take, this try)
             try:
                 wlan.disconnect()  # (a connect still under way from the last try: never a second on top)
                 net_apply()
@@ -1293,16 +1315,27 @@ async def wifi_keeper_run():
             for _ in range(20):
                 if joining():
                     break  # (the setup screen's network goes first; try_join drops this attempt)
-                if wlan.isconnected():
+                t_r = time.ticks_ms()
+                on = wlan.isconnected()
+                ms += time.ticks_diff(time.ticks_ms(), t_r)
+                if on:
                     print('wifi ok', wlan.ifconfig())
                     wifi_joined()  # (the count is of failed tries in a row; and it has been on the Wi-Fi this start)
                     ntp_wait[0] = ntp_wait[1] = 0  # (a fresh join: try straight away)
                     await ntp_sync()
                     break
+                if ms > WIFI_SLOW_MS:
+                    break  # (each call into the radio taking seconds: no point in the rest of them)
+                t_r = time.ticks_ms()
                 led.toggle()
+                ms += time.ticks_diff(time.ticks_ms(), t_r)
                 await asyncio.sleep(0.5)
             if not wlan.isconnected() and not joining():
                 wifi_fail(heard, ours, keeper_hit[0])
+                if ms <= WIFI_SLOW_MS:
+                    wifi_slow_n[0] = 0
+                elif not wlan.isconnected():  # (looked at once more: a join that came at the last moment is no restart)
+                    wifi_slow()
                 wifi_restart_check()
         if join[0] and join[0]['state'] == 'ok' and (not wlan.isconnected() or mono_s() >= ap_hold[0]):
             join[0] = None  # (that setup is over: never shown again as "connected" later)
