@@ -9,7 +9,7 @@ import ast, json, os, subprocess, time, types
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 src = open(os.path.join(ROOT, 'firmware', 'core.py')).read()
 tree = ast.parse(src)
-names = ('forecasts', 'fc_saved', 'FC_FILE', 'num', 'set_forecast', 'order_by', 'REFILL_L', '_level_now', 'MODES', 'mode_of', 'reserve_of', 'active_tanks', 'order_by_iso')
+names = ('forecasts', 'fc_saved', 'FC_FILE', 'num', 'set_forecast', 'order_by', 'REFILL_L', '_level_now', 'MODES', 'mode_of', 'reserve_of', 'active_tanks', 'order_by_iso', '_ob')
 fails = 0
 
 
@@ -115,5 +115,61 @@ ok(g['order_by_iso'](M, g['cfg']['tanks'][M]) < later, 'the tank\'s own reorder 
 g['cfg']['tanks'][M]['reserve_l'] = 200
 g['cfg']['tanks'][A2]['mode'] = 'standby'  # Tank 2 back in: the all-tanks forecast was made without it
 ok(g['order_by_iso'](M, g['cfg']['tanks'][M]) == iso, 'a tank switched back in: the old all-tanks forecast no longer applies')
+# v1.3.139: the answer kept while the forecast, level, reading and reserve are what they were (every state asks): the
+# same as worked out afresh, whichever of them changes, in any order
+import random
+rnd = random.Random(5)
+real_ob, calls = g['order_by'], [0]
+
+
+def counted(*a):
+    calls[0] += 1
+    return real_ob(*a)
+
+
+g['order_by'] = counted
+lv = {M: (400.0, clock[0] + 7200), A2: (5.0, clock[0] + 7200)}
+g['level_now'] = lambda m, t: lv[m]
+same, n_kept = True, 0
+for _ in range(1500):
+    k = rnd.randrange(9)
+    if k == 0:
+        lv[M] = (rnd.choice((400.0, 380.5, 150.0, 900.0)), lv[M][1])
+    elif k == 1:
+        lv[M] = (lv[M][0], clock[0] + rnd.choice((7200, 86400 * 3, -5, 86400 * 500)))
+    elif k == 2:
+        g['cfg']['tanks'][M]['reserve_l'] = rnd.choice((200, 395, 100))
+    elif k == 3:
+        g['forecasts'][M] = {'t0': clock[0], 'cur': 410, 'cum': [rnd.choice((10.0, 2.0)) * (i + 1) for i in range(400)], 'at': rnd.randint(1, 5)}
+    elif k == 4:
+        g['forecasts']['all'] = {'t0': clock[0], 'cur': 405, 'cum': [1.0 * (i + 1) for i in range(400)], 'at': rnd.randint(1, 5), 'tanks': rnd.choice(([M], [M, A2]))}
+    elif k == 5:
+        g['cfg']['tanks'][A2]['mode'] = rnd.choice(('off', 'standby', 'use'))
+    elif k == 6:
+        g['forecasts'].pop(rnd.choice((M, 'all')), None)
+    elif k == 7:
+        lv[A2] = (rnd.choice((5.0, 300.0)), clock[0] + 7200)
+    for mac in (M, A2):
+        n0 = calls[0]
+        got = g['order_by_iso'](mac, g['cfg']['tanks'][mac])
+        n_kept += calls[0] == n0 and got is not None
+        kept = dict(g['_ob'])
+        g['_ob'].clear()
+        fresh = g['order_by_iso'](mac, g['cfg']['tanks'][mac])
+        g['_ob'].clear()
+        g['_ob'].update(kept)
+        if got != fresh:
+            same = False
+            print('   differs', mac, got, fresh)
+n0 = calls[0]
+for _ in range(50):
+    g['order_by_iso'](M, g['cfg']['tanks'][M])
+ok(same and n_kept > 300 and calls[0] == n0, 'order_by_iso: 1,500 changes of level, reading, reserve, forecasts and modes: always what it is worked out afresh; nothing changed, nothing worked out again (%d answers from the last)' % n_kept)
+for i in range(12):
+    g['cfg']['tanks']['m%d' % i] = {'reserve_l': 200}
+    lv['m%d' % i] = (400.0, clock[0] + 7200)
+    g['forecasts']['m%d' % i] = g['forecasts'].get(M) or {'t0': clock[0], 'cur': 410, 'cum': [10.0] * 400, 'at': 1}
+    g['order_by_iso']('m%d' % i, g['cfg']['tanks']['m%d' % i])
+ok(len(g['_ob']) <= 8, 'order_by_iso: what is kept never grows past 8 tanks (%d)' % len(g['_ob']))
 print('all ok' if not fails else '%d FAILED' % fails)
 raise SystemExit(1 if fails else 0)

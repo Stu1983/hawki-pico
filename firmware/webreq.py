@@ -9,19 +9,20 @@ again). Runs on MicroPython (the Pico) only.
 import asyncio, binascii, gc, json, os, struct, sys, time
 
 NAMES = ('BOOT', 'BadRequest', 'CACHE_V', 'HOSTNAME', 'ICON_PATHS', 'KA_IDLE_MS', 'KA_MOST', 'LOADS', 'MUTATING',
-         'SchedError', 'TOKEN', 'VERSION', 'WEB_MANIFEST', '_sha', 'answers', 'ap_hold', 'authed', 'battlog', 'ble',
-         'boiler', 'boiler_err', 'boiler_sensors', 'boiler_view', 'captive_to', 'cfg', 'clock_info', 'clock_st',
-         'conns', 'curve', 'discover', 'free_bytes', 'hawki_json', 'hist_busy', 'hist_name', 'hook', 'installing',
-         'is_oom', 'jb', 'join', 'join_view', 'joining', 'last_saved', 'leave_note', 'make_room', 'manifest',
-         'manifest_fresh', 'may_set_first_pin', 'may_setup', 'merge_hist', 'moff_info', 'moff_seen', 'moff_try',
-         'moff_want', 'mono_s', 'mqtt_view', 'net_gen', 'net_kept', 'net_proof', 'net_restart', 'net_trial',
-         'netcfg', 'note_seen', 'notify', 'notify_view', 'num', 'ok_hostname', 'on_ap', 'page_s', 'parse_q',
-         'ph_off', 'ph_on', 'phased', 'poke_info', 'poke_st', 'price', 'price_view', 'radio_busy', 'read_body_to',
-         'restart', 'restore', 'rm', 'save_cfg', 'scan_on', 'seen', 'send', 'send_alert', 'send_file', 'send_page',
-         'send_parts', 'send_stream', 'set_boiler', 'set_delivery', 'set_forecast', 'set_location', 'set_mqtt',
-         'set_notify', 'set_pin', 'set_price', 'set_share', 'set_tank', 'start_scan', 'state', 'tado', 'tado_call',
-         'tado_sched_read', 'tado_sched_set', 'tado_st', 'tado_view', 'takes_gzip', 'try_login', 'unset',
-         'update_check', 'update_info', 'wd_hold', 'weather', 'with_room', 'wlan', 'wx_view')
+         'SchedError', 'TOKEN', 'VERSION', 'WEB_MANIFEST', '_sha', 'answers', 'ap_hold', 'authed', 'battlog',
+         'ble', 'boiler', 'boiler_err', 'boiler_sensors', 'boiler_view', 'captive_to', 'cfg', 'clock_info',
+         'clock_st', 'conns', 'curve', 'discover', 'free_bytes', 'hawki_json', 'hist_busy', 'hist_name', 'hook',
+         'installing', 'is_oom', 'jb', 'join', 'join_view', 'joining', 'last_saved', 'leave_note', 'make_room',
+         'manifest', 'manifest_fresh', 'may_set_first_pin', 'may_setup', 'merge_hist', 'moff_info', 'moff_seen',
+         'moff_try', 'moff_want', 'mono_s', 'mqtt_view', 'net_gen', 'net_kept', 'net_proof', 'net_restart',
+         'net_trial', 'netcfg', 'note_seen', 'notify', 'notify_view', 'num', 'ok_hostname', 'on_ap', 'page_s',
+         'parse_q', 'ph_off', 'ph_on', 'phased', 'poke_info', 'poke_st', 'price', 'price_view', 'radio_busy',
+         'read_body_to', 'restart', 'restore', 'rm', 'save_cfg', 'scan_on', 'seen', 'send', 'send_alert',
+         'send_file', 'send_page', 'send_parts', 'send_state', 'send_stream', 'set_boiler', 'set_delivery',
+         'set_forecast', 'set_location', 'set_mqtt', 'set_notify', 'set_pin', 'set_price', 'set_share', 'set_tank',
+         'start_scan', 'state', 'tado', 'tado_call', 'tado_sched_read', 'tado_sched_set', 'tado_st', 'tado_view',
+         'takes_gzip', 'try_login', 'unset', 'update_check', 'update_info', 'wd_hold', 'weather', 'with_room',
+         'wlan', 'wx_view')
 
 
 def bind(g):
@@ -221,7 +222,7 @@ async def serve1(r, w, me, buf, again):
     if path == '/manifest.webmanifest':  # (Android's "Install app"; iPhones use the page's apple-* tags)
         return await send(w, 200, WEB_MANIFEST, 'application/manifest+json')
     if path == '/api/state':
-        return await send(w, 200, json.dumps(state(peer)))
+        return await send_state(w, state(peer))  # (its JSON written into memory kept for it: core.send_state)
     if path == '/api/auth':
         return await send(w, 200, json.dumps({'pin_set': bool(cfg.get('pin')), 'ok': authed(auth)}))
     if path in ('/api/pin/login', '/api/pin/set', '/api/pin/logout') and method == 'POST':

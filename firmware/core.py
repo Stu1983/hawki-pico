@@ -1665,11 +1665,20 @@ def order_by_iso(mac, t, v=None):
     if last <= f['t0']:  # nothing newer than the reading the dashboard used: its own start level, exactly
         lit, last = f['cur'], f['t0']
     reserve = reserve_of(t) if key == mac else max(reserve_of(cfg['tanks'][m]) for m in macs)
+    m = _ob.get(mac)  # (the same forecast, level, reading and reserve as last time: the same answer. Every state asks,
+    if m is not None and m[0] is f and m[1] == lit and m[2] == last and m[3] == reserve:  # and stepping through the
+        return m[4]  # forecast's days made 1.4 KB a tank each time, measured on the Pico)
     e = order_by(f, lit, last, reserve)
-    if e is None:
-        return None
-    y, mo, d, h, mi, s = time.gmtime(e)[:6]
-    return '%04d-%02d-%02dT%02d:%02d:%02d+00:00' % (y, mo, d, h, mi, s)
+    if e is not None:
+        y, mo, d, h, mi, s = time.gmtime(e)[:6]
+        e = '%04d-%02d-%02dT%02d:%02d:%02d+00:00' % (y, mo, d, h, mi, s)
+    if len(_ob) >= 8 and mac not in _ob:
+        _ob.clear()
+    _ob[mac] = (f, lit, last, reserve, e)
+    return e
+
+
+_ob = {}  # mac -> (forecast, litres, reading's time, reserve, order_by_iso's answer for them)
 
 
 _tm = {}  # mac -> ((level, settings saved count), results): /api/state and MQTT (every 10 s) ask far more often
@@ -2300,8 +2309,22 @@ async def update_guard():
 manifest = [None]
 
 
+_nk = {}  # name -> its key: worked out once a name (a tuple a character, 1.8 KB and 8 ms for two tanks at every state)
+
+
 def name_key(name):
     """Natural sort: 'Tank 2' before 'Tank 10', case ignored."""
+    out = _nk.get(name) if type(name) is str else None
+    if out is None:
+        out = _name_key(name)
+        if type(name) is str:
+            if len(_nk) >= 16:
+                _nk.clear()
+            _nk[name] = out
+    return out
+
+
+def _name_key(name):
     out, num = [], ''
     for c in str(name).lower() + ' ':
         if c.isdigit():
@@ -2629,6 +2652,50 @@ def parse_q(path):
                 k, v = kv.split('=', 1)
                 q[k] = v
     return path, q
+
+
+_sb = [None, None]  # send_state's kept memory: where the JSON is written, and a piece of it on its way out
+
+
+def state_buf():
+    """send_state's memory, taken once, at the start while memory is whole: 6 KB for the JSON (it grows by itself
+    if a state is ever longer) and 1 KB for the piece being sent."""
+    if _sb[0] is None:
+        try:
+            import io
+            b = io.BytesIO(6144)
+            _sb[1] = bytearray(1024)
+            _sb[0] = b
+        except Exception:
+            _sb[0] = _sb[1] = None
+
+
+async def send_state(w, obj):
+    """send(w, 200, json.dumps(obj)) without the text: written into memory kept for it, sent from there. A state
+    is asked for every few seconds by every open page, and its 4.8 KB of text was over a third of what an answer left
+    to collect (12.4 KB an answer, measured on the Pico: three collections for every two answers, ~45 ms each)."""
+    b, ch = _sb
+    if b is None or ch is None:
+        return await send(w, 200, json.dumps(obj))
+    b.seek(0)
+    json.dump(obj, b)
+    n = b.tell()
+    b.seek(0)
+    hv, hc = _conn(w)
+    w.write(('%s 200 OK\r\nContent-Type: application/json\r\nContent-Length: %d\r\nCache-Control: no-store\r\n%s\r\n' % (hv, n, hc)).encode())
+    mv = memoryview(ch)
+    while n > 0:  # (nothing awaited from the dump to the last piece: no other answer can be written over this one;
+        k = b.readinto(ch)  # each piece is taken by the connection, or copied by it, before the next is read)
+        if k > n:
+            k = n  # (what lies past the end is an older, longer answer's)
+        if not k:
+            break
+        w.write(mv[:k])
+        n -= k
+    await asyncio.wait_for(w.drain(), 20)  # a client that stops reading can't hold a slot forever
+
+
+state_buf()
 
 
 async def send(w, code, body, ctype='application/json', cache='no-store'):
