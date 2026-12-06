@@ -480,14 +480,21 @@ def room_q(rid, q):
     return bytes(b)
 
 
+QGEN = [0]  # goes up whenever a 15-minute day file is written or removed (save_q, tidy, forget; a file put on by hand:
+#             webreq): the pages' stamp for /api/tado?f=qa (core.data_stamps 'tq'), so a browser keeps a month of
+#             every room (67 KB, 1.6 s from the Pico) until one changes: they are written at night only
+
+
 def save_q(day, a, blocks, d='.'):
     """tq_<day>.bin: QMAG <H day><I start> then each room's room_q bytes (written whole, then renamed in)."""
     p = d + '/tq_%d.bin' % day
+    QGEN[0] += 1  # (first: a write cut short may have left something changed all the same)
     with open(p + '.tmp', 'wb') as f:
         f.write(QMAG + struct.pack('<HI', day, a))
         for b in blocks:
             f.write(b)
     os.rename(p + '.tmp', p)
+    QGEN[0] += 1
 
 
 def room_range(rid, d0, d1, d='.'):
@@ -1135,6 +1142,7 @@ def tidy(today, d='.'):
         elif n.startswith('tq_') and n.endswith('.bin'):
             try:
                 if int(n[3:-4]) < today - DAYS:
+                    QGEN[0] += 1
                     os.remove(d + '/' + n)
             except (ValueError, OSError):
                 pass
@@ -1214,6 +1222,7 @@ def save_state(s, d='.'):
 
 def forget(d='.'):
     SGEN[0] += 1
+    QGEN[0] += 1
     for n in os.listdir(d):
         if n in (HFILE, RFILE, SFILE, OLDH, OLDR, SCHED, OFILE, KFILE) or (n.startswith('td_') or n.startswith('tq_')) and n.endswith('.bin'):
             try:

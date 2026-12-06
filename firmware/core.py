@@ -2502,7 +2502,7 @@ def data_stamps():
     _stamps[0] = mono_s()
     _stamps[1] = {'h': h, 'c': c, 'w': fstamp(weather.FILE), 'w1': fstamp(weather.FFILE), 'ww': fstamp(weather.WFILE), 'wfw': fstamp(weather.FWFILE),
             'b': fstamp(boiler.FILE), 'bh': fstamp(boiler.HFILE), 'th': fstamp(tado.HFILE), 'tr': fstamp(tado.RFILE), 'to': fstamp(tado.OFILE),
-            'tk': fstamp(tado.KFILE), 'ts': fstamp(tado.SCHED), 'p': fstamp(price.FILE), 'ph': fstamp(price.HFILE)}
+            'tk': fstamp(tado.KFILE), 'ts': fstamp(tado.SCHED), 'tq': '%x.%x' % (BOOT, tado.QGEN[0]), 'p': fstamp(price.FILE), 'ph': fstamp(price.HFILE)}
     return _stamps[1]
 
 
@@ -2872,16 +2872,26 @@ SEND_CHUNK = 4096  # bytes of a file handed to the connection at a time. Each go
 # whatever its chunk size)
 
 
-async def send_stream(w, parts):
+async def send_stream(w, parts, chunked=False):
     """Parts written as they come, handed to the connection SEND_CHUNK or so at a time (each hand-over costs ~20 ms:
-    a day at a time was 33 of them for a month of rooms)."""
+    a day at a time was 33 of them for a month of rooms). chunked: each part framed with its length and a last empty
+    one (HTTP/1.1 Transfer-Encoding: chunked, said in the caller's headers), so an answer cut off part-way is known
+    to be cut off (a browser then keeps none of it; without a length it would take what came as the whole)."""
     n = 0
     for part in parts:
+        if chunked:
+            if not part:
+                continue  # (an empty part would read as the end)
+            w.write(('%x\r\n' % len(part)).encode())
         w.write(part)
+        if chunked:
+            w.write(b'\r\n')
         n += len(part)
         if n >= SEND_CHUNK:
             n = 0
             await drained(w)
+    if chunked:
+        w.write(b'0\r\n\r\n')
     await drained(w)  # (the last of it, or just the headers the caller wrote if there was nothing)
 
 

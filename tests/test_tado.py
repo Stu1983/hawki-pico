@@ -281,6 +281,41 @@ parts = list(T.q_all(9699, 9703, dQ))
 ok(len(parts) == 2 and all(struct.unpack_from('<H', p, 6)[0] == len(p) - 8 for p in parts) and parts[0][:6] == struct.pack('<HI', 9700, 9700 * 7),
    'every room a day at a time: the two good days, each framed with its own length, a bad file left out')
 ok(all(T.room_range(3, 9700, 9700, dQ)[6:] == parts[0][8:8 + len(_blk(3, 96, 17.0))] for _ in [0]), "...each room's block as room_range sends it")
+# the pages' stamp for them (QGEN): on at every change to a day file, never otherwise
+g0 = T.QGEN[0]
+list(T.q_all(9699, 9703, dQ)); T.room_range(3, 9700, 9702, dQ); T.q_days(9703, dQ)
+g1 = T.QGEN[0]
+T.save_q(9703, 9703 * 7, [_blk(3, 96, 17.5)], dQ)
+g2 = T.QGEN[0]
+T.save_q(9703, 9703 * 7, [_blk(3, 96, 17.5)], dQ)
+g3 = T.QGEN[0]
+T.tidy(9703, dQ)  # (nothing old enough to go)
+g4 = T.QGEN[0]
+T.tidy(9700 + T.DAYS + 1, dQ)  # (9700 goes)
+g5 = T.QGEN[0]
+ok(g1 == g0 and g2 > g1 and g3 > g2 and g4 == g3 and g5 > g4 and not os.path.exists(os.path.join(dQ, 'tq_9700.bin')),
+   'QGEN: reading changes nothing; a day written (again too) moves it on; tidying moves it on only when a day goes (%s)' % [g0, g1, g2, g3, g4, g5])
+
+
+class _NoWrite:
+    def __call__(self, p, m='r'):
+        raise OSError(28)
+
+
+_op = T.open if hasattr(T, 'open') else None
+T.open = _NoWrite()
+try:
+    T.save_q(9704, 1, [], dQ)
+    ok(False, 'a write that fails is raised')
+except OSError:
+    ok(T.QGEN[0] > g5, '...a write that fails part-way has moved it on already (the file may have changed)')
+if _op is None:
+    del T.open
+else:
+    T.open = _op
+g6 = T.QGEN[0]
+T.forget(dQ)
+ok(T.QGEN[0] > g6 and not [n for n in os.listdir(dQ) if n.startswith('tq_')], '...and forgetting tado moves it on (the files gone)')
 # each room's heating on, hour by hour (v1.3.96): minutes on (asking + LOW) a nibble an hour, 4-minute steps
 dH = tempfile.mkdtemp(); fH = os.path.join(dH, T.OFILE)
 r1 = report([(3600, 5400, 'HIGH'), (5400, 7200, 'LOW'), (36000, 36000 + 600, 'MEDIUM')])

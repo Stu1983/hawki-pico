@@ -17,7 +17,7 @@ function dataKey(u,st){const m=/^\/api\/(hist|curve|weather|boiler|tado|prices)(
   case 'weather':return st[{'':'w','1':'w1',w:'ww',fw:'wfw'}[q.f||'']];
   case 'boiler':return st[{'':'b',h:'bh'}[q.f||'']];
   case 'prices':return st[q.h==='1'?'ph':'p'];
-  case 'tado':return st[{h:'th',r:'tr',o:'to',k:'tk',s:'ts'}[q.f||'']]}  /* (not the quarter hours, f=q/qa: their day files can be filled in later without any stamp here changing) */
+  case 'tado':return st[{h:'th',r:'tr',o:'to',k:'tk',s:'ts',qa:'tq'}[q.f||'']]}  /* (qa: every room's quarter hours, stamped by a count of changes to their day files; not one room's, f=q) */
  return null}
 function dataV(u,st){const k=dataKey(u,st);return k&&k!=='0'?u+(u.indexOf('?')<0?'?':'&')+'v='+k:u}
 /* the wrapper keeps the stamps itself, from each /api/state answer as it arrives (not from a page's own copy of the

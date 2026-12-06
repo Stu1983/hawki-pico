@@ -244,12 +244,57 @@ asyncio.run(g['send_stream'](dw, iter([])))
 ok(dw.out == b'' and dw.drains == 1, "...and with nothing to send, the caller's headers still go")
 
 
+def unchunk(b):
+    # a chunked body as a browser reads it: the whole, or None if it is not ended properly
+    out, i = b'', 0
+    while True:
+        j = b.find(b'\r\n', i)
+        if j < 0:
+            return None
+        n = int(b[i:j], 16)
+        if b[j + 2 + n:j + 4 + n] != b'\r\n':
+            return None
+        if n == 0:
+            return out if j + 4 == len(b) else None
+        out += b[j + 2:j + 2 + n]
+        i = j + 4 + n
+
+
+dw = DW()
+asyncio.run(g['send_stream'](dw, iter(parts), True))
+ok(unchunk(dw.out) == b''.join(parts) and dw.out.endswith(b'0\r\n\r\n') and dw.drains <= 12, 'in chunks (every room\'s quarter hours): each part with its length, an end mark, the same bytes once read (%d hand-overs)' % dw.drains)
+dw = DW()
+asyncio.run(g['send_stream'](dw, iter([b'ab', b'', b'cd']), True))
+ok(unchunk(dw.out) == b'abcd', '...an empty part is passed over (it would read as the end)')
+dw = DW()
+asyncio.run(g['send_stream'](dw, iter([]), True))
+ok(dw.out == b'0\r\n\r\n' and unchunk(dw.out) == b'', '...nothing to send: just the end mark')
+
+
+def _cut():
+    yield b'x' * 3000
+    raise OSError(5)
+
+
+dw = DW()
+try:
+    asyncio.run(g['send_stream'](dw, _cut(), True))
+    ok(False, 'a file error part-way is raised')
+except OSError:
+    ok(unchunk(dw.out) is None and b'0\r\n\r\n' not in dw.out, '...cut off part-way (a file error): no end mark, so a browser knows it is not the whole and keeps none of it')
+wq = open(os.path.join(os.path.dirname(__file__), '..', 'firmware', 'webreq.py')).read()
+qa = wq[wq.index("if f == 'qa':"):wq.index("if f == 'q':")]
+ok("'HTTP/1.1 200 OK" in qa and 'Transfer-Encoding: chunked' in qa and 'Connection: close' in qa and 'Cache-Control: %s' in qa and 'send_stream(w, tado.q_all(d0, d1), True)' in qa and 'Content-Length' not in qa,
+   "webreq f=qa: HTTP/1.1, chunked, closed after, the cache rule the request earned (kept only when asked for with its stamp)")
+ok("if name.startswith('tq_') and sys.modules.get('tado'):\n                sys.modules['tado'].QGEN[0] += 1" in wq, 'webreq: a 15-minute day file put on by hand moves their stamp on')
+
+
 # data answers asked for with their stamp (&v=): the browser may keep them; without: never (v1.3.106)
 exec(compile(ast.Module([n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in ('fstamp', 'data_stamps') or isinstance(n, ast.Assign) and getattr(n.targets[0], 'id', '') in ('CACHE_V', 'STAMP_S', '_stamps')], []), 'app.py', 'exec'), g)
 import types as _ty, binascii as _ba
 clockS = [100]
 g.update(mono_s=lambda: clockS[0], binascii=_ba, hist_name=lambda m: fn, weather=_ty.SimpleNamespace(FILE='w', FFILE='w1', WFILE='ww', FWFILE='wf'),
-         boiler=_ty.SimpleNamespace(FILE='b', HFILE='bh'), tado=_ty.SimpleNamespace(HFILE='th', RFILE='tr', OFILE='to', KFILE='tk', SCHED='ts'), price=_ty.SimpleNamespace(FILE='p', HFILE='ph'))
+         boiler=_ty.SimpleNamespace(FILE='b', HFILE='bh'), tado=_ty.SimpleNamespace(HFILE='th', RFILE='tr', OFILE='to', KFILE='tk', SCHED='ts', QGEN=[7]), BOOT=258, price=_ty.SimpleNamespace(FILE='p', HFILE='ph'))
 g['cfg']['tanks'] = {'aa:bb:cc:dd:ee:ff': {'name': 'T'}}
 open(fn, 'wb').write(b'abc')
 d1 = g['data_stamps']()
@@ -257,7 +302,7 @@ open(fn, 'ab').write(b'more')
 d2 = g['data_stamps']()
 clockS[0] += 61
 d3 = g['data_stamps']()
-ok(d1['h'] == d2['h'] and d3['h']['aa:bb:cc:dd:ee:ff'] != d1['h']['aa:bb:cc:dd:ee:ff'] and d1['w'] == '0' and set(d1) == {'h', 'c', 'w', 'w1', 'ww', 'wfw', 'b', 'bh', 'th', 'tr', 'to', 'tk', 'ts', 'p', 'ph'},
+ok(d1['h'] == d2['h'] and d3['h']['aa:bb:cc:dd:ee:ff'] != d1['h']['aa:bb:cc:dd:ee:ff'] and d1['w'] == '0' and set(d1) == {'h', 'c', 'w', 'w1', 'ww', 'wfw', 'b', 'bh', 'th', 'tr', 'to', 'tk', 'ts', 'tq', 'p', 'ph'} and d1['tq'] == '102.7',
    'the stamps: worked out at most once a minute (kept between), every answer the pages stamp is there')
 open(fn, 'ab').write(b'again')
 body = b'{"on": true}'

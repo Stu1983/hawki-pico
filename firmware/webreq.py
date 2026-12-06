@@ -161,6 +161,8 @@ async def serve1(r, w, me, buf, again):
             os.rename(name + '.part', name)
             if name == 'tado.json' and sys.modules.get('tado'):
                 sys.modules['tado'].SGEN[0] += 1  # (put on by hand: what the pages are told of it is worked out again)
+            if name.startswith('tq_') and sys.modules.get('tado'):
+                sys.modules['tado'].QGEN[0] += 1  # (a 15-minute day file put on by hand: the pages' stamp for them)
             if name.endswith('.html') and not name.endswith(('.gz.html', '.mpy.html')):
                 rm(name[:-5] + '.gz.html')  # (a page put on by hand: its compressed copy is the old page's)
             if name.endswith('.py'):  # a module put on by hand: its ready-built copy (app.py's b/) never used
@@ -435,8 +437,10 @@ async def serve1(r, w, me, buf, again):
                 d0 = max(int(q.get('from') or d1 - 7), d1 - tado.DAYS - 1)
             except ValueError:
                 return await send(w, 400, '"bad days"')
-            w.write(('HTTP/1.0 200 OK\r\nContent-Type: application/octet-stream\r\nCache-Control: %s\r\nConnection: close\r\n\r\n' % cc).encode())
-            await send_stream(w, tado.q_all(d0, d1))  # (no length first: each day's own says where it ends, and the close the whole)
+            # (no length first: 33 files' sizes would cost 33 looks at the flash. In chunks, so one cut off part-way is
+            # never kept by the browser as the whole: asked for with its stamp, tado.QGEN, it is kept until a file changes)
+            w.write(('HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nCache-Control: %s\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n' % cc).encode())
+            await send_stream(w, tado.q_all(d0, d1), True)
             return
         if f == 'q':  # one room's 15 minutes over days from..to (tado.room_range)
             try:
