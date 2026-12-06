@@ -71,7 +71,7 @@ def load_counted(d='.'):
 tado.load_state = load_counted
 cfg = {'tado': {'rt': 'x'}}
 st = {'pending': None, 'err': None, 'at': 5, 'busy': False}
-h = {'tado': tado, 'cfg': cfg, 'tado_st': st, 'time': types.SimpleNamespace(time=lambda: 0), 'weather': types.SimpleNamespace(day_of=lambda t: day[0])}
+h = {'tado': tado, 'cfg': cfg, 'tado_st': st, 'time': types.SimpleNamespace(time=lambda: 1796500000), 'weather': types.SimpleNamespace(day_of=lambda t: day[0])}
 exec(compile(pick(heat, ('tado_view', '_tv', 'now_every', 'sched_every')), 'heat.py', 'exec'), h)
 tv = h['tado_view']
 
@@ -116,4 +116,9 @@ except TypeError:
     pass
 ok(tado.SGEN[0] > n0, 'a save that fails part-way still counts as a change')
 print('\n%d failed' % fails if fails else '\nall passed')
+h['time'] = types.SimpleNamespace(time=lambda: 946688400)  # (a start before the clock is set: day_of says year 2000)
+day[0] = 1
+h['_tv'][0] = None
+ok(h['tado_view']()['used'] is None, "the clock not set yet: tado's count today not known (None), not 0")
+h['time'] = types.SimpleNamespace(time=lambda: 1796500000)
 sys.exit(1 if fails else 0)

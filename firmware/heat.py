@@ -150,7 +150,8 @@ def tado_view():
     if _tv[0] != key:  # (the file read only when it has changed, the day has, or tado was connected or let go)
         s = tado.load_state()
         _tv[1] = {'rooms': len(s.get('names') or {}),
-                  'days': tado.done_n(s), 'used': s['used'][1] if s['used'][0] == today else 0, 'budget': tado.budget(s),
+                  'days': tado.done_n(s), 'used': s['used'][1] if s['used'][0] == today else 0 if time.time() > 1.7e9 else None,  # (clock not set yet: not known)
+                  'budget': tado.budget(s),
                   'quota': (s.get('quota') or [None])[0], 'now_every': now_every(s), 'sched_every': sched_every(s),
                   'filling': on and bool(tado.plan(dict(s, used=[today, 0]), today, len(s.get('names') or {}) or 1)[1:])}
         _tv[0] = key if tado.SGEN[0] == key[0] else None
