@@ -19,5 +19,7 @@ ok("'Keep a copy of this ID away from the Pico.\\nIf the Pico dies, it gets your
 ok(U.count("$('d_rT').textContent='Using'+bn[0]") == 2 and "bn[0].replace(' · ','\\n')" not in U, "Using tile: 'tank + burner' in its title, not a line of its own")
 ok("$('d_r3').title='';$('d_rT').textContent='Using';$('d_rT').title='';" in U, "no tank shown: the Using title back to plain 'Using' (Codex)")
 ok('Read again from tado"' not in H, 'the schedule note names the button as it now reads (Codex)')
+ok("hasAvg?['Average']:[]" in open(os.path.join(FW, 'common.js.html')).read() and "['Temperature',avg(tt)" in H and '<label for="cAt" style="white-space:nowrap">' in U, 'second pass (dialogs, two-word texts): table header, room tile title, correction labels')
+ok("e.textContent=ok?r.toFixed(1):'–';if(ok){const u=document.createElement('small');u.textContent=' L/day';e.appendChild(document.createElement('wbr'))" in H and 'id="t_rate" style="white-space:nowrap"' not in H, "the history page's rate: unit small after a break point (never nowrap: 320 px overflowed, Codex)")
 print('all passed' if not fails else '%d failed' % fails)
 raise SystemExit(1 if fails else 0)

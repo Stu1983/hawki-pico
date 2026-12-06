@@ -623,7 +623,7 @@ function drawMonthsTo(ids,A,now,opt){opt=opt||{};const priceAt=opt.priceAt||(()=
  if(!tbl)return;  /* (the dashboard: the chart alone) */
  /* the table: earlier oil years too (up to two), then this one and the average */
  const prev=[y0-2,y0-1].filter(yy=>mo.some((q,i)=>M[(i<6?yy:yy+1)+'-'+q.m]));
- const hr=document.createElement('tr');['Month'].concat(prev.map(oy),[oy(y0)],hasAvg?['Average year']:[]).forEach(h=>{const th=document.createElement('th');th.textContent=h;hr.appendChild(th)});tbl.appendChild(hr);
+ const hr=document.createElement('tr');['Month'].concat(prev.map(oy),[oy(y0)],hasAvg?['Average']:[]).forEach(h=>{const th=document.createElement('th');th.textContent=h;hr.appendChild(th)});tbl.appendChild(hr);
  const cell=(tr,t)=>{const c=document.createElement('td');c.textContent=t;tr.appendChild(c)},usedTxt=(o,yy,m)=>{const pc=priceAt(new Date(yy,m+1,0).getTime()/1000),sp=split(o,yy,m),u=sp.u+sp.e,rd=o.days-(o.gapD||0);  /* (warm oil can read a few litres up: never '-5 L') */
   return Math.round(u)+' L'+(pc!=null?' · '+gbp0(u*pc/100):'')+(sp.e>0.5?' (≈'+Math.round(sp.e)+' filled in)':rd<new Date(yy,m+1,0).getDate()?' ('+rd+'d)':'')};
  mo.forEach((q,i)=>{const tr=document.createElement('tr');cell(tr,MON[q.m]);

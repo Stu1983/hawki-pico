@@ -189,8 +189,8 @@ dialog::backdrop{background:#0008}
 <h2>Correct earlier readings</h2>
 <div class="card"><div class="mut"><div>· For a sensor offset changed in the Magnus app, or a monitor moved</div><div>· The level jumps, with nothing used or delivered</div><div>· Moves every reading before that time by the same amount</div><div>· The charts, the use and the forecast carry on without the jump</div></div>
 <div class="row" style="margin-top:10px"><label for="cTank">Tank</label><select id="cTank" style="width:auto" onchange="corrLoad()"></select></div>
-<div class="row"><label for="cAt">Readings before</label><input id="cAt" type="datetime-local" style="width:auto;margin:0;min-width:0" oninput="corrPrev()"></div>
-<div class="row"><label for="cDir">They read</label><span style="display:flex;gap:6px;align-items:center"><select id="cDir" style="width:auto;margin:0" onchange="corrPrev()"><option value="1">too high</option><option value="-1">too low</option></select> by <input id="cCm" type="number" inputmode="decimal" min="0.1" max="100" step="0.1" placeholder="5" style="width:80px;margin:0" oninput="corrPrev()"> cm</span></div>
+<div class="row"><label for="cAt" style="white-space:nowrap">Readings before</label><input id="cAt" type="datetime-local" style="width:auto;margin:0;min-width:0" oninput="corrPrev()"></div>
+<div class="row"><label for="cDir" style="white-space:nowrap">They read</label><span style="display:flex;gap:6px;align-items:center"><select id="cDir" style="width:auto;margin:0" onchange="corrPrev()"><option value="1">too high</option><option value="-1">too low</option></select> by <input id="cCm" type="number" inputmode="decimal" min="0.1" max="100" step="0.1" placeholder="5" style="width:80px;margin:0" oninput="corrPrev()"> cm</span></div>
 <div class="mut" id="cHint" style="min-height:40px;margin-top:6px"></div>
 <div class="mut" id="cPrev" style="min-height:40px;margin-top:6px"></div>
 <div class="acts" style="justify-content:flex-start"><button id="cBtn" onclick="corrApply()" disabled>Correct readings</button></div></div>
@@ -266,11 +266,11 @@ dialog::backdrop{background:#0008}
 <div class="row"><b id="dlgT">Add tank</b><span class="mut" id="dlgMac"></span></div>
 <svg id="viz" viewBox="0 0 400 230" role="img" aria-label="Tank drawing" style="margin-top:10px"></svg>
 <div class="hint" id="vizN" style="min-height:1.4em;margin:-2px 0 0;flex:none">&nbsp;</div>
-<div class="ftabs" role="tablist"><button type="button" data-t="det">Details</button><button type="button" data-t="mea">Measurements</button><button type="button" data-t="win">Windows</button><button type="button" data-t="rib">Ribs</button></div>
+<div class="ftabs" role="tablist"><button type="button" data-t="det">Details</button><button type="button" data-t="mea">Sizes</button><button type="button" data-t="win">Windows</button><button type="button" data-t="rib">Ribs</button></div>
 <div class="fpg" data-t="det">
 <label style="margin:0 0 12px;display:block">Name<input id="f_name" required maxlength="24" placeholder="e.g. Back tank"></label>
 <div id="m_row"><label style="margin:0">Same tank as<select id="m_from" onchange="copyFrom()"></select></label><div class="hint" id="m_hint" style="min-height:2.6em"></div></div>
-<div style="margin:4px 0 12px"><button type="button" onclick="preset()">Fill in Titan R1225</button><div class="hint"><div>· A Titan R1225, as measured on one</div><div>· Check the heights on yours (Measurements): they depend on how the outlet and monitor were fitted</div></div></div>
+<div style="margin:4px 0 12px"><button type="button" onclick="preset()">Fill in Titan R1225</button><div class="hint"><div>· A Titan R1225, as measured on one</div><div>· Check the heights on yours (Sizes): they depend on how the outlet and monitor were fitted</div></div></div>
 <div class="grid">
 <label style="grid-column:1/-1">Reorder below, litres<input id="f_r" type="number" step="10" min="0" max="100000" placeholder="200"><div class="hint">Forecast warns before this.</div></label>
 <label id="f_isoL" style="grid-column:1/-1">Mode<select id="f_mode"><option value="use">In use: the tank you're drawing from</option><option value="standby">Standby: valve shut, oil waiting</option><option value="off">Off: empty, or not wanted</option></select><div class="hint"><div>· <b>In use</b>: counted; warns when it's time to order (or to switch to a standby tank that has oil)</div><div>· <b>Standby</b>: its oil counts in what you have and deliveries to it show; its readings never count as use</div><div>· <b>Off</b>: left out of the totals, forecasts and warnings; its readings are still saved</div></div></label>

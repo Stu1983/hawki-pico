@@ -634,7 +634,7 @@ async function roomPage(){const id=ROOM;$('r1Name').textContent=TD.n[id]||'Room 
  const per=(nd===1?'yesterday':nd===365?'last year':'last '+nd+' days')+(TD.rFrom&&dayNow()-nd<TD.rFrom?'\n(last '+RDAYS+' days only)':'');  /* (the older days couldn't be read: said on its own line) */
  let a=0,l=0,b=0,bn=0,dn=0,tt=[],gg=[];for(const [d,rm,x,lw,tp,tg,bl] of TD.r){if(String(rm)!==id||d<d1-nd||d>=d1)continue;dn++;a+=x/60;l+=lw/60;if(bl!=null){b+=bl/60;bn++}if(tp!=null)tt.push(tp);if(tg!=null)gg.push(tg)}
  const avg=L=>L.length?L.reduce((s,v)=>s+v,0)/L.length:null;
- tiles2('r1S',[...(nw&&nw[0]!=null?[['Now',nw[0].toFixed(1)+' °C',(nw[1]!=null?'set to '+nw[1]+' °C':'off')+(nw[2]?'\nheating '+nw[2]+'%':'')+(RN.at?'\nas tado said at '+new Date(RN.at*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):'')]]:[]),['Below its target',bn?hmS(b):'–',bn?per+(bn<dn?'\nmeasured on '+bn+' of '+dn+' days':''):'not measured'],['Calling for heat',hmS(a+l),per+'\nany call, 1 to 3 bars'],['Average temperature',avg(tt)!=null?avg(tt).toFixed(1)+' °C':'–',(avg(gg)!=null?'set '+avg(gg).toFixed(1)+' °C\n':'')+per]]);  /* (each note a fact a line: \n, shown by .st .n's pre-line) */
+ tiles2('r1S',[...(nw&&nw[0]!=null?[['Now',nw[0].toFixed(1)+' °C',(nw[1]!=null?'set to '+nw[1]+' °C':'off')+(nw[2]?'\nheating '+nw[2]+'%':'')+(RN.at?'\nas tado said at '+new Date(RN.at*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):'')]]:[]),['Below its target',bn?hmS(b):'–',bn?per+(bn<dn?'\nmeasured on '+bn+' of '+dn+' days':''):'not measured'],['Calling for heat',hmS(a+l),per+'\nany call, 1 to 3 bars'],['Temperature',avg(tt)!=null?avg(tt).toFixed(1)+' °C':'–','average'+(avg(gg)!=null?', set '+avg(gg).toFixed(1)+' °C':'')+'\n'+per]]);  /* (each note a fact a line: \n, shown by .st .n's pre-line) */
  const lm=d=>{const x=new Date((946684800+d*86400)*1000);return new Date(x.getUTCFullYear(),x.getUTCMonth(),x.getUTCDate())/1000};  /* (the day's local midnight: what midnight() snaps to, summer time too) */
  const first15=q.T.length?q.T[0][0]:now,daily=TD.r.filter(r=>String(r[1])===id).map(r=>[lm(r[0]),r[4],r[5]]).sort((x,y)=>x[0]-y[0]);
  const first=Math.min(first15,daily.length?daily[0][0]:now),fine=span=>span<=32*DAY;
@@ -974,7 +974,7 @@ function tiles(){
  const cap=+T.cfg.capacity_l,reserve=T.cfg.reserve_l??200;
  $('t_now').textContent=T.litres==null?'–':L0(T.litres);$('t_now2').textContent=T.percent==null?'':T.percent+'% · reorder at '+reserve+' L';
  const r=A&&A.recent,ok=r!=null&&A.span>=2,fo=hasFc(A);
- $('t_rate').textContent=ok?r.toFixed(1)+' L/day':'–';$('t_rate2').textContent=ok?'last '+Math.round(A.recentDays)+' days':(A&&A.n?'needs 2 days of readings':'no readings yet');
+ {const e=$('t_rate');e.textContent=ok?r.toFixed(1):'–';if(ok){const u=document.createElement('small');u.textContent=' L/day';e.appendChild(document.createElement('wbr'));e.appendChild(u)}}  /* (the unit small, after a break point, as Costs' figure: at full size it wrapped alone on a 360 px phone) */$('t_rate2').textContent=ok?'last '+Math.round(A.recentDays)+' days':(A&&A.n?'needs 2 days of readings':'no readings yet');
  for(const[id,key]of[['ord','ord'],['dry','dry']]){const c=fo&&A.fc[key],tl=$('tl_'+id);tl.className='card tile';
   $('t_'+id).textContent=!fo?'–':c==null?'2+ years':c<=now+DAY?'Now':fmtD(c);
   $('t_'+id+'2').textContent=!fo?'':id==='ord'?'when it reaches '+reserve+' L':c==null?'':c<=now+DAY?'':(d=>d<14?'in '+d+' day'+(d===1?'':'s'):'in '+Math.floor(d/7)+' weeks')(Math.round((c-now)/DAY));  /* (not 'in 0 weeks' or 'in 1 weeks') */

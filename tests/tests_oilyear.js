@@ -19,7 +19,7 @@ function open(page,url,y){return new JSDOM(pg(page),{url,runScripts:'dangerously
   const rows=[...d.querySelectorAll('#tbl tr')].map(r=>[...r.children].map(c=>c.textContent)),head=rows[0],mon=rows.slice(1).map(r=>r[0]);
   if(y){
    ok(mon.join(' ')==='Jul Aug Sep Oct Nov Dec Jan Feb Mar Apr May Jun','the year runs July to June: '+mon.join(' '));
-   ok(head.join('|')==='Month|2026/27|Average year','columns: '+head.join('|'));
+   ok(head.join('|')==='Month|2026/27|Average','columns: '+head.join('|'));
    const r=m=>rows.find(x=>x[0]===m);
    ok(/^\d+ L$/.test(r('Oct')[1])&&/^\d+ L \(\d+d\) \+ ≈\d+ L$/.test(r('Nov')[1]),'October used, November used so far + the rest forecast: '+r('Oct')[1]+' | '+r('Nov')[1]);
    ok(['Dec','Jan','Feb','Mar','Jun'].every(m=>/^≈\d+ L$/.test(r(m)[1])),'the forecast carries on past December: Jan '+r('Jan')[1]+', Feb '+r('Feb')[1]);
@@ -28,7 +28,7 @@ function open(page,url,y){return new JSDOM(pg(page),{url,runScripts:'dangerously
    ok(/The typical year you gave \(2,100 L\)/.test(d.getElementById('lg2').textContent)&&/Used 2026\/27/.test(d.getElementById('lg2').textContent),'legend: '+d.getElementById('lg2').textContent);
    const st=d.getElementById('c2s').textContent;ok(/^· Since Aug: [\d,]+ L used \(about [\d,]+ L filled in\)· About [\d,]+ L more by June· Same months of an average year: [\d,]+ L$/.test(st)&&+st.match(/year: ([\d,]+)/)[1].replace(',','')<2100,'readings began in August: a part year is compared with the same months, never the whole 2,100: '+st);
    const svg=d.getElementById('c2');ok(svg.querySelectorAll('rect[stroke-dasharray]').length===8&&svg.querySelectorAll('line[stroke="var(--fg)"]').length===12,'8 forecast bars (Nov to Jun) and 12 average marks drawn')}
-  else{ok(head.join('|')==='Month|2026/27|Average year'&&/Average year \(usual weather\)/.test(d.getElementById('lg2').textContent),'no figure given: the average year is the usual weather for your own use');
+  else{ok(head.join('|')==='Month|2026/27|Average'&&/Average year \(usual weather\)/.test(d.getElementById('lg2').textContent),'no figure given: the average year is the usual weather for your own use');
    const avg=rows.slice(1).reduce((a,x)=>a+parseInt(x[2]),0);ok(avg>300&&avg<2000,'...'+avg+' L')}}
  {const w=open('ui.html','http://pico/#cfg',2100);await wait(400);const d=w.document;
   ok(d.getElementById('yr_l').value==='2100','Config shows the figure saved');
