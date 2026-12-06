@@ -84,6 +84,7 @@ with open(os.path.join(fw, 'ui.html'), 'ab') as f:
 ok(R.gz_stale(fw) == ['ui.html'], 'a page edited after: the release stops (its copy is stale)')
 ok(all(n[:-5] + '.gz.html' not in ('ui.html', 'hist.html', 'common.js.html') and (n[:-5] + '.gz.html').endswith('.html') for n in R.GZ_PAGES), 'names every updater takes (.html)')
 ok("n in KEEP or n in GZ_PAGES or" in open(os.path.join(ROOT, 'tools', 'release.py')).read(), 'the release signs only the copies of the big pages, never the pages themselves (v1.3.153)')
+ok("drop_pages()\n                _ff[0] = None" in src[src.index('async def update_guard'):], 'update_guard: the free flash counted afresh once an update is confirmed (its backups gone: the state showed 892 KB with 1060 free)')
 rs = open(os.path.join(ROOT, 'tools', 'release.py')).read()
 ok("n not in KEEP and n not in GZ_PAGES and" in rs and "(its copy is not of it)" in rs, 'release.py --check: a tag that signs only the copies passes, and each copy must be of its page at the tag (Codex)')
 shutil.rmtree(d)

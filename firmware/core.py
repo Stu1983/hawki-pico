@@ -2597,6 +2597,7 @@ async def update_guard():
                 print('update confirmed', updater.commit())
                 if not update_info(True)['pending']:
                     drop_pages()
+                _ff[0] = None  # (the free flash counted again: the old version's backups just went, 168 KB for v1.3.154)
                 return
             why = 'the web page of the new version is not working'
     import rollback
