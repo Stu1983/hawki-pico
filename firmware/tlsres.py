@@ -129,6 +129,12 @@ def _room(conn):
         gc.collect()
         if mf() >= conn.room:
             return False
+    _shut(conn)
+    return mf() < conn.room
+
+
+def _shut(conn=None):
+    """The kept-open connections shut, all but conn's own, for the room they take. True if any was."""
     shut = False
     for o in list(_kept):
         if getattr(o, 's', None) is not conn:
@@ -141,7 +147,7 @@ def _room(conn):
         stats['shut'] = stats.get('shut', 0) + 1
         del _blk[:]  # (closed() held them again)
         gc.collect()
-    return mf() < conn.room
+    return shut
 
 
 def _oom(ex):
@@ -228,20 +234,35 @@ def wrap(ctx, sock, host, room=0):  # (room: the free memory the handshake will 
     allocates the record buffers in mbedtls_ssl_setup before anything is sent and leaves the socket open when that
     fails (extmod/modtls_mbedtls.c), so trying the setup again is safe; a failure in the handshake itself, after bytes
     have gone, is never retried here. (Tested on the Pico: a deferred handshake connects, and a server whose
-    certificate isn't in the list is still refused, at the first write.)"""
-    try:
+    certificate isn't in the list is still refused, at the first write.)
+
+    A connection that asked for room (v1.3.135) has one more try: with the other kept-open connection shut (measured on
+    the Pico: with 43 KB free and tado's night connection open, GitHub's set-up ran out even with the blocks let go)."""
+    def setup():
         return Conn(ctx.wrap_socket(sock, server_hostname=host, do_handshake_on_connect=False), sock, room)
+    more = lambda: bool(room) and any(getattr(o, 's', None) is not None for o in _kept)  # (a connection to shut for it)
+    try:
+        return setup()
     except Exception as ex:
-        if not _oom(ex) or not _blk:
+        if not _oom(ex) or not (_blk or more()):
             raise
-    free()
-    stats['used'] += 1
-    stats['by'] = host  # (the last connection that needed them)
+    if _blk:
+        free()
+        stats['used'] += 1
+        stats['by'] = host  # (the last connection that needed them)
+        try:
+            return setup()
+        except Exception as ex:
+            if not _oom(ex) or not more():
+                if _oom(ex):
+                    _dump()  # (short even with the blocks let go: the heap as it is then, for a look)
+                raise
+    _shut()
     try:
-        return Conn(ctx.wrap_socket(sock, server_hostname=host, do_handshake_on_connect=False), sock, room)
+        return setup()
     except Exception as ex:
         if _oom(ex):
-            _dump()  # (short even with the blocks let go: the heap as it is then, for a look)
+            _dump()
         raise
 
 

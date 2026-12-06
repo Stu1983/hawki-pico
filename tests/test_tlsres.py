@@ -411,5 +411,53 @@ ok(38000 <= ROOM <= 48000, 'ROOM is what was measured on the Pico: fine with 39 
 for n_, want in (('updater.py', 'tlsres.wrap(ctx, s, HOST, tlsres.ROOM)'), ('notify.py', 'tlsres.wrap(ctx, s, host, tlsres.ROOM)'), ('share.py', 'tlsres.wrap(ctx, s, host, tlsres.ROOM)'),
                  ('weather.py', 'tlsres.wrap(_ctx(host), s, host, _need(host))'), ('tado.py', "__import__('tlsres').opened(self)")):
     ok(want in open(os.path.join(fw, n_)).read(), '%s: %s' % (n_, want))
+# v1.3.135: the set-up itself (the record buffers) short of memory: a connection that asked for room has a third try,
+# with the other kept-open connection shut (on the Pico: 43 KB free, tado's connection open -> ENOMEM, nothing shut)
+def scene2(n_owners, held=True):
+    global owners
+    tlsres.gc = real_gc
+    del tlsres._kept[:]
+    tlsres._open[0] = 0
+    tlsres.take() if held else tlsres.free()
+    owners = [_Own() for _ in range(n_owners)]
+    tlsres.stats.pop('shut', None)
+
+
+scene2(1)
+c = Ctx([OSError(12), OSError(12)])
+ok(tlsres.wrap(c, 'sock', 'h', ROOM).t == 'tls' and len(c.calls) == 3 and owners[0].s is None and tlsres.stats.get('shut') == 1 and tlsres._kept == [],
+   'set-up short with the blocks held and let go: the kept-open connection shut, a third try')
+scene2(1, False)
+c = Ctx([MemoryError()])
+ok(tlsres.wrap(c, 'sock', 'h', ROOM).t == 'tls' and len(c.calls) == 2 and owners[0].s is None, '...with no blocks held to let go (not taken while a connection is kept open): shut at once, tried again')
+scene2(1)
+c = Ctx([OSError(12), OSError(12)])
+try:
+    tlsres.wrap(c, 'sock', 'h')
+    ok(False, 'no room asked: two tries only')
+except OSError:
+    ok(len(c.calls) == 2 and owners[0].s is not None, 'a connection that asked for no room (tado, Open-Meteo): two tries as before, nothing shut for it')
+scene2(0)
+c = Ctx([OSError(12), OSError(12)])
+try:
+    tlsres.wrap(c, 'sock', 'h', ROOM)
+    ok(False, 'nothing to shut: two tries only')
+except OSError:
+    ok(len(c.calls) == 2 and 'shut' not in tlsres.stats, 'room asked but nothing kept open to shut: two tries, the error as it is')
+scene2(1)
+c = Ctx([OSError(12), OSError(12), OSError(12)])
+try:
+    tlsres.wrap(c, 'sock', 'h', ROOM)
+    ok(False, 'short even then: the error')
+except OSError as ex:
+    ok(ex.args[0] == 12 and len(c.calls) == 3, 'short even with the other connection shut: out of memory, after three tries and no more')
+scene2(1)
+c = Ctx([OSError(104)])
+try:
+    tlsres.wrap(c, 'sock', 'h', ROOM)
+    ok(False, 'another error: raised')
+except OSError as ex:
+    ok(ex.args[0] == 104 and len(c.calls) == 1 and owners[0].s is not None and tlsres.held(), 'any other error: raised at once, nothing let go or shut')
+scene2(0)
 print('\n%d failed' % fails if fails else '\nall passed')
 sys.exit(1 if fails else 0)
