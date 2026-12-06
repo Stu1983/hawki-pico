@@ -232,7 +232,7 @@ ok([x['at'] for x in g['freezes']()] == list(range(2, 12)), 'the last 10 kept')
 # the wiring
 i = src.index('wd_prev = wd_read()')
 ok(i < src.index('def with_room') and src.index('ph_write()  # (from here on') > i, 'read before anything writes the registers')
-ok("ph_planned()\n    machine.reset()" in src, 'restart() marks itself planned')
+ok("radio_off()\n    except Exception as ex:" in src and "print('radio off', repr(ex))\n    ph_planned()\n    machine.reset()" in src, 'restart() marks itself planned')
 j = src.index('asyncio.run(main())')
 ok('finally:' in src[j - 20:j + 200] and "wd_free[0] = True" in src[j:j + 200] and 'ph_planned()' in src[j:j + 300],
    'the app stopping frees the watchdog for the rescue server, and is no freeze')

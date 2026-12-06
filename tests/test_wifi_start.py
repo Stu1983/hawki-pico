@@ -6,7 +6,7 @@ import ast, json, os, sys, tempfile
 FW = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'firmware')
 src = open(os.path.join(FW, 'core.py')).read()
 tree = ast.parse(src)
-names = ('WIFI_FILE', 'WIFI_RST_TRIES', 'wifi_dbg', 'wifi_up_once', 'wifi_rst_prev', 'wifi_kept', 'wifi_fail', 'wifi_keep', 'wifi_said', 'wifi_restart_due', 'wifi_try', 'wifi_joined', 'wifi_rst_blocked', 'wifi_rst_n', 'wifi_rst_next', 'WIFI_QUIET_S', 'req_s')
+names = ('wifi_err', 'WIFI_FILE', 'WIFI_RST_TRIES', 'wifi_dbg', 'wifi_up_once', 'wifi_rst_prev', 'wifi_kept', 'wifi_fail', 'wifi_keep', 'wifi_said', 'wifi_restart_due', 'wifi_try', 'wifi_joined', 'wifi_rst_blocked', 'wifi_rst_n', 'wifi_rst_next', 'WIFI_QUIET_S', 'req_s')
 fails = 0
 
 
@@ -141,9 +141,9 @@ ok(g['wifi_dbg'][-1][4] is None, 'a radio that will not even say its status: not
 # the keeper, as written
 k = src[src.index('async def wifi_keeper'):src.index('# ---------- history')]
 ok(k.index('heard, ours = -1, 0') < k.index('wlan.disconnect()  # (a connect still under way'), 'wifi_keeper: what the scan heard has a value before anything that can fail')
-ok("if wifi_restart_due(wifi_try[0], wifi_up_once[0], wifi_rst_n(),\n                                    None if req_s[0] is None else mono_s() - req_s[0]) and not wifi_rst_blocked():" in k
-   and "if leave_note('wifi.rst', {'boot': BOOT, 'tries': wifi_try[0], 'n': wifi_rst_next(wifi_rst_n(), wifi_up_once[0])}):\n                        restart()" in k
-   and 'if not wlan.isconnected() and not joining():\n                wifi_fail(heard, ours, keeper_hit[0])' in k, 'wifi_keeper: a failed try is noted, then the restart rule asked; the note left before restarting')
+ok("if wifi_restart_due(wifi_try[0], wifi_up_once[0], wifi_rst_n(),\n                        None if req_s[0] is None else mono_s() - req_s[0]) and not wifi_rst_blocked():" in src
+   and "if leave_note('wifi.rst', {'boot': BOOT, 'tries': wifi_try[0], 'n': wifi_rst_next(wifi_rst_n(), wifi_up_once[0])}):\n            wifi_keep(why)" in src
+   and 'if not wlan.isconnected() and not joining():\n                wifi_fail(heard, ours, keeper_hit[0])\n                wifi_restart_check()' in k, 'wifi_keeper: a failed try is noted, then the restart rule asked; the note left before restarting')
 ok(k.count('wifi_joined()') == 2 and k.index("print('wifi ok'") < k.index('wifi_joined()') < k.index('await ntp_sync()'),
    'wifi_keeper: joined is marked where it is first seen, before the clock is asked (a connection that drops meanwhile was still a join), and wherever it is found joined')
 a_ = k[k.index('if not wlan.isconnected() and not joining():'):k.index("if join[0] and join[0]['state'] == 'ok'")]

@@ -1160,13 +1160,15 @@ def wifi_rst_blocked():
 def wifi_keep(why=None):
     try:
         with open(WIFI_FILE, 'w') as f:
-            json.dump({'boot': BOOT, 'v': VERSION, 'tries': wifi_try[0], 'up_once': wifi_up_once[0], 'why': why, 'n': wifi_rst_n(), 'log': wifi_dbg}, f)
+            json.dump({'boot': BOOT, 'v': VERSION, 'tries': wifi_try[0], 'up_once': wifi_up_once[0], 'why': why, 'n': wifi_rst_n(), 'err': wifi_err[0], 'errs': wifi_err[1], 'log': wifi_dbg}, f)
     except Exception as ex:
         print('wifi note', ex)
 
 
 def wifi_said():
     # the last failed try in words, for the update check's reason
+    if wifi_err[0]:
+        return ' (the Wi-Fi keeper stopped %d times; the last: %s)' % (wifi_err[1], wifi_err[0])
     if not wifi_dbg:
         return ''
     e = wifi_dbg[-1]
@@ -1199,7 +1201,63 @@ def wifi_restart_due(tries, up_once, n, idle):
     return tries >= WIFI_RST_TRIES[min(max(n, 0), len(WIFI_RST_TRIES) - 1)]
 
 
+WIFI_STUCK_S = 1200
+wifi_err = [None, 0]  # the keeper's own last error, and how many it has had this start
+
+
+def wifi_restart_check(why='restart'):
+    # the restart for the Wi-Fi, when it is due and allowed: the record kept, the note left (no note, no restart: the
+    # note is what spaces them out)
+    if wifi_restart_due(wifi_try[0], wifi_up_once[0], wifi_rst_n(),
+                        None if req_s[0] is None else mono_s() - req_s[0]) and not wifi_rst_blocked():
+        if leave_note('wifi.rst', {'boot': BOOT, 'tries': wifi_try[0], 'n': wifi_rst_next(wifi_rst_n(), wifi_up_once[0])}):
+            wifi_keep(why)  # (after the note: a note that cannot be written must not have the record written at every try)
+            restart()
+
+
+def wifi_broke(ex):
+    """The keeper itself stopped on an error: the radio chip not answering (2026-12-06: after a restart the app ran for
+    30 minutes with no Wi-Fi and no light, nothing counted, nothing restarted). Kept (the record says which error),
+    counted as three failed tries, and the restart rule asked like after any failed try."""
+    wifi_err[0] = (repr(ex) or '?')[:80]
+    wifi_err[1] += 1
+    wifi_try[0] += 3
+    wifi_dbg.append((mono_s(), -1, 0, None, None))
+    if len(wifi_dbg) > 12:
+        del wifi_dbg[0]
+    if wifi_err[1] in (1, 4):  # (twice a start at most, as wifi_fail: the flash isn't written at every one)
+        wifi_keep('broke')
+    wifi_restart_check('broke')
+
+
+def wifi_stuck_due(up, up_once, tries, has_ssid, idle):
+    """Whatever the reason: WIFI_STUCK_S after the start, never on the Wi-Fi yet and hardly a try counted (a keeper that
+    tries counts three a minute, and its own rule restarts it): the keeper is not running at all."""
+    return (bool(has_ssid) and not up_once and up >= WIFI_STUCK_S and tries < 10
+            and not (idle is not None and 0 <= idle < WIFI_QUIET_S))
+
+
+def wifi_stuck_check():
+    # (the main loop asks this every minute)
+    if wifi_stuck_due(mono_s(), wifi_up_once[0], wifi_try[0], cfg.get('ssid'),
+                      None if req_s[0] is None else mono_s() - req_s[0]) and not wifi_rst_blocked() and not joining():
+        if leave_note('wifi.rst', {'boot': BOOT, 'tries': wifi_try[0], 'n': wifi_rst_next(wifi_rst_n(), False)}):
+            wifi_keep('stuck')
+            restart()
+
+
 async def wifi_keeper():
+    # (an error anywhere in the keeper: noted, counted, and the keeper begun again 10 s on; never left stopped)
+    while True:
+        try:
+            await wifi_keeper_run()
+        except Exception as ex:
+            print('wifi keeper', repr(ex))
+            wifi_broke(ex)
+        await asyncio.sleep(10)
+
+
+async def wifi_keeper_run():
     wlan.active(True)
     wlan.config(pm=0xa11140)  # power-save off: steadier for BLE coexistence + HTTP
     net_apply()
@@ -1245,11 +1303,7 @@ async def wifi_keeper():
                 await asyncio.sleep(0.5)
             if not wlan.isconnected() and not joining():
                 wifi_fail(heard, ours, keeper_hit[0])
-                if wifi_restart_due(wifi_try[0], wifi_up_once[0], wifi_rst_n(),
-                                    None if req_s[0] is None else mono_s() - req_s[0]) and not wifi_rst_blocked():
-                    wifi_keep('restart')
-                    if leave_note('wifi.rst', {'boot': BOOT, 'tries': wifi_try[0], 'n': wifi_rst_next(wifi_rst_n(), wifi_up_once[0])}):
-                        restart()  # (no note, no restart: the note is what spaces them out)
+                wifi_restart_check()
         if join[0] and join[0]['state'] == 'ok' and (not wlan.isconnected() or mono_s() >= ap_hold[0]):
             join[0] = None  # (that setup is over: never shown again as "connected" later)
         if wlan.isconnected():
@@ -1438,12 +1492,40 @@ def save_pending():
             print('unset err', ex)
 
 
+def radio_off():
+    """The radio chip switched off before a planned restart. machine.reset() restarts the processor, not the radio chip
+    (Wi-Fi, Bluetooth and the LED are on it): on 2026-12-05/06 three ordinary restarts of the running app left a Pico
+    that loaded the app and then sat with no Wi-Fi and no light until its plug was pulled, while every restart that ended
+    an install (app.py: Wi-Fi only, no Bluetooth, no setup network) came back. So: the scan stopped, Bluetooth off, the
+    Wi-Fi driver shut down (which takes the chip's power away), then its power pin held low for a moment: what pulling
+    the plug does for it. Each step on its own: one that fails or is missing must not stop the restart."""
+    ph_on(0)  # (calls into the radio: one that never comes back is restarted from after WD_RADIO_S, and on record)
+    for f in (lambda: ble.gap_scan(None), lambda: ble.active(False), lambda: wlan.deinit(),
+              lambda: machine.Pin(23, machine.Pin.OUT, value=0)):  # (GPIO23: the radio chip's power, WL_ON)
+        try:
+            f()
+        except Exception as ex:
+            print('radio off', repr(ex))
+    ph_off(0)
+    try:
+        time.sleep_ms(RADIO_OFF_MS)
+    except Exception:
+        pass
+
+
+RADIO_OFF_MS = 250
+
+
 def restart():
     # every planned restart (not the watchdog's: the loop is stuck then)
     try:
         save_pending()
     except Exception as ex:
         print('save err', ex)
+    try:
+        radio_off()
+    except Exception as ex:  # (out of memory, say, which is one of the reasons to restart: the restart all the same)
+        print('radio off', repr(ex))
     ph_planned()
     machine.reset()
 
@@ -3431,6 +3513,10 @@ async def main():
             except Exception:
                 pass
         gc.collect()
+        try:
+            wifi_stuck_check()
+        except Exception as ex:
+            print('wifi stuck check', repr(ex))
 
 
 if wd_prev:
