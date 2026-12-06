@@ -33,7 +33,7 @@ const $=id=>w.document.getElementById(id);
  ok(!$('goLink').hidden&&$('goLink').href==='https://share.example/go#id=HK-7QM2-XFD9&pico='+encodeURIComponent('http://pico')&&!$('goSt').textContent,'on: the shortcut page link, with the ID and this Pico\'s address after the # (never sent to the server)');
  ok($('shInvRow').style.visibility==='hidden'&&$('shHostIn').disabled,'on: no invite box (its space kept); the server can\'t be changed');
  ok($('shId').textContent==='HK-7QM2-XFD9'&&$('shCopy').style.visibility==='visible'&&$('shBtn').textContent==='Turn off'&&/Backing up/.test($('shSt').textContent),'the ID shown, with Copy; backing up');
- ok(/Your backup ID is HK-7QM2-XFD9[\s\S]*Make a note of it/.test(alerted)&&/Make a note of this ID, somewhere other than the Pico\.\nIf the Pico dies/.test($('shNote').textContent),'turning on: told to note the ID (once, and always under it)');
+ ok(/Your backup ID is HK-7QM2-XFD9[\s\S]*Make a note of it/.test(alerted)&&/Keep a copy of this ID away from the Pico\.\nIf the Pico dies/.test($('shNote').textContent),'turning on: told to note the ID (once, and always under it)');
  {let copied=null;w.document.execCommand=c=>{copied=w.document.activeElement&&w.document.activeElement.value;return c==='copy'};await w.shCopy();
   ok(copied==='HK-7QM2-XFD9'&&$('shCopy').textContent==='Copied','Copy: works on the Pico\'s plain-http page (no navigator.clipboard there)');
   w.document.execCommand=()=>false;alerted=null;await w.shCopy();ok(/press and hold/.test(alerted)&&w.getSelection().toString()==='HK-7QM2-XFD9','a browser that won\'t copy: the ID selected, and says how');

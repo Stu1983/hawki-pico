@@ -8,7 +8,7 @@
  --s1:#2a78d6;--s2:#eb6834;--s3:#1baf7a;--s4:#eda100}
 @media (prefers-color-scheme:dark){:root{--bg:#12151b;--card:#1b2029;--fg:#e8ebf1;--mut:#9aa3b5;--line:#2b3240;--grid:#232937;--acc:#6aa0ff;--warn:#e0a640;--bad:#ff7a70;
  --s1:#3987e5;--s2:#d95926;--s3:#199e70;--s4:#c98500}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;text-wrap:pretty}
 main{max-width:720px;margin:0 auto;padding:16px}a{color:var(--acc);text-decoration:none}
 h1{font-size:20px;margin:8px 0 2px}h2{font-size:15px;margin:22px 0 8px;color:var(--mut);text-transform:uppercase;letter-spacing:.04em}
 .sub,.mut{color:var(--mut);font-size:13px}.sub{min-height:18px}
@@ -611,7 +611,7 @@ async function roomHeatShow(id){const all=await roomsHeat();if(ROOM!==id)return;
  const nth=p=>nthOf(p+1);
  const OH=await roomsHours();if(ROOM!==id)return;
  tiles2('r1H',[['Warms up',h&&h.up!=null?h.up.toFixed(1)+' °C/h':'–',h&&h.up!=null?'while heating\n'+h.upN+' spells, last month':'no heat-up of 45 min\nin the last month'],
-  ['Loses heat',lossOK(h)?(10*h.k).toFixed(2)+' °C/h':'–',lossOK(h)?'per 10 °C over outside'+(pos>=0&&rk.length>1?'\n'+(pos===0?'fastest':nth(pos)+' fastest')+' of '+rk.length+' rooms':''):'too few spells without\nheat yet'],oilTile(id,OH)])}
+  ['Loses heat',lossOK(h)?(10*h.k).toFixed(2)+' °C/h':'–',lossOK(h)?'per 10° over outside'+(pos>=0&&rk.length>1?'\n'+(pos===0?'fastest':nth(pos)+' fastest')+' of '+rk.length+' rooms':''):'too few spells without\nheat yet'],oilTile(id,OH)])}
 function nthOf(n){const s=['th','st','nd','rd'],v=n%100;return n+(s[(v-20)%10]||s[v]||s[0])}  /* (1st, 2nd, 3rd, 4th ... 11th, 12th, 13th, 21st) */
 /* a note as lines: each fact on its own line with a leading dot (nulls left out) */
 function lines(id,L){factLines($(id),L)}
@@ -666,8 +666,8 @@ async function roomSched(id){if(!RS){RS=await fetch('/api/tado?f=s').then(r=>r.o
 const tdLeft=()=>{const t=S&&S.tado;return t&&t.budget!=null&&t.used!=null?Math.max(0,t.budget-t.used):null},tdLeftTxt=()=>{const t=S&&S.tado,l=tdLeft();return l==null?'':l+' of the '+t.budget+' this Pico may use today are left'},
  schEvery=()=>{const t=S&&S.tado;return t&&t.sched_every===1?'every night':'once a week'},nowEvery=()=>{const t=S&&S.tado;return !t||t.now_every==null?null:t.now_every<=900?'every '+Math.round(t.now_every/60)+' minutes':'once an hour'};
 function schedBtns(id,readOnly){const E=$('r1SchE');E.innerHTML='';const r=document.createElement('div');r.className='acts';r.style.justifyContent='flex-start';r.style.marginTop='8px';
- if(!readOnly){const bt=document.createElement('button');bt.textContent='Change the schedule';bt.onclick=()=>schedEdit(id);r.appendChild(bt)}
- const rd=document.createElement('button');rd.textContent=readOnly?'Read it from tado now…':'Read again from tado…';rd.onclick=()=>schedRead(id);r.appendChild(rd);E.appendChild(r)}
+ if(!readOnly){const bt=document.createElement('button');bt.textContent='Edit';bt.onclick=()=>schedEdit(id);r.appendChild(bt)}
+ const rd=document.createElement('button');rd.textContent='Read from tado…';rd.onclick=()=>schedRead(id);r.appendChild(rd);E.appendChild(r)}
 /* schedules read again now, for the rooms chosen (a request each: the weekly read does all of them), for a change made
    in the tado app: POST /api/tado/schedule/read, the PIN asked for as for any change */
 function schedRead(id){const dl=document.createElement('dialog'),ids=Object.keys(TD.n).sort((a,b)=>(TD.n[a]||'').localeCompare(TD.n[b]||'')),pick=new Set([String(id)]);
@@ -729,7 +729,7 @@ function schedEdit(id,day){if(!schedEdit.n)schedEdit.n=0;const E=$('r1SchE'),DAY
     if(!r.ok){if(j&&typeof j==='object'&&'schedule' in j){put(j.schedule);if(mine()){delete E.dataset.open;roomSched(id);$('r1SchN').textContent='Not all saved: '+j.err}return}  /* (part-way: what tado has now is drawn, never the old copy) */
      if(mine()){msg.textContent='Not saved: '+(typeof j==='string'?j:'tado did not take it');sv.disabled=cn.disabled=false}return}
     put(j&&j.schedule);if(!mine())return;delete E.dataset.open;roomSched(id);
-    $('r1SchN').textContent=j&&j.schedule?'Saved: tado now has it for '+days.map(d=>lab[DAYS.indexOf(d)]).join(', ')+'.':'Sent to tado, but not read back to check: use "Read again from tado" to see what it has.'}  /* (never "saved" over the old copy) */
+    $('r1SchN').textContent=j&&j.schedule?'Saved: tado now has it for '+days.map(d=>lab[DAYS.indexOf(d)]).join(', ')+'.':'Sent to tado, but not read back to check: use "Read from tado…" to see what it has.'}  /* (never "saved" over the old copy) */
    catch(e){if(mine()){msg.textContent='Not saved: the Pico did not answer.';sv.disabled=cn.disabled=false}}};
   acts.appendChild(sv);acts.appendChild(cn);box.appendChild(acts);box.appendChild(msg);
   const nt=document.createElement('div');nt.className='mut';factLines(nt,['Each day saved is one request to tado'+(tdLeft()!=null?' ('+tdLeftTxt()+')':''),'A block runs until the next one starts']);box.appendChild(nt)};
@@ -1046,7 +1046,7 @@ async function fitOne(gen,box,T,CV,dl,label){box.textContent=(label?label+': ':'
    if(!(sb>0)){x=Math.round(x*1.5);continue}/* flat here (some shapes): look further out */const nx=Math.round(sa/sb);if(!isFinite(nx)||nx<1||nx>200000)break;if(Math.abs(nx-x)<1){x=nx;break}x=nx}
   if(best[0]!==Math.round(x)&&x>=1&&x<=200000){const kx=await cv(x);if(gen!==FITGEN)return;const ex=err(kx);if(ex<best[1])best=[Math.round(x),ex]}}catch(e){if(!best)return;partial=true}
  if(!best||gen!==FITGEN)return;if(!partial)FITC[fk]=best;  /* (only a fit that ran to the end is kept: one cut short by a failed request is tried again next time) */const fit=best[0],n=xs.length;box.textContent='';
- const what=n===1?'this delivery':'these '+n+' deliveries',same=Math.abs(fit-base)<1,rough=n===1?'\nOne delivery is a rough guide; it firms up with more.':'';
+ const what=n===1?'this delivery':'these '+n+' deliveries',same=Math.abs(fit-base)<1,rough=n===1?'\nOne delivery is only a rough guide.':'';
  box.textContent=(label?label+': ':'')+(same?'Your tank capacity ('+Math.round(base).toLocaleString()+' L) fits '+what+'.'+rough:'A tank capacity of '+fit.toLocaleString()+' L would fit '+what+' better than your '+Math.round(base).toLocaleString()+' L.'+rough);
  if(Math.abs(fit-base)>=1){FIT[mac]=fit;const b=document.createElement('button');b.textContent='Use '+fit.toLocaleString()+' L';b.style.marginLeft='8px';b.onclick=()=>useFit(mac);box.append(' ',b)}}
 async function useFit(mac){const t=S.tanks.find(x=>x.mac===mac),v=FIT&&FIT[mac],g=t&&t.cfg.group,also=g?S.tanks.filter(x=>x.mac!==mac&&x.cfg.group===g).map(x=>x.name):[];

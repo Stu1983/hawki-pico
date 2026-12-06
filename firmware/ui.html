@@ -6,7 +6,7 @@
 <style>
 :root{--bg:#f4f5f7;--card:#fff;--fg:#1d2433;--mut:#6b7385;--line:#e2e5ea;--acc:#2f6fdb;--acc2:#a9c4f0;--oil:#c9a43f;--bad:#c4423b;--warn:#c98a1a;--good:#2e8540;--s2:#eb6834}
 @media (prefers-color-scheme:dark){:root{--bg:#12151b;--card:#1b2029;--fg:#e8ebf1;--mut:#9aa3b5;--line:#2b3240;--acc:#6aa0ff;--acc2:#2f4a78;--oil:#d8b450;--bad:#ff7a70;--warn:#e0a640;--good:#5cc47a;--s2:#d95926}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;text-wrap:pretty}
 main{max-width:720px;margin:0 auto;padding:16px}
 h1{font-size:20px;margin:4px 0 2px}h2{font-size:15px;margin:22px 0 8px;color:var(--mut);text-transform:uppercase;letter-spacing:.04em}
 .sub{color:var(--mut);font-size:13px;min-height:18px}
@@ -25,7 +25,7 @@ dialog::backdrop{background:#0008}
 #viz .inn,.tkv .inn{fill:var(--bg);stroke:#f08a24;stroke-width:1.2}#viz .wino,.tkv .wino{fill:none;stroke:#e0473f;stroke-dasharray:4 3}#viz .oil,.tkv .oil{fill:var(--oil);opacity:.35}#viz .oilx,.tkv .oilx{opacity:.15;stroke:var(--oil);stroke-dasharray:4 3}#viz .gnd,.tkv .gnd{stroke:var(--mut)}
 #viz .dim,.tkv .dim{stroke:var(--mut);stroke-width:.8;fill:none}#viz text,.tkv text{font:9px system-ui,sans-serif;fill:var(--mut)}#viz .g,.tkv .g{stroke-dasharray:4 3;opacity:.6}
 #viz .hl{stroke-width:2.6!important;opacity:1}#viz .lbl,.tkv .lbl{fill:var(--fg);font-weight:600}.acts{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}
-.lnk{color:var(--acc);font-size:14px;margin-right:8px;text-decoration:none}.empty{color:var(--mut);font-size:14px;padding:6px 2px}.hint{font-size:12px;color:var(--mut);margin-top:3px}
+.lnk{color:var(--acc);font-size:14px;margin-right:8px;text-decoration:none;white-space:nowrap}.empty{color:var(--mut);font-size:14px;padding:6px 2px}.hint{font-size:12px;color:var(--mut);margin-top:3px}
 .tabs{display:flex;gap:4px;margin:12px 0 14px;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none;white-space:nowrap}.tabs::-webkit-scrollbar{display:none}.tabs>*{flex:none}.tabs a{text-decoration:none;display:inline-block}.tabs a[hidden]{display:none}.tabs button,.tabs a{border:0;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--mut);padding:8px 14px;font-weight:600}
 .tabs a:hover{color:var(--fg)}.tabs button[aria-selected=true]{color:var(--fg);border-bottom-color:var(--acc)}
 .tabs{overflow-x:auto;scrollbar-width:none}.tabs::-webkit-scrollbar{display:none}.tabs button,.tabs a{white-space:nowrap;flex:0 0 auto}
@@ -54,7 +54,7 @@ dialog::backdrop{background:#0008}
 .nets label:last-child{border-bottom:0}.nets input{width:auto;margin:0;accent-color:var(--acc)}.nets .sig{margin-left:auto;color:var(--mut);font-size:13px;white-space:nowrap}.nets .empty{padding:12px}
 .chk{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:14px}.chk input{width:auto;margin:0}
 .addr{font-size:18px;font-weight:700;word-break:break-all;margin:2px 0 0}.su ol{padding-left:20px;margin:10px 0 0}.su li{margin:0 0 8px}.ok{font-size:40px;line-height:1;color:var(--acc)}
-.pill{font-size:12px;color:var(--mut);border:1px solid var(--line);border-radius:999px;padding:2px 8px;margin-right:8px}
+.pill{font-size:12px;color:var(--mut);border:1px solid var(--line);border-radius:999px;padding:2px 8px;margin-right:8px;white-space:nowrap}
 #d_tank{cursor:zoom-in;max-height:62vh}
 /* the tank drawing full screen (tap it on the dashboard) */
 #tfull{width:100vw;height:100vh;max-width:none;max-height:none;margin:0;padding:12px;box-sizing:border-box;border:0;border-radius:0;background:var(--bg)}
@@ -103,16 +103,16 @@ dialog::backdrop{background:#0008}
 <div id="d_sw" class="mut" style="display:flex;gap:8px;align-items:center;height:0;overflow:hidden"></div>
 <div class="tiles">
  <div class="card tile"><div class="tl">Usable oil left</div><div class="big" id="d_l">–</div><div class="mut" id="d_l2">&nbsp;</div><div class="bar"><i id="d_bar" style="width:0"></i></div></div>
- <div class="card tile"><div class="tl">Using</div><div class="big" id="d_r">–</div><div class="mut" id="d_r2">&nbsp;</div><div class="mut" id="d_r3">&nbsp;</div></div>
+ <div class="card tile"><div class="tl" id="d_rT">Using</div><div class="big" id="d_r">–</div><div class="mut" id="d_r2">&nbsp;</div><div class="mut" id="d_r3">&nbsp;</div></div>
  <div class="card tile" id="d_wt"><div class="tl">Weeks left</div><div class="big" id="d_w">–</div><div class="mut" id="d_w1">&nbsp;</div><div class="mut" id="d_w2">&nbsp;</div><div class="mut" id="d_w3">&nbsp;</div></div>
  <div class="card tile"><div class="tl">Costing</div><div class="big" id="d_c">–</div><div class="mut" id="d_c2">&nbsp;</div><div class="mut" id="d_c3">&nbsp;</div></div>
 </div>
 <div class="card"><div class="row"><b>In the tank now</b><span class="mut" id="d_tank2" style="white-space:nowrap">&nbsp;</span></div><svg id="d_tank" class="tkv" onclick="tankFull()" viewBox="0 0 400 230" role="img" aria-label="Front view of the tank with the oil level the sensor reads"></svg><div id="d_dots" class="dots" hidden></div></div>
 <div class="card"><div class="row"><b>Litres a day</b><span class="mut">last 30 days</span></div><svg id="c_rate" class="ch" viewBox="0 0 640 190" role="img" aria-label="Litres used each day over the last 30 days"></svg>
 <div class="lg"><span><i class="sw" style="background:var(--acc2)"></i>each day</span><span><i class="sw ln" style="background:var(--acc)"></i>7-day average</span></div></div>
-<div class="card"><div class="row"><b>Usage by month</b><span class="mut">this oil year, July to June</span></div><svg id="d_mon" class="ch" viewBox="0 0 640 220" role="img" aria-label="Litres used and forecast each month from July to June, against an average year"></svg>
+<div class="card"><div class="row"><b>Usage by month</b><span class="mut">July to June</span></div><svg id="d_mon" class="ch" viewBox="0 0 640 220" role="img" aria-label="Litres used and forecast each month from July to June, against an average year"></svg>
 <div class="lg" id="d_monL"></div><div class="mut" id="d_monS" style="margin-top:4px;min-height:4.4em">&nbsp;</div></div>
-<div class="card"><div class="row"><b>Usable oil in the tank</b><span class="mut">30 days back, 30 ahead <button type="button" onclick="lvlFull()" title="Full screen" aria-label="Full screen" style="margin-left:4px;padding:2px 8px">⤢</button></span></div><svg id="c_lvl" class="ch" viewBox="0 0 640 190" role="img" aria-label="Litres in the tank over the last 30 days, with the forecast"></svg>
+<div class="card"><div class="row"><b>Usable oil</b><span class="mut">30 days back, 30 ahead <button type="button" onclick="lvlFull()" title="Full screen" aria-label="Full screen" style="margin-left:4px;padding:2px 8px">⤢</button></span></div><svg id="c_lvl" class="ch" viewBox="0 0 640 190" role="img" aria-label="Litres in the tank over the last 30 days, with the forecast"></svg>
 <div class="lg"><span><i class="sw ln" style="background:var(--mut)"></i>readings</span><span><i class="sw ln" style="background:var(--oil)"></i>steady fall</span><span><i class="sw ln gpk"></i>no readings</span><span><i class="sw ln dash"></i>forecast</span><span><i class="sw ln dot"></i>reorder level</span></div></div>
 </section>
 
@@ -138,7 +138,7 @@ dialog::backdrop{background:#0008}
 
 <h2>Wi-Fi &amp; network</h2>
 <div class="card"><div class="row"><div><div id="wifi">…</div><div class="mut" id="wifi2">&nbsp;</div></div><button onclick="openWifi()">Change</button></div>
-<div class="row" style="margin-top:12px;border-top:1px solid var(--line);padding-top:12px"><div><div>Name on the network: <b id="hn" style="white-space:nowrap">…</b></div><div class="mut" id="hn2">&nbsp;</div></div><button onclick="changeHost()">Change</button></div>
+<div class="row" style="margin-top:12px;border-top:1px solid var(--line);padding-top:12px"><div style="min-width:0"><div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Network name: <b id="hn">…</b></div><div class="mut" id="hn2">&nbsp;</div></div><button onclick="changeHost()">Change</button></div>
 <div class="row" style="margin-top:12px;border-top:1px solid var(--line);padding-top:12px"><div><div>Address: <b id="na" style="white-space:nowrap">…</b></div><div class="mut" id="na2" style="min-height:36px">&nbsp;</div></div><button onclick="openNet()">Change</button></div></div>
 
 <h2>Security</h2>
@@ -181,7 +181,7 @@ dialog::backdrop{background:#0008}
 <div class="mut" id="prs" style="min-height:44px;margin-top:6px"></div></div>
 
 <h2>Earlier readings</h2>
-<div class="card"><div class="mut"><div>· Readings from before this Pico: the Magnus app's history, say</div><div>· One a line: the date, the time, and the oil in the tank in litres or %</div><div>· Like <b>2026-11-12 08:00 850 L</b> or <b>12/11/2026 8:00pm 64%</b></div><div>· All the oil, as delivered or as the Magnus app shows it: the part below the outlet is taken off</div><div>· The charts and the forecast then have more to go on</div><div>· Times the Pico already has are left out: pasting the same list twice is fine</div><div>· To correct one, type it again with the same date and time</div></div>
+<div class="card"><div class="mut"><div>· Readings from before this Pico, like the Magnus app's history</div><div>· One a line: the date, the time, and the oil in the tank in litres or %</div><div>· Like <b>2026-11-12 08:00 850 L</b> or <b>12/11/2026 8:00pm 64%</b></div><div>· All the oil, as delivered or as the Magnus app shows it: the part below the outlet is taken off</div><div>· The charts and the forecast then have more to go on</div><div>· Times the Pico already has are left out: pasting the same list twice is fine</div><div>· To correct one, type it again with the same date and time</div></div>
 <div class="row" style="margin-top:10px"><label for="pTank">Tank</label><select id="pTank" style="width:auto" onchange="pastePrev()"></select></div>
 <textarea id="pTxt" rows="6" spellcheck="false" autocapitalize="off" style="width:100%;box-sizing:border-box;margin-top:8px;font:inherit;font-size:16px;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg)" placeholder="2026-11-12 08:00 850 L" oninput="pastePrev()"></textarea>
 <div class="mut" id="pPrev" style="min-height:18px;margin-top:6px"></div>
@@ -198,7 +198,7 @@ dialog::backdrop{background:#0008}
 <div class="card"><div class="row"><div><div id="bl1">…</div><div class="mut" id="bl2" style="min-height:2.6em">&nbsp;</div></div><button id="blOffB" onclick="blOff()" style="visibility:hidden">Turn off</button></div>
 <div class="mut" style="margin:10px 0 6px"><div>· Needs a Home Assistant sensor on the boiler</div><div>· Either its supply's power (an energy monitor's clamp, a smart plug or a Shelly)</div><div>· Or an on/off sensor for its flame</div><div>· Read every hour: the Heating page shows how long the burner fired, beside the oil used</div><div>· It learns the boiler's levels (off, pump only, firing) by itself</div><div>· The token, in Home Assistant: click your name (bottom left), <b>Security</b>, <b>Long-lived access tokens</b>, <b>Create token</b></div></div>
 <div class="grid">
-<label>Home Assistant's address<input id="bl_url" placeholder="e.g. http://192.168.1.50:8123" autocapitalize="off" spellcheck="false"></label>
+<label>Address<input id="bl_url" placeholder="e.g. http://192.168.1.50:8123" autocapitalize="off" spellcheck="false"></label>
 <label>Access token<input id="bl_tok" type="password" autocomplete="new-password"></label>
 <label>Sensor on the boiler<input id="bl_ent" placeholder="e.g. sensor.boiler_power" autocapitalize="off" spellcheck="false"></label>
 <label>Sensors found<select id="bl_sel" onchange="if(this.value){$('bl_ent').value=this.value;$('bl_ent').dataset.typed=1}"><option value="">Tap Find sensors</option></select></label>
@@ -246,13 +246,13 @@ dialog::backdrop{background:#0008}
 <li>Lock screen too: press and hold it, <b>Customize</b>, and add Scriptable the same way.</li></ol>
 <div class="acts" style="justify-content:flex-start;align-items:center"><button onclick="copyWidget()">Copy the widget script</button><a class="lnk" href="/widget.js" target="_blank" rel="noopener">Show it</a></div>
 <div class="mut" id="wjst" style="min-height:36px;margin-top:6px"></div>
-<div class="hint"><div>· Shows the oil left, % full and the order-by date; tap it to open this page</div><div>· iOS updates it now and then (usually every 15 to 30 minutes) while your phone is on your home Wi-Fi</div><div>· Away from home it shows the last figures it had</div></div></div>
+<div class="hint"><div>· Shows the oil left, % full and the order-by date; tap it to open this page</div><div>· iOS updates it every 15 to 30 minutes or so, while your phone is on your home Wi-Fi</div><div>· Away from home it shows the last figures it had</div></div></div>
 
 <h2>Home Assistant</h2>
-<div class="card"><div class="row"><div><div id="mq1">…</div><div class="mut" id="mq2">&nbsp;</div></div><button id="mqOffB" onclick="mqOff()" style="visibility:hidden">Turn off</button></div>
-<div class="mut" style="margin:10px 0 6px"><div>· Sends the readings to Home Assistant over MQTT; Home Assistant finds each tank by itself</div><div>· In Home Assistant: install the <b>Mosquitto broker</b> add-on</div><div>· Make a user for the monitor (Settings → People → Users)</div><div>· Enter its details here</div></div>
+<div class="card"><div class="row"><div style="min-width:0;overflow-wrap:anywhere"><div id="mq1">…</div><div class="mut" id="mq2">&nbsp;</div></div><button id="mqOffB" onclick="mqOff()" style="visibility:hidden">Turn off</button></div>
+<div class="mut" style="margin:10px 0 6px"><div>· Sends the readings to Home Assistant over MQTT; Home Assistant finds each tank by itself</div><div>· Install the <b>Mosquitto broker</b> add-on in Home Assistant</div><div>· Make a user for the monitor (Settings → People → Users)</div><div>· Enter its details here</div></div>
 <div class="grid">
-<label>Home Assistant's address<input id="mq_host" placeholder="e.g. 192.168.1.50" autocapitalize="off" spellcheck="false"></label>
+<label>Address<input id="mq_host" placeholder="e.g. 192.168.1.50" autocapitalize="off" spellcheck="false"></label>
 <label>Port<input id="mq_port" type="number" min="1" max="65535" placeholder="1883"></label>
 <label>Username<input id="mq_user" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
 <label>Password<input id="mq_pw" type="password" autocomplete="new-password"></label>
@@ -389,7 +389,7 @@ async function rdLoad(m){const t=S.tanks.find(x=>x.mac===m);if(!t)return;const m
 /* the latest time the watchdog had to restart the Pico (it froze), and what it was doing then */
 function frzTxt(s){const f=s&&s.freeze;if(!f)return 'If it ever freezes, it restarts itself within about 10 minutes, and says so here.';
  const at=f.at?new Date(f.at*1000).toLocaleString([],{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'at a time unknown',what=(f.busy&&f.busy.length?f.busy:f.last?[f.last]:[]).join(', ');
- return 'Last froze '+(f.at?'around ':'')+at+(f.soft?' (the software stopped)':'')+(what?', during: '+what:'')+'.\nIt restarted itself.'+(s.freezes>1?' '+s.freezes+' kept on record.':'')}
+ const why=[f.soft?'the software stopped':'',what].filter(x=>x).join('; ');return 'Froze '+(f.at?'around ':'')+at+(why?' ('+why+')':'')+'.\nIt restarted itself.'+(s.freezes>1?' '+s.freezes+' kept on record.':'')}
 function clockTxt(t){const off=t.listen&&t.listen.offset,cs=t.clock_set||{},at=cs.at?' at '+new Date(cs.at*1000).toLocaleString([],{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'';
  if(off!=null)return ' Monitor clock: '+(Math.abs(off)<60?'right':Math.round(Math.abs(off)/60)+' min '+(off>0?'slow':'fast'))+(cs.got?' (set by the Pico'+at+')':'')+'.';
  return cs.err?' Monitor clock not set: the Pico will try again (last try'+at+': '+esc(cs.err)+').':''}
@@ -408,9 +408,9 @@ function render(){
   $('frzM').textContent=frzTxt(S);$('ver2').textContent=u.pending?'Just updated: checking it runs properly…':u.why==='memory'?'Restarted by itself to free up memory.':l?(l.ok?'Updated from '+l.from+' to '+l.to+'.':l.stage==='install'?'The update to '+l.to+' could not be installed: '+l.reason:'The update to '+l.to+' would not start, so the Pico went back to '+l.from+'.'):' '}
  secRender();netRender();notifyRender();wxRender();yrRender();prRender();shRender();mqRender();blRender();tdRender();navHist();if(!$('p_dash').hidden)dash();
  $('wifi').textContent=S.ssid?('Connected to '+S.ssid):'Not connected';$('wifi2').textContent=S.ip?('Address '+S.ip+(S.wifi_rssi!=null?' · signal '+S.wifi_rssi+' dBm ('+(S.wifi_rssi>=-67?'good':S.wifi_rssi>=-75?'OK':S.wifi_rssi>=-82?'weak':'very weak')+')':'')):(S.ap?'Setup network: '+S.ap:' ');
- $('tanks').innerHTML=(S.tanks.length>1?`<div class="card"><div class="row" style="min-height:34px"><div><b>Both tanks together</b><div class="mut">Oil, use and forecast for the tanks combined</div></div>${S.primary==='all'?'<span class="pill">On the dashboard</span>':`<button onclick="setPrimary('all')">Show on dashboard</button>`}</div></div>`:'')+(S.tanks.length?S.tanks.map(t=>{/* the Tanks page shows ALL the oil in the tank (the dashboard shows the usable oil): usable + what's below the outlet */
+ $('tanks').innerHTML=(S.tanks.length>1?`<div class="card"><div class="row" style="min-height:34px"><div><b>Both tanks</b><div class="mut">Oil, use and forecast for the tanks combined</div></div>${S.primary==='all'?'<span class="pill">On the dashboard</span>':`<button onclick="setPrimary('all')">Show on dashboard</button>`}</div></div>`:'')+(S.tanks.length?S.tanks.map(t=>{/* the Tanks page shows ALL the oil in the tank (the dashboard shows the usable oil): usable + what's below the outlet */
   const tot=t.total,whole=+t.cfg.tank_l,pc=tot!=null&&whole?Math.round(tot/whole*1000)/10:t.percent,big=tot??t.litres,p=pc??0;  /* total: worked out on the Pico from the reading, floor to surface */const md=modeOf(t.cfg);return `<div class="card"><div class="row"><b>${esc(t.name)}${md==='use'||S.tanks.length<2?'':' <span class="mut">('+(md==='off'?'off':'standby')+')</span>'}</b><button onclick="edit('${okMac(t.mac)}')">Edit</button></div>
-  <div class="row" style="margin-top:8px;min-height:40px"><a class="lnk" href="/history?mac=${okMac(t.mac)}">History &amp; forecast</a>${S.tanks.length>1?(t.mac===S.primary?'<span class="pill">On the dashboard</span>':`<button onclick="setPrimary('${okMac(t.mac)}')">Show on dashboard</button>`):'<span></span>'}</div>
+  <div class="row" style="margin-top:8px;min-height:40px"><a class="lnk" href="/history?mac=${okMac(t.mac)}">History</a>${S.tanks.length>1?(t.mac===S.primary?'<span class="pill">On the dashboard</span>':`<button onclick="setPrimary('${okMac(t.mac)}')">Show on dashboard</button>`):'<span></span>'}</div>
   <div class="row" style="margin-top:6px"><span class="big">${big==null?'–':Math.round(big)+' L'}</span><span class="big">${pc==null?'':pc+'%'}</span></div>
   <div class="bar"><i style="width:${Math.max(0,Math.min(100,p))}%"></i></div>
   <div class="mut" style="min-height:54px">${big==null?'&nbsp;':tot==null?'<div>· Usable oil only</div><div>· For all of it: set the whole-tank capacity under Edit</div>':'<div>· '+Math.round(t.litres)+' L usable</div><div>· '+Math.round(tot-t.litres)+' L below the outlet</div>'}${t.total_standard!=null?'<div>· Magnus-style maths, all the oil: '+Math.round(t.total_standard)+' L</div>':''}</div>
@@ -565,7 +565,7 @@ async function restartPico(){const b=$('rstBtn'),m=$('rstM');
  b.disabled=false}
 
 // ---------- share for support ----------
-function shRender(){const h=S.share||{},on=!!h.on,id=on&&h.id;if($('shId').textContent!==(id||'–'))$('shId').textContent=id||'–';  /* (only when it changes: a selected ID stays selected) */$('shCopy').style.visibility=id?'visible':'hidden';$('shNote').textContent=id?'Make a note of this ID, somewhere other than the Pico.\nIf the Pico dies, it\'s the only way to get your history back.':'';
+function shRender(){const h=S.share||{},on=!!h.on,id=on&&h.id;if($('shId').textContent!==(id||'–'))$('shId').textContent=id||'–';  /* (only when it changes: a selected ID stays selected) */$('shCopy').style.visibility=id?'visible':'hidden';$('shNote').textContent=id?'Keep a copy of this ID away from the Pico.\nIf the Pico dies, it gets your history back.':'';
  $('shBtn').textContent=on?'Turn off':'Turn on';$('shBtn').className=on?'':'pri';$('shBtn').disabled=!h.host;$('shInvRow').style.visibility=on?'hidden':'visible';const go=on&&id&&h.host?'https://'+h.host+'/go#id='+id+'&pico='+encodeURIComponent(location.origin):'';$('goLink').hidden=!go;if(go)$('goLink').href=go;$('goSt').textContent=go?'':'Turn on Online backup first.';$('shHost').textContent=(h.host||'none')+(h.own_host?' (your own)':'');$('shHostIn').disabled=$('shHostBtn').disabled=$('shHostDef').disabled=on;$('shHostDef').style.visibility=h.own_host?'visible':'hidden';$('shNow').disabled=!on||!h.host||!!h.busy;$('shRes').disabled=!h.host;
  $('shSt').textContent=!h.host?'Online backup isn\'t ready yet: it comes in an update.':!on?(h.deleting?'Off. Deleting the online copy'+(h.derr?' (could not yet: '+h.derr+'; it tries again later)':'…'):'Off: nothing is kept online.'):h.busy?'Backing up…':h.err?'Could not back up: '+h.err+'. It tries again later.':h.at?'Last backed up '+new Date(h.at*1000).toLocaleString([],{weekday:'short',hour:'2-digit',minute:'2-digit'})+'.\nTo show someone your charts, give them the ID.\nThey open '+h.host+'/v/'+id:'Backing up in a minute or two…'}
 async function shToggle(){const on=!(S.share&&S.share.on),h=S.share||{};let invite;if(!on&&!confirm('Turn off online backup? The online copy is deleted and the ID stops working.'))return;
@@ -727,7 +727,7 @@ async function testNotify(){const st=$('n_st');st.dataset.msg=1;st.textContent='
  setTimeout(()=>{delete st.dataset.msg},10000)}
 
 // ---------- network name ----------
-function netRender(){$('hn').textContent=S.hostname||'hawki-pico';$('hn2').textContent=S.hostname?'http://'+S.hostname+'.local/ also works on most phones and computers':' ';
+function netRender(){$('hn').textContent=S.hostname||'hawki-pico';$('hn2').textContent=S.hostname?'http://'+S.hostname+'.local/ works too, on most devices':' ';
  const n=S.net||{};$('na').textContent=S.ip||'not connected';
  $('na2').textContent=!S.ip?' ':n.static?(n.online===false?'Fixed, but the Pico hasn\'t been able to set its clock from the internet since it started: check the router (gateway) and DNS server under Change.':'Fixed: it stays this, whatever the router does.'):'Automatic: the router picks it and may change it. Change this to keep it for good.'}
 /* fixed address: the Pico restarts and tries it; it is kept only once this page reaches it there (else it goes back by itself) */
@@ -766,8 +766,8 @@ async function wxFind(){const q=$('wxq').value.trim(),box=$('wxr');if(q.length<2
 const prDate=d=>new Date((946684800+d*86400)*1000).toLocaleDateString(undefined,{day:'numeric',month:'short',timeZone:'UTC'});
 let PRNEAR=null;  /* nearest postcode district to the weather location (a suggestion only) */
 function mqRender(){const m=S.mqtt||{on:false};
- $('mq1').textContent=!m.on?'Off':m.connected?'Connected to '+m.host:'Not connected to '+m.host;
- $('mq2').textContent=!m.on?'Fill in the details below and Save.':m.err?m.err:m.connected?(m.sent_at?'Last sent '+new Date(m.sent_at*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):'Connected.'):'Connecting…';
+ $('mq1').textContent=!m.on?'Off':m.connected?'Connected':'Not connected';  /* (the address on the line below: on a phone it wrapped onto a line of its own) */
+ $('mq2').textContent=!m.on?'Fill in the details below and Save.':m.host+' · '+(m.err?m.err:m.connected?(m.sent_at?'last sent '+new Date(m.sent_at*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):'connected'):'connecting…');
  $('mqOffB').style.visibility=m.on?'visible':'hidden';
  for(const [id,v] of [['mq_host',m.host],['mq_port',m.port],['mq_user',m.user]]){const el=$(id);if(document.activeElement!==el&&!el.dataset.typed)el.value=v??''}
  const pw=$('mq_pw');if(document.activeElement!==pw&&!pw.value)pw.placeholder=m.pw_set?'(saved: blank keeps it, if the rest is unchanged)':''}
@@ -843,7 +843,7 @@ async function dash(){if(!S.update)return;await dlvLoad();swHint();const act=S.t
  if(S.primary==='all'&&act.length>1)return dashAll(act);const t=S.primary==='all'?act[0]:S.tanks.find(x=>x.mac===S.primary);
  $('d_name').textContent=t?t.name:S.tanks.length?'All tanks are off':'No tanks yet';
  $('navHist').href=t?'/history?mac='+okMac(t.mac):'/history';
- if(!t){ANK='none';  /* (an older render still loading stops: it would fill in a forecast for no tank) */['d_l','d_r','d_w','d_c'].forEach(i=>$(i).textContent='–');$('d_c2').textContent=$('d_c3').textContent=' ';$('d_l2').textContent=S.tanks.length?'Set a tank to In use: Tanks → Edit.':'Add a tank under Config → Sensors nearby.';$('d_r2').textContent=$('d_r3').textContent=$('d_w1').textContent=$('d_w2').textContent=$('d_w3').textContent=NB;$('d_r3').title='';DKEY='';drawTank(null);drawRate(null);drawLvl(null);drawMonthsTo({svg:'d_mon',lg:'d_monL',sum:'d_monS'},null,Date.now()/1000,{noFc:true});return}
+ if(!t){ANK='none';  /* (an older render still loading stops: it would fill in a forecast for no tank) */['d_l','d_r','d_w','d_c'].forEach(i=>$(i).textContent='–');$('d_c2').textContent=$('d_c3').textContent=' ';$('d_l2').textContent=S.tanks.length?'Set a tank to In use: Tanks → Edit.':'Add a tank under Config → Sensors nearby.';$('d_r2').textContent=$('d_r3').textContent=$('d_w1').textContent=$('d_w2').textContent=$('d_w3').textContent=NB;$('d_r3').title='';$('d_rT').textContent='Using';$('d_rT').title='';DKEY='';drawTank(null);drawRate(null);drawLvl(null);drawMonthsTo({svg:'d_mon',lg:'d_monL',sum:'d_monS'},null,Date.now()/1000,{noFc:true});return}
  const ck=JSON.stringify(t.cfg),fresh=AN&&AN.mac===t.mac&&AN.ck===ck&&Date.now()/1000-AN.t<600,vk=t.mac+'|'+ck;ANK=vk;if(fresh)ANW=0;
  const cv0=AN&&AN.mac===t.mac&&AN.ck===ck?AN.cv:null;  /* the curve only changes with the settings: keep it */
  if(!fresh)await anLoad(t.mac,ck,()=>Promise.all([fetch('/api/hist?mac='+okMac(t.mac)).then(r=>{if(!r.ok)throw Error(r.status);return r.arrayBuffer()}),cv0||fetch('/api/curve?mac='+okMac(t.mac)).then(r=>r.json())])
@@ -862,7 +862,7 @@ async function dash(){if(!S.update)return;await dlvLoad();swHint();const act=S.t
  const av=d=>ok&&A.avgs&&A.avgs[d]!=null?A.avgs[d].toFixed(1):'–',big3=ok&&A.avgs&&A.avgs[3]!=null;
  $('d_r').textContent=!ok?'–':(big3?A.avgs[3]:A.recent).toFixed(1)+' L/day';
  $('d_r2').textContent=ok?(big3?'3':+A.recentDays.toFixed(1))+'-day average':(P.length?'needs 2 days of readings':HF?'could not load the readings':'no readings yet');
- {const bn=blendNote(ok?A:null);$('d_r3').textContent=ok?'7-day '+av(7)+'\n'+(+A.recentDays.toFixed(1))+'-day '+A.recent.toFixed(1)+bn[0].replace(' · ','\n'):' ';$('d_r3').title=bn[1]}
+ {const bn=blendNote(ok?A:null);$('d_rT').textContent='Using'+bn[0];$('d_rT').title=bn[1];$('d_r3').textContent=ok?'7-day '+av(7)+'\n'+(+A.recentDays.toFixed(1))+'-day '+A.recent.toFixed(1):' ';$('d_r3').title=bn[1]}
  todayCost(A,ok,t?t.mac:null);
  const wt=$('d_wt');wt.className='card tile';const off=modeOf(t.cfg)==='off';  /* off: no forecast, no order date */
  if(fo&&!off){const c=A.fc,wk=x=>(x-now)/(7*DAY);
@@ -909,7 +909,7 @@ async function dashAll(ts){$('d_name').textContent=ts.length>2?'All tanks':'Both
  const ok=A.recent!=null&&A.span>=2,av=d=>ok&&A.avgs&&A.avgs[d]!=null?A.avgs[d].toFixed(1):'–',big3=ok&&A.avgs&&A.avgs[3]!=null,fo=hasFc(A);fcSend('all',A,fo,reserve);
  $('d_r').textContent=!ok?'–':(big3?A.avgs[3]:A.recent).toFixed(1)+' L/day';
  $('d_r2').textContent=ok?(big3?'3':+A.recentDays.toFixed(1))+'-day average':(P.length?'needs 2 days of readings':HF?'could not load the readings':'no readings yet');
- {const bn=blendNote(ok?A:null);$('d_r3').textContent=ok?'7-day '+av(7)+'\n'+(+A.recentDays.toFixed(1))+'-day '+A.recent.toFixed(1)+bn[0].replace(' · ','\n'):' ';$('d_r3').title=bn[1]}
+ {const bn=blendNote(ok?A:null);$('d_rT').textContent='Using'+bn[0];$('d_rT').title=bn[1];$('d_r3').textContent=ok?'7-day '+av(7)+'\n'+(+A.recentDays.toFixed(1))+'-day '+A.recent.toFixed(1):' ';$('d_r3').title=bn[1]}
  todayCost(A,ok,null);
  const wt=$('d_wt');wt.className='card tile';
  if(fo){const c=A.fc,wk=x=>(x-now)/(7*DAY);
