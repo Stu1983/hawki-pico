@@ -255,23 +255,24 @@ def wrap(ctx, sock, host, room=0):  # (room: the free memory the handshake will 
         except Exception as ex:
             if not _oom(ex) or not more():
                 if _oom(ex):
-                    _dump()  # (short even with the blocks let go: the heap as it is then, for a look)
+                    _dump(host, room)  # (short even with the blocks let go: the heap as it is then, for a look)
                 raise
     _shut()
     try:
         return setup()
     except Exception as ex:
         if _oom(ex):
-            _dump()
+            _dump(host, room)
         raise
 
 
 _dumped = [False]
 
 
-def _dump():
+def _dump(host='', room=0):
     """MicroPython's heap map (micropython.mem_info(1)) into tlsfail.txt, once per start: what the memory looked like
-    when a connection couldn't be set up even with the blocks let go (read by maintenance; nothing private in it)."""
+    when a connection couldn't be set up even with the blocks let go (read by maintenance; nothing private in it).
+    v1.3.159: headed by when and for which server (one was written at 22:40 on 2026-12-06 and nothing said whose)."""
     if _dumped[0]:
         return
     _dumped[0] = True
@@ -296,6 +297,11 @@ def _dump():
             return
         gc.collect()
         with open('tlsfail.txt', 'wb') as f:
+            try:  # (the map still comes if the heading can't be written)
+                import time
+                f.write(('at %d up %d s host %s room %d\n' % (time.time(), time.ticks_ms() // 1000, host, room or 0)).encode())
+            except Exception:
+                pass
             old = os.dupterm(_Cap(f), 0)
             try:
                 micropython.mem_info(1)
