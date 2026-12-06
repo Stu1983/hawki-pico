@@ -490,13 +490,9 @@ async def tado_sched(s, today):
         gc.collect()
         await asyncio.sleep(1)  # (the pages answered between requests: 18 in a row held them up for half a minute)
     if out:
-        try:
-            with open(tado.SCHED) as f:
-                k = json.load(f).get('_kinds')  # (each room's kind, read on its own: kept)
-            if k:
-                out['_kinds'] = k
-        except (OSError, ValueError, AttributeError):
-            pass
+        k = tado.sched_kinds()  # (each room's kind, read on its own: kept. Only that part of the file is built)
+        if k:
+            out['_kinds'] = k
         with open(tado.SCHED + '.tmp', 'w') as f:
             json.dump(out, f)
         os.rename(tado.SCHED + '.tmp', tado.SCHED)

@@ -725,6 +725,20 @@ def kinds_keep(k, d='.'):
     os.rename(d + '/' + KFILE + '.tmp', d + '/' + KFILE)
 
 
+def sched_kinds(name=None):
+    """The rooms' kinds ('_kinds') out of the schedules' file, the schedules themselves passed over as they are read
+    (jsonstream): loading the whole file to pick this out ran the Pico out of memory while the night's new schedules
+    were in hand (heat.tado_sched, 2026-12-06: MemoryError with 43 KB free). -> dict, or None (no file, no kinds)."""
+    import jsonstream
+    try:
+        with open(name or SCHED, 'rb') as f:
+            v = jsonstream.load(f.read, b'', (('_kinds',),), (), True)  # (whole: anything after it refused, as json.load)
+    except (OSError, ValueError):
+        return None
+    k = v.get('_kinds') if isinstance(v, dict) else None
+    return k if isinstance(k, dict) and k else None
+
+
 def kinds_file(d='.'):
     """KFILE made from the schedules' file once, where an older version left the kinds only there. -> True if it is there."""
     try:
@@ -732,12 +746,8 @@ def kinds_file(d='.'):
         return True
     except OSError:
         pass
-    try:
-        with open(d + '/' + SCHED) as f:
-            k = json.load(f).get('_kinds')
-    except (OSError, ValueError, AttributeError):
-        return False
-    if not isinstance(k, dict):
+    k = sched_kinds(d + '/' + SCHED)
+    if k is None:
         return False
     kinds_keep(k, d)
     return True

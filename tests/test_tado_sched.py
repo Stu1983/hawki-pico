@@ -174,5 +174,48 @@ for why, arg in (('no rooms', []), ('rooms it does not have', ['77'])):
         ok(False, why)
     except ValueError:
         ok(TD.load_state()['used'][1] == 2, 'refused with nothing sent: ' + why)
+# v1.3.136: the night's read of every schedule keeps the rooms' kinds without loading the old file whole (on the Pico
+# that ran out of memory with the new schedules in hand: heat.py's json.load, 43 KB free)
+keep2 = [x for x in ast.parse(src).body if isinstance(x, (ast.AsyncFunctionDef, ast.FunctionDef)) and x.name in ('tado_sched', 'sched_every')]
+
+
+async def _quiet():
+    return None
+
+loads = [0]
+g2 = dict(g, web_quiet=_quiet, gc=__import__('gc'), json=type('j', (), {'dump': staticmethod(json.dump), 'load': staticmethod(lambda f: loads.__setitem__(0, loads[0] + 1) or json.load(f))}))
+_sl = asyncio.sleep
+
+
+async def _nosleep(x):
+    await _sl(0)
+
+g2['asyncio'] = type('a', (), {'sleep': staticmethod(_nosleep)})
+exec(compile(ast.Module(keep2, []), 'heat.py', 'exec'), g2)
+big = dict(('%d' % r, [[d, '00:00', '24:00', 15.0 + r] for d in TD.WEEK]) for r in (4, 9))
+big['_kinds'] = {'4': 'valves', '9': 'thermostat'}
+json.dump(big, open(TD.SCHED, 'w'))
+s4 = TD.load_state()
+s4.update(used=[0, 0], sched_at=0)
+TD.save_state(s4)
+HAVE.clear()
+HAVE['TUESDAY'] = [['00:00', '24:00', 11.0]]
+asyncio.run(g2['tado_sched'](s4, 20800))
+kept = json.load(open(TD.SCHED))
+ok(kept['_kinds'] == {'4': 'valves', '9': 'thermostat'} and kept['4'] == kept['9'] == [['TUESDAY', '00:00', '24:00', 11.0]] and TD.load_state()['sched_at'] == 20800,
+   "the night's read of every room: the new schedules kept, the rooms' kinds carried over")
+ok(loads[0] == 0 and 'json.load(f).get' not in src.split('async def tado_sched(')[1].split('\ndef ')[0], '...without the old file loaded whole (only its kinds are built)')
+ok(TD.sched_kinds() == {'4': 'valves', '9': 'thermostat'}, 'sched_kinds: the kinds out of the file')
+for name, text, want in (('no kinds in it', '{"4": [["MONDAY", "00:00", "24:00", 15]]}', None), ('kinds empty', '{"_kinds": {}}', None), ('kinds not a list of rooms', '{"_kinds": [1, 2]}', None),
+                         ('not JSON', '{"_kinds": {"4": "val', None), ('more after the end', '{"_kinds": {"4": "valves"}}garbage', None), ('a list', '[1, 2]', None), ('kinds first, schedules after', '{"_kinds": {"4": "valves"}, "4": [["MONDAY", "00:00", "24:00", 15]]}', {'4': 'valves'})):
+    open('k.json', 'w').write(text)
+    ok(TD.sched_kinds('k.json') == want, 'sched_kinds: %s -> %r' % (name, want))
+ok(TD.sched_kinds('nothere.json') is None, 'sched_kinds: no file -> None')
+os.mkdir('old')
+json.dump(big, open('old/' + TD.SCHED, 'w'))
+ok(TD.kinds_file('old') and json.load(open('old/' + TD.KFILE)) == big['_kinds'], "kinds_file (an older install's kinds, only in the schedules' file): made from it the same way")
+os.mkdir('old2')
+json.dump({'4': []}, open('old2/' + TD.SCHED, 'w'))
+ok(not TD.kinds_file('old2') and not os.path.exists('old2/' + TD.KFILE), '...and none made where it has none')
 print('\n%d failed' % fails if fails else '\nall passed')
 sys.exit(1 if fails else 0)
