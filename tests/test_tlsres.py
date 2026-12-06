@@ -244,5 +244,56 @@ for n in sorted(os.listdir(fw)):
 core = open(os.path.join(fw, 'core.py')).read()
 ok(re.search(r'^import tlsres; tlsres\.take\(\)', core, re.M) and core.index('tlsres.take(') < core.index('import notify'),
    'core.py takes it first thing, before the rest is loaded')
+# read_head (v1.3.128): a reply's headers a byte at a time into ONE buffer, never a byte of the body
+def feeder(data, sizes=None):
+    pos, asked = [0], []
+
+    def rd(n):
+        asked.append(n)
+        c = data[pos[0]:pos[0] + n]
+        pos[0] += len(c)
+        return c
+    return rd, pos, asked
+
+
+HD = b'HTTP/1.1 200 OK\r\nContent-Length: 5\r\nX-A: 1\r\n\r\n'
+rd, pos, asked = feeder(HD + b'hello')
+h, whole = tlsres.read_head(rd)
+ok(h == HD and whole is True and isinstance(h, bytes) and pos[0] == len(HD) and set(asked) == {1}, 'the headers, to the blank line, and not a byte of the body taken')
+for name, data in (('\\r\\r\\n\\r\\n (a stray CR before the end)', b'A: 1\r\r\n\r\nBODY'), ('\\r\\n\\r\\r\\n\\r\\n', b'A\r\n\r\r\n\r\nBODY'),
+                   ('\\n\\n alone is not the end', b'A: 1\n\nB: 2\r\n\r\nBODY'), ('nothing but the blank line', b'\r\n\r\nBODY')):
+    rd, pos, asked = feeder(data)
+    h, whole = tlsres.read_head(rd)
+    ok(whole and h == data[:data.index(b'\r\n\r\n') + 4] and h.endswith(b'\r\n\r\n') and data[pos[0]:] == b'BODY', 'ends exactly where endswith(CRLF CRLF) did: ' + name)
+import random
+rnd = random.Random(3)
+same = True
+for _ in range(400):
+    data = bytes(rnd.choice(b'\r\nab') for _ in range(rnd.randrange(0, 40))) + (b'\r\n\r\n' if rnd.random() < 0.7 else b'') + b'xyz'
+    rd, pos, asked = feeder(data)
+    h, whole = tlsres.read_head(rd)
+    old, i = b'', 0  # (as the loops were)
+    while not old.endswith(b'\r\n\r\n') and i < len(data):
+        old += data[i:i + 1]
+        i += 1
+    same = same and h == old and whole == old.endswith(b'\r\n\r\n')
+ok(same, '400 random byte streams: the same bytes, and the same "complete or not", as head += c / endswith gave')
+rd, pos, asked = feeder(b'')
+ok(tlsres.read_head(rd) == (b'', False), 'the connection closed before a byte: nothing, not whole (a kept session asks again)')
+rd, pos, asked = feeder(b'HTTP/1.1 200 OK\r\nX: ')
+ok(tlsres.read_head(rd) == (b'HTTP/1.1 200 OK\r\nX: ', False), 'cut off part-way: what came, not whole')
+rd, pos, asked = feeder(b'A' * 9000 + b'\r\n\r\n')
+h, whole = tlsres.read_head(rd, 4000)
+ok(not whole and len(h) == 4001 and pos[0] == 4001, 'headers past the cap: stopped there (never read for ever)')
+n = [0]
+rd, pos, asked = feeder(b'A' * 9000 + b'\r\n\r\n')
+h, whole = tlsres.read_head(rd, None, lambda: (n.__setitem__(0, n[0] + 1), n[0] < 50)[1])
+ok(not whole and len(h) == 50, 'the deadline passed (ok() says stop): stopped at that byte')
+rd, pos, asked = feeder(HD)
+ok(tlsres.read_head(rd, len(HD) - 1, lambda: False) == (HD[:1], False) and tlsres.read_head(feeder(b'\r\n\r\n')[0], 3) == (b'\r\n\r\n', True), 'complete on the very byte the cap is reached: whole')
+for n_, f in (('tado.py', 2), ('weather.py', 1)):
+    src = open(os.path.join(fw, n_)).read()
+    ok(src.count('read_head(') == f and 'head += c' not in src.replace("            head += c\n            k = head.find", '') and "head.endswith(b'\\r\\n\\r\\n')" not in src.split('def req(')[0] + src.split('def req(')[-1].split('finally:', 1)[-1],
+       '%s: its byte-at-a-time header reads go through read_head (%d)' % (n_, f))
 print('\n%d failed' % fails if fails else '\nall passed')
 sys.exit(1 if fails else 0)

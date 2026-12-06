@@ -1413,13 +1413,10 @@ def get_json(host, path, token, deadline=60):
         (s.write if hasattr(s, 'write') else s.sendall)(('GET %s HTTP/1.0\r\nHost: %s\r\nUser-Agent: hawki-pico\r\n'
                                                          'Authorization: Bearer %s\r\nConnection: close\r\n\r\n' % (path, host, token)).encode())
         rd = s.read if hasattr(s, 'read') else s.recv
-        head = b''
         t0 = time.time()
-        while not head.endswith(b'\r\n\r\n'):  # (the headers a byte at a time: not a byte of the body read here)
-            c = rd(1)
-            if not c or len(head) > 4000 or time.time() - t0 > deadline:
-                raise OSError('no reply from ' + host)
-            head += c
+        head, whole = __import__('tlsres').read_head(rd, 4000, lambda: time.time() - t0 <= deadline)  # (a byte at a
+        if not whole:                                                 # time: not a byte of the body read here)
+            raise OSError('no reply from ' + host)
         try:
             st = int(head.split(b' ', 2)[1])
         except (IndexError, ValueError):
@@ -1536,16 +1533,12 @@ class Session:
                 (s.write if hasattr(s, 'write') else s.sendall)(('GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: hawki-pico\r\n'
                     'Authorization: Bearer %s\r\nConnection: keep-alive\r\n\r\n' % (path, self.host, token)).encode())
                 rd = s.read if hasattr(s, 'read') else s.recv
-                t0, head = time.time(), b''
-                while not head.endswith(b'\r\n\r\n'):
-                    c = rd(1)
-                    if not c:
-                        if not head and k == 0:
-                            raise EOFError()  # (tado closed it while it was idle: opened again, asked again)
-                        raise OSError('no reply from ' + self.host)
-                    head += c
-                    if len(head) > 4000 or time.time() - t0 > deadline:
-                        raise OSError('no reply from ' + self.host)
+                t0 = time.time()
+                head, whole = __import__('tlsres').read_head(rd, 4000, lambda: time.time() - t0 <= deadline)
+                if not whole:
+                    if not head and k == 0:
+                        raise EOFError()  # (tado closed it while it was idle: opened again, asked again)
+                    raise OSError('no reply from ' + self.host)
                 break
             except EOFError:
                 self.close()

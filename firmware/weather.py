@@ -242,12 +242,9 @@ def get_json(host, path, deadline=25, keep=None, cap=60000):
             if got[0] > cap:
                 raise OSError(host + ' reply too big')
             return b
-        head = b''
-        while not head.endswith(b'\r\n\r\n'):  # (the headers a byte at a time: not a byte of the body read here)
-            c = rd(1)
-            if not c:
-                raise OSError('no reply from ' + host)
-            head += c  # (no limit of its own: the reply's cap counts the headers too)
+        head, whole = tlsres.read_head(rd)  # (a byte at a time: not a byte of the body read here; no limit of its
+        if not whole:                       # own: the reply's cap counts the headers too)
+            raise OSError('no reply from ' + host)
         try:
             status = int(head.split(b' ', 2)[1])
         except (IndexError, ValueError):
