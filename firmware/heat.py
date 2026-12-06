@@ -710,10 +710,12 @@ async def tado_now():
 
 
 async def tado_task():
-    now_load()  # (each room as tado said before the restart, shown while the first fetch waits)
-    await asyncio.sleep(60)
-    if tado_st['now'] is None:
-        now_load()  # (the clock not yet set at the first go: again)
+    t_end, tried = time.ticks_add(time.ticks_ms(), 60000), False
+    while time.ticks_diff(t_end, time.ticks_ms()) > 0:  # (a minute before the first fetch; meanwhile each room as tado
+        if not tried and time.time() > 1.7e9:           # said before the restart, read back once, as soon as the clock
+            tried = True                                # is set: its age can't be told before; on the Pico the clock
+            now_load()                                  # came ~20 s in, 2026-12-06)
+        await asyncio.sleep(1)
     try:
         tado.kinds_file()  # (once: the rooms' kinds on their own, from where an older version kept them)
         gc.collect()
