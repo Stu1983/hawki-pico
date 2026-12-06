@@ -388,5 +388,43 @@ try:
     ok(False, 'steps(whole): junk after the value refused')
 except ValueError:
     ok(list(J.steps(reader(b'[1] x', 2)))[-1] == ([1],), 'steps(): junk after the value refused only when the whole reply is asked for, as load()')
+# v1.3.138: conv: a kept 24-character string under a named key offered where it lies; None, or split between two
+# pieces: the string as usual
+seen = []
+
+
+def fn(b, i):
+    seen.append(bytes(b[i:i + 24]))
+    return None if b[i] == 78 or min(b[i:i + 24]) < 32 else ('T', bytes(b[i:i + 24]).decode())  # (one beginning with N: left as text; fn
+    # itself refuses what no JSON string may hold, as tado.stamp does: every character checked)
+
+
+S24, N24 = 'A' * 24, 'N' + 'b' * 23
+doc = {'from': S24, 'to': N24, 'other': S24, 'from2': {'from': S24 + 'x', 'to': S24[:23], 'list': {'to': [S24, {'from': S24}]}}, 'skip': {'from': S24}, 'timestamp': 5, 'e': {'from': 'A' * 22 + '\\"'}}
+raw = json.dumps(doc).encode()
+want = {'from': ('T', S24), 'to': N24, 'other': S24, 'from2': {'from': S24 + 'x', 'to': S24[:23], 'list': {'to': [S24, {'from': ('T', S24)}]}}, 'timestamp': 5, 'e': {'from': 'A' * 22 + '\\"'}}
+keep = (('from',), ('to',), ('other',), ('from2',), ('timestamp',), ('e',))
+got = J.load(reader(raw, len(raw)), b'', keep, (), True, None, (('from', 'to'), fn))
+ok(got == want and seen == [S24.encode(), N24.encode(), S24.encode()],
+   'conv: only kept strings of exactly 24 characters that are the value of a named key are offered (not longer, shorter, in a list, with an escape, or skipped); None leaves the text')
+ok(J.load(reader(raw, len(raw)), b'', keep, (), True) == dict((k, v) for k, v in doc.items() if k != 'skip') == J.load(reader(raw, len(raw)), b'', keep, (), True, None, None), 'conv: none given: every string as it is')
+same, n_conv, n_text = True, 0, 0
+for size in (1, 2, 3, 5, 7, 11, 24, 25, 26, 31, 64, 512):
+    for off in range(0, 30):
+        raw2 = b' ' * off + json.dumps({'a': [{'from': S24, 'to': S24}] * 4}).encode()
+        got = J.load(reader(raw2, size), b'', None, (), True, None, (('from', 'to'), fn))
+        flat = [v for d in got['a'] for v in d.values()]
+        same = same and all(v == ('T', S24) or v == S24 for v in flat) and len(flat) == 8
+        n_conv += sum(v == ('T', S24) for v in flat)
+        n_text += sum(v == S24 for v in flat)
+        st = list(J.steps(reader(raw2, size), b'', None, (), True, None, (('from', 'to'), fn)))[-1][0]
+        same = same and st == got
+ok(same and n_conv > 400 and n_text > 500, 'conv: the reply in pieces of any size: a string whole in the piece in hand is offered (%d), one split between two is read as text (%d), nothing lost; steps() the same' % (n_conv, n_text))
+for bad in (b'{"from": "' + S24.encode() + b'" 1}', b'{"from": "' + S24.encode() + b'"', b'{"from": "' + S24.encode()[:20] + b'\n234"}'):
+    try:
+        J.load(reader(bad, len(bad)), b'', None, (), True, None, (('from',), fn))
+        ok(False, 'conv: bad JSON around a converted string refused (%r)' % bad[-8:])
+    except ValueError:
+        ok(True, 'conv: bad JSON around a converted string refused as ever (%r)' % bad[-8:])
 print('\n%d failed' % fails if fails else '\nall passed')
 sys.exit(1 if fails else 0)

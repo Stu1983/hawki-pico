@@ -791,5 +791,96 @@ n_pts = len(rep['measuredData']['insideTemperature']['dataPoints'])
 ok(n_new <= big[0] - n_pts and n_new < big[0] * 0.7, 'parse_both reads each reading\'s time once for both answers (%d times read; %d the two separate ways)' % (n_new, big[0]))
 src_h = open(os.path.join(os.path.dirname(__file__), '..', 'firmware', 'heat.py')).read()
 ok('tado.parse_both(rep, day >= today - tado.DAYS)' in src_h and 'tado.parse_q(rep) if rep' not in src_h, "heat.py: the night's read works a recent day's report out once, not twice")
+# v1.3.138: a day report's times read as numbers as the reply comes in (stamp, jsonstream's conv): never built as text
+same, n_none, n_num = True, 0, 0
+for _ in range(12000):
+    k = _r.random()
+    s_ = '%04d-%02d-%02dT%02d:%02d:%02d.%03dZ' % (_r.choice((2026, 2026, 2026, 2019, 2020, 2033, 2034, 2035, 1999, 2100)), _r.randint(0, 14), _r.randint(0, 33), _r.randint(0, 99) if k > 0.9 else _r.randint(0, 23),
+                                                  _r.randint(0, 59), _r.randint(0, 59), _r.choice((0, 499, 500, 999, _r.randint(0, 999))))
+    if k < 0.3:
+        s_ = _r.choice(days) + s_[10:]
+    if 0.3 < k < 0.5:
+        s_ = list(s_)
+        s_[_r.randrange(24)] = _r.choice(ODD + '"\\\x00\x7f\xe9')
+        s_ = ''.join(s_)
+    raw = s_.encode('latin-1')
+    pad = bytes(_r.randrange(256) for _ in range(_r.randint(0, 5)))
+    got = T.stamp(pad + raw + b'"', len(pad))
+    plain = len(raw) == 24 and all((48 <= raw[q] <= 57) if q not in (4, 7, 10, 13, 16, 19, 23) else raw[q] == b'2026-12-03T06:29:56.000Z'[q] for q in range(24))
+    if got is None:
+        n_none += 1
+        good = not plain or not 631152000 <= T._iso_slow(s_[:10] + 'T00:00:00') - T.D2000 < 1073741824 - 500000
+    else:
+        n_num += 1
+        good = plain and type(got) is int and got == T._iso_slow(s_) - T.D2000 and T.iso_t(got) == T._iso_slow(s_) and T.iso_r(got, 1796256000) == T._iso_slow(s_) - 1796256000
+    if not good:
+        same = False
+        print('   stamp differs:', repr(s_), got)
+ok(same and n_num > 3000 and n_none > 2000, 'stamp: 12,000 times where they lie in a reply (odd dates, hours past 23, characters changed): the number iso_t gives of the text, less the year 2000, or None for the text to be read the old way (%d numbers, %d None)' % (n_num, n_none))
+ok(T.stamp(b'xx2026-12-03T06:29:56.500Z"', 2) == 1796279397 - T.D2000 and T.iso_t(1796279397 - T.D2000) == 1796279397, 'stamp: 06:29:56.500 on 3 December 2026 -> 849594597, which iso_t takes as that time')
+for bad in (5, 0, 631151999, 1073741824, 1796279397, 1796279397000, -849594597, True, 849594597.0):
+    r1, r2 = _both(bad), None
+    try:
+        T.iso_r(bad, 1796256000)
+        r2 = 'v'
+    except Exception as ex:
+        r2 = type(ex).__name__
+    ok(r1[0][0] == 'x' and r1[0] == r1[1] and r2 == r1[0][1], 'a number that is no time read by stamp (%r): refused by iso_t and iso_r as before (%s)' % (bad, r2))
+
+
+def _chunks(b):
+    def rd(n, st=[0]):
+        k = _r.choice((1, 7, 64, 512, 512, 1024))
+        out = b[st[0]:st[0] + k]
+        st[0] += len(out)
+        return out
+    return rd
+
+
+def _times(v, out):
+    if isinstance(v, dict):
+        for k, x in v.items():
+            if k in ('from', 'to', 'timestamp') and not isinstance(x, (dict, list)):
+                out.append(x)
+            _times(x, out)
+    elif isinstance(v, list):
+        for x in v:
+            _times(x, out)
+    return out
+
+
+for label, bad, count in (('well formed', 0.0, 600), ('broken somewhere', 1.0, 900)):
+    same, n_int, n_all = True, 0, 0
+    for _ in range(count):
+        rep = _rep(bad)
+        text = json.dumps(rep, separators=_R.choice(((',', ':'), (', ', ': ')))).encode()
+        try:
+            want = ('v', T.load_report(_chunks(text), b'', tuple(list(T.KEEP))))  # (an equal list that is not KEEP itself: the texts kept)
+        except Exception as ex:
+            want = ('x', type(ex).__name__)
+        try:
+            got = ('v', T.load_report(_chunks(text)))
+        except Exception as ex:
+            got = ('x', type(ex).__name__)
+        if want[0] == 'x' or got[0] == 'x':
+            good = want == got
+        else:
+            tw, tg = _times(want[1], []), _times(got[1], [])
+            good0 = not any(type(x) is int and 631152000 <= x < 1073741824 for x in tw)  # (the texts kept: no number that could be a time)
+            n_all += len(tg)
+            n_int += sum(type(x) is int for x in tg)
+            good = good0 and len(tw) == len(tg) and all(x == y or type(y) is int and type(x) is str and len(x) == 24 and T._iso_slow(x) - T.D2000 == y for x, y in zip(tw, tg))
+            a_, b_ = _run(T.parse_both, want[1]), _run(T.parse_both, got[1])
+            good = good and (_same(a_, b_) if a_[0] == 'v' else a_ == b_) and _same(_run(T.parse_q, want[1]), _run(T.parse_q, got[1])) and _run(T.filler, want[1]) == _run(T.filler, got[1])
+        if not good and same:
+            print('   differs', want if want[0] == 'x' else '', got if got[0] == 'x' else '')
+            if want[0] == 'v' and got[0] == 'v':
+                print('   times', [(x, y) for x, y in zip(tw, tg) if not (x == y or type(y) is int and type(x) is str and len(x) == 24 and T._iso_slow(x) - T.D2000 == y)][:3], len(tw), len(tg))
+                print('   both', a_[0], b_[0], a_ if a_[0] == 'x' else '', b_ if b_[0] == 'x' else '', _run(T.parse_q, want[1])[0], _run(T.parse_q, got[1])[0], _run(T.filler, want[1]) == _run(T.filler, got[1]))
+        same = same and good
+    ok(same and n_int > n_all * 0.5, 'a day report read with its times as numbers (%d of %d, the reply arriving in pieces of any size), %d %s: parse_both, parse_q and filler give what they give of the texts' % (n_int, n_all, count, label))
+ok(T.load_report(_chunks(b'{"name": "x", "from": "2026-12-03T06:29:56.000Z"}'), b'', T.RKEEP + (('from',),)) == {'name': 'x', 'from': '2026-12-03T06:29:56.000Z'}, 'any other reply (the room list): its texts left as they are')
+import inspect as _i2
+ok('TIMES if keep_for(path) is KEEP else None' in _i2.getsource(T.Session.pre) and T.stamp.__code__.co_nlocals <= 3, "the night's fetch-ahead reads them the same way; stamp has 3 names at most (its frame stays off the heap)")
 print('\n%d failed' % fails if fails else '\nall passed')
 sys.exit(1 if fails else 0)

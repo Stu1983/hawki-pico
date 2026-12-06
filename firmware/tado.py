@@ -48,7 +48,6 @@ QUOTA = [None, None]  # tado's allowance and what's left today, from its replies
 QMAG = b'HKQ1'   # tq_<day>.bin: each room's day in 15 minutes (room_q / room_range)
 SCHED = 'sched.json'
 NONE16 = -32768
-D2000 = 946684800
 
 
 class Limit(Exception):
@@ -64,8 +63,9 @@ class NoReport(OSError):
 
 
 # ---------- times ----------
+D2000 = 946684800
 _NOB = object()  # (in _ISO[2]: no base kept; equal to nothing iso_r could be given)
-_ISO = ['?' * 25, 0, _NOB, 0]  # the last date met ('2026-12-03') and its midnight's unix seconds: iso_t (at first: what no
+_ISO = ['?' * 25, 0, _NOB, 0, _NOB, 0]  # the last date met ('2026-12-03') and its midnight's unix seconds: iso_t (at first: what no
 # 24-character time can begin with)
 
 
@@ -78,6 +78,8 @@ def iso_t(s):
     time read from its digits. Anything written another way goes the long way, exactly as before.
     (s[i] on text is slow here: MicroPython looks each single character up among every name the program has, ~100 us
     a time, measured: nine of them made a first quick way no quicker than the long one. Bytes give numbers at once.)"""
+    if type(s) is int and 631152000 <= s < 1073741824:
+        return s + D2000  # (read as a number already, as the reply came in: stamp())
     t = _tod(s)
     if t >= 0:
         return _ISO[1] + t  # (the midnight added last: one long number made, not one for every sum)
@@ -107,6 +109,11 @@ def iso_r(s, base):
     """iso_t(s) - base, with no long number made on the way for a time on the date kept: the date's midnight less
     `base` is worked out once and kept (measured on the Pico: iso_t(s) - base made 104 bytes of them a time, ~200 times
     a report, which is a collection and a half, ~70 ms)."""
+    if type(s) is int and 631152000 <= s < 1073741824:  # (read as a number already: stamp())
+        if _ISO[4] != base:
+            _ISO[5] = D2000 - base
+            _ISO[4] = base
+        return _ISO[5] + s
     t = _tod(s)
     if t >= 0:
         if _ISO[2] != base:
@@ -114,6 +121,49 @@ def iso_r(s, base):
             _ISO[2] = base
         return _ISO[3] + t
     return iso_t(s) - base
+
+_ST = [b'?' * 11, 0]  # stamp(): the last date met (b'2026-12-03') and its midnight in seconds since 2000
+
+
+def stamp(b, i):
+    """A time as tado writes them, b[i:i + 24] = b'2026-12-03T06:29:56.000Z' (bytes, read where they lie in a reply),
+    -> seconds since 2000 as a whole number, rounded as iso_t rounds; None for anything not written exactly so, or
+    outside 2020..2034 (the caller then keeps the text, read the old way).
+
+    For jsonstream's conv (TIMES): a day report has ~225 times, and kept as text each cost 48 bytes to build and hold
+    and 48 more to read (iso_t: on the Pico text has to be copied to bytes to get at its digits): 21 KB a report, two
+    or three collections at ~45 ms. Read here they make nothing: seconds since 2000 fit the Pico's small numbers
+    (below 2^30) until January 2034; iso_t and iso_r take such a number as the time it is."""
+    if (b.find(_ST[0], i, i + 10) == i and b[i + 10] == 84 and b[i + 13] == 58 and b[i + 16] == 58 and b[i + 19] == 46 and b[i + 23] == 90
+            and 48 <= b[i + 11] <= 57 and 48 <= b[i + 12] <= 57 and 48 <= b[i + 14] <= 57 and 48 <= b[i + 15] <= 57 and 48 <= b[i + 17] <= 57
+            and 48 <= b[i + 18] <= 57 and 48 <= b[i + 20] <= 57 and 48 <= b[i + 21] <= 57 and 48 <= b[i + 22] <= 57):
+        # (1933008: the six digits' '0's taken off)
+        return _ST[1] + (b[i + 11] * 10 + b[i + 12]) * 3600 + (b[i + 14] * 10 + b[i + 15]) * 60 + b[i + 17] * 10 + b[i + 18] - 1933008 + (b[i + 20] >= 53)
+    return _stamp_day(b, i)
+
+
+def _stamp_day(b, i):
+    # another date than the one kept: checked, its midnight worked out in small numbers (as _iso_slow does it) and
+    # kept, then read as stamp() reads
+    if b.find(_ST[0], i, i + 10) == i:
+        return None  # (the date is the one kept: it is the rest that is not written as a time is)
+    d = bytes(b[i:i + 10])
+    if (len(d) != 10 or d[4] != 45 or d[7] != 45 or min(d[0:4]) < 48 or max(d[0:4]) > 57 or min(d[5:7]) < 48 or max(d[5:7]) > 57
+            or min(d[8:10]) < 48 or max(d[8:10]) > 57):
+        return None
+    y, mo = int(d[0:4]), int(d[5:7])
+    y -= mo <= 2
+    era = y // 400
+    y -= era * 400
+    y = (era * 146097 + y * 365 + y // 4 - y // 100 + (153 * (mo + (-3 if mo > 2 else 9)) + 2) // 5 + int(d[8:10]) - 1 - 719468 - 10957) * 86400
+    if not 631152000 <= y < 1073741824 - 500000:  # (2020 .. 2034, with room for any two digits of hours)
+        return None
+    _ST[0], _ST[1] = d, y
+    return stamp(b, i)  # (the date is the one kept now: read, or None from the lines above)
+
+
+TIMES = (('from', 'to', 'timestamp'), stamp)  # (jsonstream's conv for a day report: its times read as numbers)
+
 
 def _iso_slow(s):
     y, mo, d = int(s[0:4]), int(s[5:7]), int(s[8:10])
@@ -1403,7 +1453,7 @@ def load_report(rd, first=b'', keep=KEEP):
     """A reply from a read function (rd(n) -> bytes, b'' at the end), only the parts `keep` names (a day report's
     KEEP: what parse() uses), never a temperature in Fahrenheit (jsonstream.py)."""
     import jsonstream
-    return jsonstream.load(rd, first, keep, ('fahrenheit',))
+    return jsonstream.load(rd, first, keep, ('fahrenheit',), False, None, TIMES if keep is KEEP else None)
 
 
 def raw(host, path, token):
@@ -1693,7 +1743,7 @@ class Session:
             head = out = None
             if st == 200 and keep_for(path):
                 import jsonstream
-                for out in jsonstream.steps(body.read, b'', keep_for(path), ('fahrenheit',)):  # (as load_report)
+                for out in jsonstream.steps(body.read, b'', keep_for(path), ('fahrenheit',), False, None, TIMES if keep_for(path) is KEEP else None):  # (as load_report)
                     if out is None:
                         await asyncio.sleep(0)
                 out = out[0]

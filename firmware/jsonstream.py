@@ -196,7 +196,7 @@ def _number(t, i, n):
     return i == n
 
 
-def _value(r, c, path, mode, keep, drop, hooks=None):
+def _value(r, c, path, mode, keep, drop, hooks=None, conv=None):
     """The value starting with character c: built (mode 2), looked inside (1) or skipped (0); leaves the value in r.v,
     and in r.e the character after it if one had to be read to find its end, else None. Anything json.loads would
     refuse is an error, skipped parts too.
@@ -254,7 +254,15 @@ def _value(r, c, path, mode, keep, drop, hooks=None):
                 while st.read(512):
                     pass
             else:
-                v = _string(r, mode)
+                v = None
+                if conv is not None and mode and ts and ts[-1] == 123 and k in conv[0]:
+                    i = r.i  # (a time, say: read as a number where it lies, if it is whole in the piece in hand)
+                    if r.b.find(b'"', i, i + 25) == i + 24:
+                        v = conv[1](r.b, i)
+                        if v is not None:
+                            r.i = i + 25
+                if v is None:
+                    v = _string(r, mode)
             e = None
         else:
             if c in (44, 58, 93, 125, -1):
@@ -328,23 +336,26 @@ def _value(r, c, path, mode, keep, drop, hooks=None):
             e = None
 
 
-def load(rd, first=b'', keep=None, drop=(), whole=False, hooks=None):
+def load(rd, first=b'', keep=None, drop=(), whole=False, hooks=None, conv=None):
     """The JSON value read from rd (rd(n) -> bytes, b'' at the end; `first`: bytes already read), only what `keep`
     names (None: all of it). whole: read on to the end, and anything but white space after the value is an error (as
     json.loads). hooks: {path: fn}: a string kept at that path is handed to fn as it's decoded (fn(read) -> what to keep
     in its place; read(n) gives its UTF-8 bytes, b'' at its end), never built whole (the update manifest's signed body:
-    hashed and parsed as it goes, v1.3.74)."""
+    hashed and parsed as it goes, v1.3.74). conv: (key names, fn): a kept string of exactly 24 characters that is the
+    value of one of those keys is offered to fn(piece, i) where it lies (piece[i:i + 24], bytes, the closing quote
+    after it), and what fn gives is kept in its place; None from fn, or a string split between two pieces: the string
+    as usual (fn must give None for anything a JSON string may not hold as it stands: a control character, a backslash) (tado's times, kept as numbers: 225 texts a day report never built, v1.3.138)."""
     r = _Reader(rd, first)
-    for _ in _value(r, r.nb(), (), 2 if keep is None else 1, keep or (), drop, hooks):
+    for _ in _value(r, r.nb(), (), 2 if keep is None else 1, keep or (), drop, hooks, conv):
         pass
     return _end(r, whole)
 
 
-def steps(rd, first=b'', keep=None, drop=(), whole=False, hooks=None):
+def steps(rd, first=b'', keep=None, drop=(), whole=False, hooks=None, conv=None):
     """load() a step at a time: a generator that yields None after each piece read from rd (the place to let other
     tasks run: `await asyncio.sleep(0)`), and last of all a one-item tuple holding the value. Errors as load()."""
     r = _Reader(rd, first)
-    for _ in _value(r, r.nb(), (), 2 if keep is None else 1, keep or (), drop, hooks):
+    for _ in _value(r, r.nb(), (), 2 if keep is None else 1, keep or (), drop, hooks, conv):
         yield None
     yield (_end(r, whole),)
 

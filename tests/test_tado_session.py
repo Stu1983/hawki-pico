@@ -1,5 +1,6 @@
 """python3 tests/test_tado_session.py - tado.Session: several replies over one kept-open connection (chunked and sized
 bodies, a connection tado closed while idle, a reply cut short), the replies stood in for by a fake socket."""
+import time
 import json, os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'firmware'))
 import tado as T
@@ -112,6 +113,18 @@ async def _pre(sess, path, tok='tok'):
     return turns[0] - n0
 
 
+def _nt(v, k=None):
+    # a report with every time as text (v1.3.138: read as numbers where they lie whole in a piece of the reply, so which
+    # are numbers depends on how the reply was cut up)
+    if isinstance(v, dict):
+        return dict((q, _nt(x, q)) for q, x in v.items())
+    if isinstance(v, list):
+        return [_nt(x) for x in v]
+    if k in ('from', 'to', 'timestamp') and type(v) is int:
+        return time.strftime('%Y-%m-%dT%H:%M:%S.000Z', time.gmtime(v + T.D2000))
+    return v
+
+
 BIG = dict(REP, measuredData={'insideTemperature': {'dataPoints': [{'timestamp': '2026-12-04T%02d:%02d:00.000Z' % (i // 4, i % 4 * 15), 'value': {'celsius': 18.5 + i % 7 / 10, 'fahrenheit': 65.3}}
                                                                     for i in range(96)]}, 'humidity': {'dataPoints': [{'timestamp': 'x' * 24, 'value': 0.5}] * 96}})
 rb = json.dumps(BIG).encode()
@@ -120,7 +133,7 @@ for name, hd, body in (('chunked', H1, chunked(rb, 300)), ('sized', b'HTTP/1.1 2
     n = _aio.run(_pre(a_, DR))
     sent = len(a_.s.sent)
     left = len(a_.s.data)
-    ok(a_.ready and a_.ready[0] == DR and a_.ready[2] == 200 and a_.ready[3] == T.load_report(lambda n, q=[rb]: q.pop() if q else b'') and left == len(H2) + 5 and sent == 1,
+    ok(a_.ready and a_.ready[0] == DR and a_.ready[2] == 200 and _nt(a_.ready[3]) == _nt(T.load_report(lambda n, q=[rb]: q.pop() if q else b'')) == _nt(T.load_report(lambda n, q=[rb]: q.pop() if q else b'', b'', tuple(list(T.KEEP)))) and _nt(a_.ready[3]) != a_.ready[3] and left == len(H2) + 5 and sent == 1,
        'pre (%s): the request sent once, the whole body read and decoded (as load_report), not a byte of the next reply taken' % name)
     ok(n >= len(rb) // 512 - 1 and len(rb) > 8000, '...the other tasks ran between its pieces, the decoding included (%d turns for %d bytes)' % (n, len(rb)))
     st, got = a_.get(DR, 'tok')
