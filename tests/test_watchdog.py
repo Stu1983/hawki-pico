@@ -37,7 +37,7 @@ class WDT:
 src = open(os.path.join(FW, 'core.py')).read()
 src += '\n' + open(os.path.join(FW, 'webreq.py')).read()  # (and the request handler: webreq.py since v1.3.107)
 names = ('ph_write', 'ph_on', 'ph_off', 'ph_planned', 'wd_read', 'wd_feed', 'freezes', 'freeze_note')
-consts = ('PH', 'WD_SCR', 'ph_n', 'ph_last', 'ph_armed', 'WD_HOLD_S', 'WD_MINUTES', 'wd_hw', 'wd_free', 'wh', 'FREEZE_FILE')
+consts = ('PH', 'WD_SCR', 'ph_n', 'wq', 'ph_last', 'ph_armed', 'WD_HOLD_S', 'WD_MINUTES', 'wd_hw', 'wd_free', 'wh', 'FREEZE_FILE', 'WD_RADIO', 'WD_RADIO_S')
 keep = [n for n in ast.parse(src).body if isinstance(n, ast.FunctionDef) and n.name in names
         or isinstance(n, ast.Assign) and any(getattr(t, 'id', '') in consts for t in n.targets)]
 os.chdir(tempfile.mkdtemp())
@@ -140,6 +140,87 @@ g['ph_on'](3)
 m2 = Machine(cause=Machine.WDT_RESET)
 m2.mem32[S0] = g['machine'].mem32[S0]
 ok(load(m2)['wd_read']() is None and g['ph_last'] == [3], 'not watched from the start (an older app.py): as before, no freeze claimed')
+
+# a call into the radio that never comes back: the feeding stops after WD_RADIO_S, whatever the beat or a hold says
+def radio(k, hold=0, beating=True, secs=200, off_at=None):
+    g = load(Machine())
+    w = g['wd_hw'][0] = WDT()
+    g['wd_hold'][0] = hold
+    g['ph_on'](k)
+    for s in range(secs):
+        if beating and s % 30 == 0:
+            g['beat'][0] += 1
+        if s == off_at:
+            g['ph_off'](k)
+        g['wd_feed'](None)
+    return w.fed, g
+
+
+R = load(Machine())['WD_RADIO_S']
+ok(load(Machine())['WD_RADIO'] == (0, 2, 3) and [load(Machine())['PH'][k] for k in (0, 2, 3)] == ['Bluetooth scan', 'Wi-Fi scan', 'Wi-Fi join'] and 20 <= R <= 120,
+   'the radio calls watched: the Bluetooth scan, a Wi-Fi scan, a Wi-Fi join; %d s each at most (a Wi-Fi scan gives up after 10)' % R)
+for k in (0, 2, 3):
+    ok(radio(k)[0] == R - 1, '%s never coming back: fed for %d s, then no more (the chip restarts 8 s on)' % (load(Machine())['PH'][k], R - 1))
+ok(radio(2, hold=1)[0] == R - 1, '...a long job holding the watchdog (an install, a maintenance script) changes nothing: the call is stuck all the same')
+ok(radio(2, beating=False)[0] == R - 1, '...nor does it wait for the main loop\'s 10 minutes')
+for k in (1, 4, 5, 6, 10, 12):
+    ok(radio(k, secs=400)[0] == 400, '%s under way for 400 s with the loop beating: fed throughout (not a single call into the radio)' % load(Machine())['PH'][k])
+fed, g = radio(2, secs=300, off_at=R - 2)
+ok(fed == 300 and g['wq'][0] == 0, 'a scan that comes back just in time: fed on, and the count starts again')
+g = load(Machine())
+w = g['wd_hw'][0] = WDT()
+for s in range(3000):  # scan 12 s, join call 1 s, 20 s between (the keeper's round while the Wi-Fi is away), for 50 minutes
+    r = s % 33
+    if r == 0:
+        g['beat'][0] += 1
+        g['ph_on'](2)
+    if r == 12:
+        g['ph_off'](2)
+        g['ph_on'](3)
+    if r == 13:
+        g['ph_off'](3)
+    g['wd_feed'](None)
+ok(w.fed == 3000, 'the keeper trying to join for 50 minutes (a 12 s scan, the join call, every 33 s): never starved')
+g = load(Machine())
+w = g['wd_hw'][0] = WDT()
+for s in range(600):  # (Codex: scans asked for one after another, each back between two ticks of the timer, which
+    g['ph_on'](2)     # therefore never sees the radio idle)
+    g['beat'][0] += s % 15 == 0
+    g['wd_feed'](None)
+    g['wd_feed'](None)
+    g['ph_off'](2)
+ok(w.fed == 1200 and g['wq'][0] == 0, 'scan after scan for 20 minutes, each one back within 2 s and the next begun at once: never starved')
+g = load(Machine())
+w = g['wd_hw'][0] = WDT()
+g['ph_on'](0)
+g['ph_on'](2)
+for s in range(R - 5):
+    g['wd_feed'](None)
+g['ph_off'](0)
+for s in range(20):
+    g['wd_feed'](None)
+ok(w.fed == R - 1, 'two radio calls under way, one done: the other still counts from where it was')
+g = load(Machine())
+w = g['wd_hw'][0] = WDT()
+g['wd_free'][0] = True
+g['ph_on'](2)
+for s in range(300):
+    g['wd_feed'](None)
+ok(w.fed == 300, 'the app stopped (the rescue server running): fed for good, as before')
+m3 = Machine()
+g = load(m3)
+g['ph_armed'][0] = 0x8000
+g['ph_on'](2)
+m3.cause = Machine.WDT_RESET
+f = load(m3)['wd_read']()
+ok(f and f['last'] == 'Wi-Fi scan' and f['busy'] == ['Wi-Fi scan'] and not f['soft'], 'and the next start has it on record as a freeze in the Wi-Fi scan (%s)' % f)
+import re as _re
+_fd = src[src.index('def wd_feed('):src.index('def wd_start(')]
+ok('ph_n[0] or ph_n[2] or ph_n[3]' in _fd and not _re.search(r"\bfor\b|\bin WD_RADIO|\[.*for|\(.*,.*\)\s*$", _fd), 'wd_feed (an interrupt): the three steps written out, no loop, nothing built')
+for call, k in (('nets = wlan.scan()', 2), ('wlan.connect(ssid, pw', 3), ('ble.gap_scan(', 0)):
+    for h in _re.finditer(_re.escape(call), src):
+        seg = src[h.start() - 260:h.start()]
+        ok('ph_on(%d)' % k in seg and 'await' not in seg[seg.rindex('ph_on(%d)' % k):], 'every %s is marked step %d, with nothing awaited between' % (call, k))
 
 # the record
 g = load(Machine())

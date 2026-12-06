@@ -158,6 +158,7 @@ PH = ('Bluetooth scan', 'Bluetooth connection', 'Wi-Fi scan', 'Wi-Fi join', 'net
       'boiler (Home Assistant)')
 WD_SCR = (0x400d8000 if 'RP2350' in getattr(sys.implementation, '_machine', '') else 0x40058000) + 0x0c
 ph_n = [0] * len(PH)
+wq = [0]  # the seconds a single call into the radio has been under way (wd_feed counts them: WD_RADIO, below)
 try:  # (app.py, the front door, has the chip's watchdog on from the first line since v1.3.121)
     WD_EARLY = bool(FRONT.wd_on())
     WD_WAS = FRONT.wd_was() if WD_EARLY else None  # (the registers as the last start left them: app.py
@@ -187,6 +188,8 @@ def ph_on(k):
 
 def ph_off(k):
     ph_n[k] = max(0, ph_n[k] - 1)
+    if not (ph_n[0] or ph_n[2] or ph_n[3]):
+        wq[0] = 0  # (the radio call came back: the next one is counted from nought, however soon it follows)
     ph_write()
 
 
@@ -3261,6 +3264,12 @@ def wd_check(_t=None):
 # Once the app has stopped (main.py runs the rescue server after a crash), it is fed for good, as before.
 WD_HW_MS = 8000
 WD_HOLD_S = 2 * 3600  # (longer than any update can take: each of its files has 2 minutes)
+# A call into the radio that does not come back (2026-12-06: frozen in a Wi-Fi scan, 10 minutes off the air before the
+# restart; a Bluetooth scan the same on 2026-12-03). The steps in WD_RADIO are single calls into the driver, a few
+# seconds at most each (a Wi-Fi scan gives up by itself after 10): with any of them under way for WD_RADIO_S on end
+# the feeding stops, whatever the main loop's beat or a long job's hold says (nothing else runs during such a call).
+WD_RADIO = (0, 2, 3)  # (PH: starting or stopping the Bluetooth scan, a Wi-Fi scan, the call that begins a Wi-Fi join)
+WD_RADIO_S = 60
 wd_hw = [None]
 wd_left = [None]  # the seconds the start's watchdog (app.py) still had when this one took over: how near a start came
 wd_free = [False]
@@ -3272,6 +3281,12 @@ def wd_feed(_t):
     if w is None:
         return
     if not wd_free[0]:
+        if ph_n[0] or ph_n[2] or ph_n[3]:  # (WD_RADIO, written out: nothing allocated in an interrupt)
+            wq[0] += 1
+            if wq[0] >= WD_RADIO_S:
+                return
+        else:
+            wq[0] = 0
         if beat[0] != wh[0]:
             wh[0] = beat[0]
             wh[1] = 0
