@@ -1527,6 +1527,7 @@ class Session:
     not have: a new one per report failed after a few (v1.3.61). Reopened by itself if tado closed it meanwhile."""
     def __init__(self, host):
         self.host, self.s, self.extra = host, None, 0  # (extra: requests sent again, for the caller to count)
+        self.ready = None  # (a reply fetched ahead by pre(): (path, token, status, headers in lower case, the body's pieces))
 
     def close(self):
         if self.s:
@@ -1536,6 +1537,9 @@ class Session:
                 pass
             __import__('tlsres').closed()
         self.s = None
+        if self.ready:  # (a reply fetched ahead and never used: gone with the connection, but tado counted it)
+            self.ready = None
+            self.extra += 1
 
     def _open(self):
         import socket
@@ -1551,16 +1555,94 @@ class Session:
             raise
         __import__('tlsres').opened()  # (open: the block held for TLS stays let go till it's closed)
 
+    def _send(self, path, token):
+        s = self.s
+        (s.write if hasattr(s, 'write') else s.sendall)(('GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: hawki-pico\r\n'
+            'Authorization: Bearer %s\r\nConnection: keep-alive\r\n\r\n' % (path, self.host, token)).encode())
+        return s.read if hasattr(s, 'read') else s.recv
+
+    def _frame(self, head, rd, t0, deadline):
+        """A reply's headers -> (status, the headers in lower case, its body as one stream: .read(n), b'' at its end)."""
+        try:
+            st = int(head.split(b' ', 2)[1])
+        except (IndexError, ValueError):
+            self.close()
+            raise OSError('no reply from ' + self.host)
+        quota(head)
+        hl = head.lower()
+        if b'transfer-encoding: chunked' in hl:
+            return st, hl, _Chunked(rd, t0, deadline, self.host)
+        n = None
+        for ln in hl.split(b'\r\n'):
+            if ln.startswith(b'content-length:'):
+                n = int(ln.split(b':')[1])
+        if n is None:  # (no length: the body runs to the connection's end, and the connection goes with it)
+            hl += b'\r\nconnection: close'
+            n = 1 << 30
+        return st, hl, _Sized(rd, n, t0, deadline, self.host, n == 1 << 30)
+
+    async def pre(self, path, token, deadline=60):
+        """The same request as get(path, token), made ahead with the other tasks running meanwhile: sent, waited for
+        without blocking (_readable), its body read a piece at a time with the pages given their turn between pieces,
+        and left in self.ready for that get(), which then only works it out. Measured on the Pico (2026-12-06): get()
+        alone held everything up for 1.6 s a day report (waiting for tado, reading, working out, all in one), and with
+        the rest of a report's work the night read blocked 3.3 s of every 4.3. Anything going wrong here is not an
+        error: the connection is dropped and get() does it all the plain way (asked twice: counted in extra)."""
+        import asyncio
+        self.ready = None
+        sent = False
+        try:
+            for k in (0, 1):
+                if self.s is None:
+                    self._open()
+                sent = True  # (from here on tado may have had it, and counted it)
+                rd = self._send(path, token)
+                t0 = time.time()
+                await _readable(self.s, t0, deadline)
+                head, whole = __import__('tlsres').read_head(rd, 4000, lambda: time.time() - t0 <= deadline)
+                if whole:
+                    break
+                if head or k:
+                    raise OSError('no reply from ' + self.host)
+                self.close()  # (tado closed it while it was idle: opened again, asked again)
+                self.extra += 1
+            st, hl, body = self._frame(head, rd, t0, deadline)
+            head = None
+            pieces = []
+            while True:
+                c = body.read(512)
+                if not c:
+                    break
+                pieces.append(c)
+                await asyncio.sleep(0)
+            if b'connection: close' in hl:
+                self.close()
+            self.ready = (path, token, st, hl, pieces)  # (after: close() drops a reply kept from before it)
+        except BaseException as ex:  # (the task cancelled part-way too: never a half-read reply left on the connection)
+            pieces = None
+            self.close()
+            if sent:
+                self.extra += 1
+            if not isinstance(ex, Exception):
+                raise
+
     def get(self, path, token, deadline=60):
         """GET a day report (or any JSON answer): (status, report or decoded JSON, or None)."""
+        r, self.ready = self.ready, None
+        if r:
+            if r[0] == path and r[1] == token:  # (fetched ahead by pre(): only worked out here)
+                if r[2] != 200:
+                    return r[2], None
+                if keep_for(path):
+                    return 200, load_report(_feeder(r[4]), b'', keep_for(path))
+                return 200, json.loads(b''.join(r[4]))
+            self.extra += 1  # (fetched ahead, then something else asked for: tado counted it all the same)
+            r = None
         for k in (0, 1):
             if self.s is None:
                 self._open()
-            s = self.s
             try:
-                (s.write if hasattr(s, 'write') else s.sendall)(('GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: hawki-pico\r\n'
-                    'Authorization: Bearer %s\r\nConnection: keep-alive\r\n\r\n' % (path, self.host, token)).encode())
-                rd = s.read if hasattr(s, 'read') else s.recv
+                rd = self._send(path, token)
                 t0 = time.time()
                 head, whole = __import__('tlsres').read_head(rd, 4000, lambda: time.time() - t0 <= deadline)
                 if not whole:
@@ -1575,24 +1657,7 @@ class Session:
             except Exception:
                 self.close()
                 raise
-        try:
-            st = int(head.split(b' ', 2)[1])
-        except (IndexError, ValueError):
-            self.close()
-            raise OSError('no reply from ' + self.host)
-        quota(head)
-        hl = head.lower()
-        if b'transfer-encoding: chunked' in hl:
-            body = _Chunked(rd, t0, deadline, self.host)
-        else:
-            n = None
-            for ln in hl.split(b'\r\n'):
-                if ln.startswith(b'content-length:'):
-                    n = int(ln.split(b':')[1])
-            if n is None:  # (no length: the body runs to the connection's end, and the connection goes with it)
-                hl += b'\r\nconnection: close'
-                n = 1 << 30
-            body = _Sized(rd, n, t0, deadline, self.host, n == 1 << 30)
+        st, hl, body = self._frame(head, rd, t0, deadline)
         try:
             out = None
             if st == 200:
@@ -1614,6 +1679,34 @@ class Session:
         if b'connection: close' in hl:
             self.close()
         return st, out
+
+
+def _feeder(pieces):
+    """rd(n) over a reply's pieces kept in a list (Session.pre), each let go as it is handed over."""
+    i = [0]
+
+    def rd(n):
+        k = i[0]
+        if k >= len(pieces):
+            return b''
+        c, pieces[k] = pieces[k], None
+        i[0] = k + 1
+        return c
+    return rd
+
+
+async def _readable(s, t0, deadline):
+    """Wait until the reply on s has begun to arrive (or `deadline` seconds have gone), the other tasks running
+    meanwhile: the plain socket under the secure one asked every 20 ms whether there is anything to read. Where that
+    can't be asked (tests' stand-ins), nothing is waited for: the read that follows waits the old way."""
+    try:
+        import asyncio, select
+        p = select.poll()
+        p.register(s.raw, select.POLLIN)
+    except Exception:
+        return
+    while not p.poll(0) and time.time() - t0 <= deadline:
+        await asyncio.sleep(0.02)
 
 
 def check(st, b, path):

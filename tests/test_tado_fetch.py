@@ -13,7 +13,7 @@ def ok(c, m):
 
 
 src = open(os.path.join(os.path.dirname(__file__), '..', 'firmware', 'heat.py')).read()  # (the tado tasks: moved out of core.py in v1.3.61)
-keep = [x for x in ast.parse(src).body if isinstance(x, ast.AsyncFunctionDef) and x.name in ('tado_fetch', '_days', 'tado_q_fill', 'tado_sched', 'tado_kinds', 'tado_hours_fill', 'tado_rooms') or isinstance(x, ast.FunctionDef) and x.name in ('sched_every', 'now_every', 'fill_hour') or isinstance(x, ast.Assign) and getattr(x.targets[0], 'id', '') in ('HOURS_FILL_DAYS', 'HOURS_FILL_EVERY', 'HOURS_FILL_UTC')]
+keep = [x for x in ast.parse(src).body if isinstance(x, ast.AsyncFunctionDef) and x.name in ('tado_get_q', 'tado_fetch', '_days', 'tado_q_fill', 'tado_sched', 'tado_kinds', 'tado_hours_fill', 'tado_rooms') or isinstance(x, ast.FunctionDef) and x.name in ('sched_every', 'now_every', 'fill_hour') or isinstance(x, ast.Assign) and getattr(x.targets[0], 'id', '') in ('NIGHT_GAP', 'HOURS_FILL_DAYS', 'HOURS_FILL_EVERY', 'HOURS_FILL_UTC')]
 Z = lambda t: '%04d-%02d-%02dT%02d:%02d:%02d.000Z' % time.gmtime(t)[:6]
 NOW = [calendar.timegm((2026, 12, 5, 3, 0, 0))]
 D2000 = 946684800
@@ -192,5 +192,81 @@ ok(got == set(d for d in range(fd, t2) if TD.done_has(TD.load_state(), d)) and l
    "a bigger allowance: every day read before, back to the burner's first day (%d days), none before it" % len(got))
 n1 = len(asked)
 ok(asyncio.run(g['tado_hours_fill'](TD.load_state(), t2)) == 'done' and len(asked) == n1, '...each day once; none left')
+# v1.3.132: tado_get_q: the reply fetched ahead (Session.pre) so the pages are answered meanwhile; counted once, first
+log = []
+
+
+class _S:  # a kept-open connection that can fetch ahead
+    extra = 0
+
+    async def pre(self, path, tok):
+        log.append(('pre', path, tok))
+
+
+class _TD:
+    @staticmethod
+    def spend(s, today):
+        log.append('spend')
+
+    @staticmethod
+    def save_state(s):
+        log.append('save')
+
+
+def _tg(host, path, s, today, sess=None, raw=False, spent=False):
+    log.append(('get', path, spent))
+    if 'gone' in path:
+        raise TD.NoReport('no report (404)')
+    return {'rep': path}
+
+
+class _A2:
+    @staticmethod
+    async def sleep(t=0):
+        log.append(('nap', t))
+
+
+g2 = {'tado': _TD, 'tado_get': _tg, 'tado_st': {'tok': ('TOK', NOW[0] + 300)}, 'time': g['time'], 'asyncio': _A2,
+      'ph_on': lambda n: log.append('busy'), 'ph_off': lambda n: log.append('idle'), 'make_room': lambda: log.append('room')}
+exec(compile(ast.Module([x for x in ast.parse(src).body if isinstance(x, ast.AsyncFunctionDef) and x.name == 'tado_get_q' or isinstance(x, ast.FunctionDef) and x.name == '_extra'
+                         or isinstance(x, ast.Assign) and getattr(x.targets[0], 'id', '') == 'NIGHT_GAP'], []), 'heat.py', 'exec'), g2)
+r = asyncio.run(g2['tado_get_q']('h', '/dayReport?x', {}, 5, _S()))
+ok(r == {'rep': '/dayReport?x'} and log == ['spend', 'save', 'room', 'busy', ('pre', '/dayReport?x', 'TOK'), 'idle', ('nap', g2['NIGHT_GAP']), ('get', '/dayReport?x', True), ('nap', g2['NIGHT_GAP'])],
+   'tado_get_q: counted and saved first, fetched ahead, a moment for the pages, worked out (not counted again), a moment more (%s)' % log)
+ok(0.05 <= g2['NIGHT_GAP'] <= 0.5, 'the moment is long enough for a page to be answered, short enough not to slow the night (%.2f s)' % g2['NIGHT_GAP'])
+del log[:]
+g2['tado_st']['tok'] = ('TOK', NOW[0] + 20)
+asyncio.run(g2['tado_get_q']('h', '/dayReport?x', {}, 5, _S()))
+ok(log == [('get', '/dayReport?x', False), ('nap', g2['NIGHT_GAP'])], 'the login about to be renewed: not fetched ahead (tado_get renews it, counts it, asks)')
+del log[:]
+g2['tado_st']['tok'] = None
+asyncio.run(g2['tado_get_q']('h', '/dayReport?x', {}, 5, _S()))
+ok(log == [('get', '/dayReport?x', False), ('nap', g2['NIGHT_GAP'])], 'no login yet: the same')
+del log[:]
+g2['tado_st']['tok'] = ('TOK', NOW[0] + 300)
+asyncio.run(g2['tado_get_q']('h', '/dayReport?x', {}, 5, None))
+ok(log == [('get', '/dayReport?x', False), ('nap', g2['NIGHT_GAP'])], 'no connection kept open: tado_get alone')
+del log[:]
+try:
+    asyncio.run(g2['tado_get_q']('h', '/dayReport?gone', {}, 5, _S()))
+    ok(False, 'no report: NoReport reaches the caller')
+except TD.NoReport:
+    ok(log.count('spend') == 1 and log[-1] == ('nap', g2['NIGHT_GAP']), 'no report for that room: NoReport reaches the caller, counted once')
+class _S2(_S):  # ...whose fetch ahead failed after sending (asked twice in the end)
+    async def pre(self, path, tok):
+        self.extra = 1
+
+
+del log[:]
+st2 = {'used': [5, 40]}
+s2 = _S2()
+try:
+    asyncio.run(g2['tado_get_q']('h', '/dayReport?gone', st2, 5, s2))
+except TD.NoReport:
+    pass
+ok(st2['used'] == [5, 41] and s2.extra == 0 and log.count('save') == 2, 'a request sent twice, then no report: the second is counted all the same (Codex: it was lost unless the request succeeded)')
+tg_src = src[src.index('def tado_get('):src.index('\n\n\n', src.index('def tado_get('))]
+ok('finally:\n        _extra(s, sess)' in tg_src, 'tado_get counts them whether or not the request succeeds')
+ok('if not spent:' in src and "tado_get(host, path, s, today, sess, spent=True) if spent else tado_get(host, path, s, today, sess)" in src, 'tado_get does not count again what tado_get_q counted')
 print('\n%d failed' % fails if fails else '\nall passed')
 sys.exit(1 if fails else 0)

@@ -84,5 +84,118 @@ ss.s = Sock(b'HTTP/1.1 200 \r\nConnection: close\r\n\r\n[3,4]')
 st, b = ss.get('/api/v2/homes/1/zones', 'tok')
 ok(b == [3, 4] and ss.s is None, 'no length: the body read to the connection\'s end, then the connection closed')
 ok(ss.extra == 1, 'the request asked again after an idle close: counted for the caller (%d)' % ss.extra)
+# v1.3.132: Session.pre: the reply fetched ahead with the other tasks running, then get() only works it out
+import asyncio as _aio
+DR = '/api/v2/homes/1/zones/2/dayReport?date=2026-12-04'
+
+
+def fresh(data):
+    s_ = T.Session(T.API)
+    s_.s = Sock(data)
+    return s_
+
+
+turns = [0]
+
+
+async def _other():
+    while True:
+        turns[0] += 1
+        await _aio.sleep(0)
+
+
+async def _pre(sess, path, tok='tok'):
+    t = _aio.ensure_future(_other())
+    n0 = turns[0]
+    await sess.pre(path, tok)
+    t.cancel()
+    return turns[0] - n0
+
+
+for name, hd, body in (('chunked', H1, chunked(rb, 300)), ('sized', b'HTTP/1.1 200 \r\nContent-Length: %d\r\n\r\n' % len(rb), rb)):
+    a_ = fresh(hd + body + H2 + b'[1,2]')
+    n = _aio.run(_pre(a_, DR))
+    sent = len(a_.s.sent)
+    left = len(a_.s.data)
+    ok(a_.ready and a_.ready[0] == DR and a_.ready[2] == 200 and b''.join(a_.ready[4]) == rb and left == len(H2) + 5 and sent == 1,
+       'pre (%s): the request sent once, the whole body read and kept in pieces, not a byte of the next reply taken' % name)
+    ok(n >= len(rb) // 512, '...the other tasks ran between its pieces (%d turns for %d pieces)' % (n, len(a_.ready[4])))
+    st, got = a_.get(DR, 'tok')
+    ok(st == 200 and got == fresh(hd + body).get(DR, 'tok')[1] and T.parse(got) == T.parse(REP) and len(a_.s.sent) == 1 and a_.ready is None and a_.extra == 0,
+       '...then get(): the same report as the plain way, nothing sent again, nothing counted twice')
+    st, b2 = a_.get('/api/v2/homes/1/zones', 'tok')
+    ok(st == 200 and b2 == [1, 2], '...and the next request on the same connection reads rightly')
+a_ = fresh(H2 + b'[1,2]')
+_aio.run(_pre(a_, '/api/v2/homes/1/zones'))
+ok(a_.get('/api/v2/homes/1/zones', 'tok') == (200, [1, 2]), 'pre of a reply kept whole (no keep list): decoded the same')
+a_ = fresh(b'HTTP/1.1 404 \r\nContent-Length: 9\r\n\r\nnot found' + H2 + b'[1,2]')
+_aio.run(_pre(a_, DR))
+try:
+    T.sget(a_, DR, 'tok')
+    ok(False, 'pre of a 404: NoReport from get')
+except T.NoReport:
+    ok(a_.get('/api/v2/homes/1/zones', 'tok') == (200, [1, 2]) and a_.extra == 0, 'pre of a 404: NoReport, and the next reply on the same connection read rightly')
+a_ = fresh(b'HTTP/1.1 401 \r\nContent-Length: 0\r\n\r\n')
+_aio.run(_pre(a_, DR))
+try:
+    T.sget(a_, DR, 'tok')
+    ok(False, 'pre of a 401: Expired')
+except T.Expired:
+    ok(True, 'pre of a 401: the login is renewed as ever (Expired)')
+# tado closed the connection while idle: opened again, asked again, counted
+socks.append(Sock(H1 + chunked(rb)))
+a_ = fresh(b'')
+n_open = len(opened)
+_aio.run(_pre(a_, DR))
+ok(len(opened) == n_open + 1 and a_.extra == 1 and a_.ready and a_.get(DR, 'tok')[0] == 200, 'pre on a connection closed while idle: opened again, asked again, counted once more')
+# a reply cut short while fetched ahead: no error from pre; get() does it the plain way, and the extra request is counted
+a_ = fresh(H1 + chunked(rb)[:40])
+_aio.run(_pre(a_, DR))
+ok(a_.ready is None and a_.s is None and a_.extra == 1, 'pre cut short: nothing kept, the connection dropped, the request counted')
+socks.append(Sock(H1 + chunked(rb)))
+st, got = a_.get(DR, 'tok')
+ok(st == 200 and T.parse(got) == T.parse(REP), '...and get() then asks the plain way')
+# fetched ahead, then something else asked for (the login renewed between): the plain way, the first counted
+a_ = fresh(H1 + chunked(rb) + H2 + b'[1,2]')
+_aio.run(_pre(a_, DR))
+st, b2 = a_.get('/api/v2/homes/1/zones', 'tok')
+ok(st == 200 and b2 == [1, 2] and a_.extra == 1 and a_.ready is None, 'fetched ahead, then another request: asked the plain way, the one fetched ahead counted')
+a_ = fresh(H1 + chunked(rb) + H1 + chunked(rb))
+_aio.run(_pre(a_, DR))
+st, got = a_.get(DR, 'another token')
+ok(st == 200 and a_.extra == 1 and len(a_.s.sent) == 2, '...or the same request with another login: asked again with it')
+# Codex: a reply fetched ahead never outlives its connection; a fetch cancelled part-way leaves nothing half-read
+a_ = fresh(H1 + chunked(rb))
+_aio.run(_pre(a_, DR))
+a_.close()
+socks.append(Sock(H2 + b'[1,2]'))
+ok(a_.ready is None and a_.extra == 1, 'fetched ahead, then the connection closed: the reply dropped, the request counted')
+ok(a_.get('/api/v2/homes/1/zones', 'tok') == (200, [1, 2]) and a_.extra == 1, '...and the next request is asked afresh')
+a_ = fresh(b'HTTP/1.1 200 \r\nConnection: close\r\nContent-Length: 5\r\n\r\n[1,2]')
+_aio.run(_pre(a_, '/api/v2/homes/1/zones'))
+ok(a_.s is None and a_.ready and a_.extra == 0 and a_.get('/api/v2/homes/1/zones', 'tok') == (200, [1, 2]), 'a reply that says the connection closes: closed, the reply still handed over, counted once')
+
+
+async def _cancelled():
+    s_ = fresh(H1 + chunked(rb, 300) + H2 + b'[1,2]')
+    t = _aio.ensure_future(s_.pre(DR, 'tok'))
+    await _aio.sleep(0)
+    await _aio.sleep(0)  # (part-way through the body)
+    t.cancel()
+    try:
+        await t
+    except _aio.CancelledError:
+        pass
+    return s_
+
+
+a_ = _aio.run(_cancelled())
+ok(a_.s is None and a_.ready is None and a_.extra == 1, 'a fetch ahead cancelled part-way: the connection dropped (never a half-read reply on it), the request counted')
+# memory: the pieces are let go as they are read
+pcs = [b'[1,', b'2,', b'3]']
+rd_ = T._feeder(pcs)
+ok(rd_(512) == b'[1,' and pcs[0] is None and rd_(512) == b'2,' and rd_(512) == b'3]' and rd_(512) == b'' and pcs == [None] * 3, 'the pieces kept are let go one by one as they are read')
+src_h = open(os.path.join(os.path.dirname(__file__), '..', 'firmware', 'heat.py')).read()
+ok(src_h.count('rep = await tado_get_q(') == 3 and 'rep = tado_get(tado.API' not in src_h, "heat.py: the night's three day-report loops all fetch ahead")
 print('\n%d failed' % fails if fails else '\nall passed')
 sys.exit(1 if fails else 0)

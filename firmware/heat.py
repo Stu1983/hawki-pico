@@ -173,10 +173,49 @@ def tado_token():
     return tado_st['tok'][0]
 
 
-def tado_get(host, path, s, today, sess=None, raw=False):
+async def tado_get_q(host, path, s, today, sess=None):
+    """tado_get for the night's day reports, the pages kept answered: the reply fetched ahead over the kept-open
+    connection with the other tasks running (tado.Session.pre: v1.3.132), then worked out by tado_get as ever, then a
+    moment for a page that is waiting before the caller works on the report. Without a connection kept, or with the
+    login about to be renewed (tado_get's own business), it is tado_get alone."""
+    spent = False
+    t = tado_st.get('tok')
+    if sess is not None and hasattr(sess, 'pre') and t and time.time() + 30 < t[1]:
+        tado.spend(s, today)
+        tado.save_state(s)  # (counted before it's sent, as tado_get does)
+        spent = True
+        make_room()
+        ph_on(6)
+        try:
+            await sess.pre(path, t[0])
+        finally:
+            ph_off(6)
+            _extra(s, sess)  # (asked more than once: counted now, whatever becomes of the rest)
+        await asyncio.sleep(NIGHT_GAP)
+    try:
+        return tado_get(host, path, s, today, sess, spent=True) if spent else tado_get(host, path, s, today, sess)
+    finally:
+        await asyncio.sleep(NIGHT_GAP)
+
+
+def _extra(s, sess):
+    # requests the kept-open connection sent beyond the one counted (asked again after tado closed it while idle, or
+    # after a reply fetched ahead could not be used): tado counted them, so they are counted here, at once and whether
+    # or not the request then succeeds (v1.3.132: before, only after a success)
+    if sess and sess.extra:
+        s['used'][1] += sess.extra
+        sess.extra = 0
+        tado.save_state(s)
+
+
+NIGHT_GAP = 0.12  # seconds given to the pages between the steps of one day report (fetched / read / worked out)
+
+
+def tado_get(host, path, s, today, sess=None, raw=False, spent=False):
     # sess: a kept-open connection (tado.Session) for the night's day reports: one handshake for them all
-    tado.spend(s, today)
-    tado.save_state(s)  # (counted before it's sent: a restart part-way never forgets requests made)
+    if not spent:  # (tado_get_q has counted it already, before it sent it)
+        tado.spend(s, today)
+        tado.save_state(s)  # (counted before it's sent: a restart part-way never forgets requests made)
     fn = (lambda h, p, t: tado.sget(sess, p, t)) if sess else tado.raw if raw else tado.api  # (raw: the reply's bytes, read after: tado_rooms)
     gc.collect()
     tado_st['mem'] = (gc.mem_free(), path.split('?')[0][-24:])  # (memory before each request: a failure's status says it)
@@ -184,18 +223,17 @@ def tado_get(host, path, s, today, sess=None, raw=False):
     if sess and not (t and time.time() + 30 < t[1]):  # (30 s spare: tado_token's own look at the clock comes after)
         sess.close()  # (a login renewed needs its own secure connection: never two open at once; reopened after)
     try:
-        r = tado_call(fn, host, path, tado_token())
-    except tado.Expired:
-        tado_st['tok'] = None  # (renewed once, then asked again)
-        if sess:
-            sess.close()
-        tado.spend(s, today)
-        tado.save_state(s)
-        r = tado_call(fn, host, path, tado_token())
-    if sess and sess.extra:  # (asked again after tado closed an idle connection: it may have counted the first too)
-        s['used'][1] += sess.extra
-        sess.extra = 0
-        tado.save_state(s)
+        try:
+            r = tado_call(fn, host, path, tado_token())
+        except tado.Expired:
+            tado_st['tok'] = None  # (renewed once, then asked again)
+            if sess:
+                sess.close()
+            tado.spend(s, today)
+            tado.save_state(s)
+            r = tado_call(fn, host, path, tado_token())
+    finally:
+        _extra(s, sess)  # (asked again after tado closed an idle connection: it may have counted the first too)
     if tado.QUOTA[0]:  # (tado's allowance, from the reply: the budget follows it, and its "left today" is kept for spend())
         s['quota'] = [tado.QUOTA[0], tado.QUOTA[1], int(time.time())]
         tado.save_state(s)
@@ -282,7 +320,7 @@ async def _days(s, today, sess=None):
                 continue
             await web_quiet()
             try:
-                rep = tado_get(tado.API, '/api/v2/homes/%d/zones/%s/dayReport?date=%s' % (s['home'], rid, tado.ymd(day)), s, today, sess)
+                rep = await tado_get_q(tado.API, '/api/v2/homes/%d/zones/%s/dayReport?date=%s' % (s['home'], rid, tado.ymd(day)), s, today, sess)
             except tado.NoReport:
                 rep = None
             fill = bool(rep) and bool((rep.get('callForHeat') or {}).get('dataIntervals')) and tado.filler(rep)
@@ -338,7 +376,7 @@ async def tado_q_fill(s, today, sess=None):
                 continue
             await web_quiet()
             try:
-                rep = tado_get(tado.API, '/api/v2/homes/%d/zones/%s/dayReport?date=%s' % (s['home'], rid, tado.ymd(day)), s, today, sess)
+                rep = await tado_get_q(tado.API, '/api/v2/homes/%d/zones/%s/dayReport?date=%s' % (s['home'], rid, tado.ymd(day)), s, today, sess)
             except tado.NoReport:
                 await asyncio.sleep(1 if sess else 2)
                 continue
@@ -402,7 +440,7 @@ async def tado_hours_fill(s, today, sess=None, most=HOURS_FILL_DAYS):
                 continue
             await web_quiet()
             try:
-                rep = tado_get(tado.API, '/api/v2/homes/%d/zones/%s/dayReport?date=%s' % (s['home'], rid, tado.ymd(day)), s, today, sess)
+                rep = await tado_get_q(tado.API, '/api/v2/homes/%d/zones/%s/dayReport?date=%s' % (s['home'], rid, tado.ymd(day)), s, today, sess)
             except tado.NoReport:
                 await asyncio.sleep(1 if sess else 2)  # (a request all the same: the same gap after it)
                 continue

@@ -291,7 +291,7 @@ h, whole = tlsres.read_head(rd, None, lambda: (n.__setitem__(0, n[0] + 1), n[0] 
 ok(not whole and len(h) == 50, 'the deadline passed (ok() says stop): stopped at that byte')
 rd, pos, asked = feeder(HD)
 ok(tlsres.read_head(rd, len(HD) - 1, lambda: False) == (HD[:1], False) and tlsres.read_head(feeder(b'\r\n\r\n')[0], 3) == (b'\r\n\r\n', True), 'complete on the very byte the cap is reached: whole')
-for n_, f in (('tado.py', 2), ('weather.py', 1)):
+for n_, f in (('tado.py', 3), ('weather.py', 1)):  # (tado: the one-off get, Session.get and Session.pre)
     src = open(os.path.join(fw, n_)).read()
     ok(src.count('read_head(') == f and 'head += c' not in src.replace("            head += c\n            k = head.find", '') and "head.endswith(b'\\r\\n\\r\\n')" not in src.split('def req(')[0] + src.split('def req(')[-1].split('finally:', 1)[-1],
        '%s: its byte-at-a-time header reads go through read_head (%d)' % (n_, f))
