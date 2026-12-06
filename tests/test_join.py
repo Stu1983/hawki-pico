@@ -69,7 +69,7 @@ def fresh(script, have=None):
          'net_proof': lambda: None, 'page_s': [None], 'TOKEN': 'tok', 'authed': lambda a: a == 'good',
          'unset': types.SimpleNamespace(clear=lambda m: None), 'last_saved': {}, 'HOSTNAME': 'hawki-pico',
          'ap': types.SimpleNamespace(active=lambda: True, ifconfig=lambda: ('192.168.4.1',) * 4),
-         'installing': [False], 'update_info': lambda: {'pending': PENDING[0]}}
+         'installing': [False], 'update_info': lambda fresh=False: {'pending': PENDING[0] and fresh}}
     exec(compile(ast.Module([n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and n.name in names
                              or isinstance(n, ast.Assign) and any(getattr(t, 'id', '') in names for t in n.targets)], []), 'app.py', 'exec'), g)
     return g

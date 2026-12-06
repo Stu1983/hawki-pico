@@ -1035,7 +1035,7 @@ def joining():
 def setup_restart_ok():
     # the restart that ends a setup waits for an update being installed, or one not yet confirmed (a restart then
     # would count against the new version, and could put the old one back)
-    return not installing[0] and not update_info()['pending']
+    return not installing[0] and not update_info(True)['pending']
 
 
 keeper_hit = [None, False]  # the access point wifi_keeper's last join went to (None: any), and whether that join
@@ -2172,17 +2172,26 @@ def may_setup(auth, peer):
 boot_why = (take_note('boot.why') or {}).get('why')  # 'memory': this start was the Pico freeing up memory
 
 
-def update_info():
-    try:
-        last = json.load(open('upd.last'))
-    except (OSError, ValueError):
-        last = None
-    try:
-        os.stat('upd.pending')
-        pending = True
-    except OSError:
-        pending = False
-    return {'version': VERSION, 'last': last, 'pending': pending, 'why': boot_why, 'boot': BOOT}
+_upd = [None, None, None]  # update_info's two looks at the flash (15 ms, measured), kept UPD_KEEP_S: when, last, pending
+UPD_KEEP_S = 5
+
+
+def update_info(fresh=False):
+    # fresh: looked up now (a decision rests on it); the pages' copy may be UPD_KEEP_S old (asked every 10 s by each)
+    now = mono_s()
+    if fresh or _upd[0] is None or not 0 <= now - _upd[0] < UPD_KEEP_S:
+        try:
+            with open('upd.last') as f:
+                last = json.load(f)
+        except (OSError, ValueError):
+            last = None
+        try:
+            os.stat('upd.pending')
+            pending = True
+        except OSError:
+            pending = False
+        _upd[0], _upd[1], _upd[2] = now, last, pending
+    return {'version': VERSION, 'last': _upd[1], 'pending': _upd[2], 'why': boot_why, 'boot': BOOT}
 
 
 class _Req:  # a request handed straight to handle(), no network (the update self-check)
@@ -2261,7 +2270,7 @@ async def update_guard():
     # Confirm a fresh update once it has run for 2 minutes with Wi-Fi up (or no Wi-Fi set up yet) AND its web
     # pages work: a version that imports and joins the Wi-Fi but whose page is broken could never be updated again
     # from that page. Otherwise, after 10 minutes, put the old version back.
-    if not update_info()['pending']:
+    if not update_info(True)['pending']:
         try:  # a power cut during a download leaves its .new files (only load the updater if there are any)
             if any(n.endswith('.new') or n == 'upd.tmp' for n in os.listdir()):
                 import updater

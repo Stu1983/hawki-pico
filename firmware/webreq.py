@@ -130,6 +130,8 @@ async def serve1(r, w, me, buf, again):
             if got != clen:
                 return await send(w, 400, '"short upload %d/%d"' % (got, clen))
             os.rename(name + '.part', name)
+            if name == 'tado.json' and sys.modules.get('tado'):
+                sys.modules['tado'].SGEN[0] += 1  # (put on by hand: what the pages are told of it is worked out again)
             if name.endswith('.html') and not name.endswith(('.gz.html', '.mpy.html')):
                 rm(name[:-5] + '.gz.html')  # (a page put on by hand: its compressed copy is the old page's)
             if name.endswith('.py'):  # a module put on by hand: its ready-built copy (app.py's b/) never used
@@ -230,7 +232,7 @@ async def serve1(r, w, me, buf, again):
             def clear_to_go():  # (asked again after every wait below)
                 if net_restart[0] or installing[0]:
                     raise ValueError('the Pico is about to restart: try again in a minute')
-                if update_info()['pending']:  # restarts now would count against the new version
+                if update_info(True)['pending']:  # restarts now would count against the new version
                     raise ValueError('an update is still settling in: try again in a couple of minutes')
                 if gen != net_gen[0]:
                     raise ValueError('another address change was made meanwhile')
@@ -482,7 +484,7 @@ async def serve1(r, w, me, buf, again):
             # out of memory even after making room: the heap is in pieces (see note_oom). Restart, and install
             # first thing after the start, before anything else fills it (boot_install). Once only.
             tid = '%d-%d' % (BOOT, mono_s())
-            if is_oom(ex) and want and not update_info()['pending'] and leave_note('upd.want', {'v': want, 'id': tid}):
+            if is_oom(ex) and want and not update_info(True)['pending'] and leave_note('upd.want', {'v': want, 'id': tid}):
                 try:
                     await send(w, 202, json.dumps({'restart': True, 'id': tid}))
                 except Exception:

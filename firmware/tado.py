@@ -1042,13 +1042,21 @@ def load_state(d='.'):
     return {'home': None, 'names': {}, 'done': [], 'used': [0, 0], 'first': None}
 
 
+SGEN = [0]  # goes up whenever the state on file changes (save_state, forget): what was worked out from it is kept
+# until then (heat.tado_view: the dashboard asks every 10 s, and reading tado.json for each answer took 37 ms and
+# enough memory to set a collection off, measured on the Pico 2026-12-06)
+
+
 def save_state(s, d='.'):
+    SGEN[0] += 1  # (first: a write cut short may have changed the file all the same)
     with open(d + '/' + SFILE + '.tmp', 'w') as f:
         json.dump(s, f)
     os.rename(d + '/' + SFILE + '.tmp', d + '/' + SFILE)
+    SGEN[0] += 1
 
 
 def forget(d='.'):
+    SGEN[0] += 1
     for n in os.listdir(d):
         if n in (HFILE, RFILE, SFILE, OLDH, OLDR, SCHED, OFILE, KFILE) or (n.startswith('td_') or n.startswith('tq_')) and n.endswith('.bin'):
             try:

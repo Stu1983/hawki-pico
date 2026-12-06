@@ -35,7 +35,7 @@ def run(handle, wifi=True):
         clock[0] += s
     g = {**__import__('_phstub').STUB, 'asyncio': types.SimpleNamespace(sleep=nap, wait_for=lambda c, t: c), 'os': os, 'print': lambda *a: None,
          'mono_s': lambda: clock[0],
-         'update_info': lambda: {'pending': True}, 'wlan': types.SimpleNamespace(isconnected=lambda: wifi),
+         'update_info': lambda fresh=False: {'pending': fresh}, 'wlan': types.SimpleNamespace(isconnected=lambda: wifi),
          'cfg': {'ssid': 'home'}, 'machine': types.SimpleNamespace(reset=lambda: (_ for _ in ()).throw(Reset())),
          'handle': handle, 'restart': lambda: (_ for _ in ()).throw(Reset())}
     exec(compile(ast.Module([n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and n.name in names], []),

@@ -114,16 +114,26 @@ async def boiler_task():
 tado_st = {'pending': None, 'err': None, 'at': None, 'tok': None, 'busy': False, 'ran': None, 'now': None}
 
 
+_tv = [None, None]  # tado_view's part that comes from tado.json: what it was worked out for, and the figures
+
+
 def tado_view():
     c = cfg.get('tado') or {}
     p = tado_st['pending']
-    s = tado.load_state()
     today = weather.day_of(time.time())
-    return {'on': bool(c.get('rt')), 'pending': p and {'code': p['code'], 'link': p['link'], 'until': p['until']},
-            'err': tado_st['err'], 'where': tado_st.get('where'), 'at': tado_st['at'], 'busy': tado_st['busy'], 'rooms': len(s.get('names') or {}),
-            'days': tado.done_n(s), 'used': s['used'][1] if s['used'][0] == today else 0, 'budget': tado.budget(s),
-            'quota': (s.get('quota') or [None])[0], 'now_every': now_every(s), 'sched_every': sched_every(s),
-            'filling': bool(c.get('rt')) and bool(tado.plan(dict(s, used=[today, 0]), today, len(s.get('names') or {}) or 1)[1:])}
+    on = bool(c.get('rt'))
+    key = (tado.SGEN[0], today, on)
+    if _tv[0] != key:  # (the file read only when it has changed, the day has, or tado was connected or let go)
+        s = tado.load_state()
+        _tv[1] = {'rooms': len(s.get('names') or {}),
+                  'days': tado.done_n(s), 'used': s['used'][1] if s['used'][0] == today else 0, 'budget': tado.budget(s),
+                  'quota': (s.get('quota') or [None])[0], 'now_every': now_every(s), 'sched_every': sched_every(s),
+                  'filling': on and bool(tado.plan(dict(s, used=[today, 0]), today, len(s.get('names') or {}) or 1)[1:])}
+        _tv[0] = key if tado.SGEN[0] == key[0] else None
+    v = {'on': on, 'pending': p and {'code': p['code'], 'link': p['link'], 'until': p['until']},
+         'err': tado_st['err'], 'where': tado_st.get('where'), 'at': tado_st['at'], 'busy': tado_st['busy']}
+    v.update(_tv[1])
+    return v
 
 
 def where(ex):
