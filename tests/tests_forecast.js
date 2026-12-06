@@ -174,7 +174,7 @@ function series(from,to,heat){const p=[];let L=1000;for(let t=from;t<to;t+=H){co
   ok(Math.abs(K.kS-A.kS)<0.05,'the last 10 days without weather: the comparison still uses the place\'s weather ('+Math.round(K.kS*100)+'% vs '+Math.round(A.kS*100)+'%), no jump')}
  ok(Math.abs(A.like.seen-1.6)<0.15&&/(5\d|6\d)% colder than usual/.test(ctx.howText(A)),'the words give the weeks as they were ('+Math.round((A.like.seen-1)*100)+'%), not the 50% cap the date uses');
  {const L2={fc:{ord:1},like:{r:1.3,seen:1.3,ord:1}};ok(ctx.likeText(L2,String)===''&&!/second date/.test(ctx.howText(Object.assign({},A,L2))),'the same date either way: no second date, and the words don\'t mention one')}
- ok(/\d+% colder than usual.*the second date/.test(ctx.howText(A))&&/stays this cold/.test(ctx.likeText(A,String)),'the words: '+ctx.likeText(A,()=>'D')+' / '+ctx.howText(A).slice(-150));
+ ok(/\d+% colder than usual, needing that much more heating\. The second date/.test(ctx.howText(A))&&/stays this cold/.test(ctx.likeText(A,String)),'the words: '+ctx.likeText(A,()=>'D')+' / '+ctx.howText(A).slice(-150));
  {const nowS=T(2026,6,25),rec={},fc={};for(let t=T(2026,4,1);t<nowS;t+=DAY){const tm=uT(t)-5;rec[ctx.wxKey(t)]=[tm-3,tm+3]}const hS=ctx.wxHeat(rec,fc,norm);
   const p=[];let L=1500;for(let t=T(2026,4,1);t<=nowS;t+=H){L-=1/24;p.push([t,L])}const S=ctx.analyse(p,{now:nowS,heat:hS,yearL:yr,reserve:200});
   ok(S.like==null&&ctx.likeText(S,String)==='','a cold July: no "if it stays this cold" outside the heating season')}}
@@ -264,5 +264,11 @@ function series(from,to,heat){const p=[];let L=1000;for(let t=from;t<to;t+=H){co
  ok(L.join('. ')+'.'===full,'...and together exactly the words of howText');
  const B={...A,wxFig:'St. Albans',wxW:1},LB=ctx.howLines(B),fb=ctx.howText(B);
  ok(/St\. Albans/.test(fb)&&LB.some(x=>/St\. Albans's weather/.test(x))&&LB.join('. ')+'.'===fb,'a place name with a full stop (St. Albans) is not cut: '+LB.find(x=>/Albans/.test(x)).slice(0,90));
- ok(ctx.howLines({...A,wxFig:null}).join('. ')+'.'===ctx.howText({...A,wxFig:null}),'no place set: the same')}
+ ok(ctx.howLines({...A,wxFig:null}).join('. ')+'.'===ctx.howText({...A,wxFig:null}),'no place set: the same')
+  /* v1.3.126: no line of the explanation over 112 characters (they were up to 220: a phone wrapped them over 5 lines) */
+  const W={...A,wxFig:'Coleraine',wxW:1,wxh:true,wind:{k:0.2,wnow:18,n:58},kSHw:true,kSHwCap:false,hw:{perDay:0.93},kSDays:65,kS:0.68},LW=ctx.howLines(W);
+  ok(LW.length>=7&&LW.every(x=>x.length<=112)&&LW.join('. ')+'.'===ctx.howText(W),'with weather, wind and hot water: '+LW.length+' lines, the longest '+Math.max(...LW.map(x=>x.length))+' characters');
+  ok(LW.some(x=>/^It is spread over the year by Coleraine's weather$/.test(x))&&LW.some(x=>/^Each 10 km\/h of wind over the usual for the time of year \(about 18 km\/h now\) counts like 2\.0 °C colder$/.test(x))&&LW.some(x=>/^Fitted to its last 58 heating days$/.test(x))&&LW.some(x=>/^It takes each day so far as it really was, then the 16-day forecast/.test(x)),'the weather and the wind each on lines of their own');
+  const N={...A,wxFig:null,kSHw:false,kSDays:20,kS:0.9},LN=ctx.howLines(N);ok(LN.some(x=>/^It is scaled by how you are running against it: 90% over the 20 days/.test(x))&&!/, and it is/.test(ctx.howText(N)),'no hot water of your own measured: "It is scaled…" a sentence of its own');
+  ok(L.every(x=>x.length<=112)&&LB.every(x=>x.length<=112),'the plain cases too')}
 process.exit(fails?1:0);
