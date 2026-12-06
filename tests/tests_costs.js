@@ -13,7 +13,7 @@ function run(deliv){return new Promise(res=>{const w=new JSDOM(html,{url:'http:/
  let [v,n]=await run({[M]:[{t:NOW-40*DAY,litres:1800,total:869}]});
  ok(v==='1,800 L'&&/£869/.test(n)&&/last 12 months/.test(n),'receipts going back under 18 months: the last 12 months, as entered: '+v+' · '+n);
  [v,n]=await run({[M]:[{t:NOW-40*DAY,litres:1800,total:869},{t:NOW-600*DAY,litres:500,total:200}]});
- ok(v==='1,150 L'&&/£535 a year/.test(n)&&/last 2 years/.test(n),'receipts back 600 days: the 2 years halved (1800+500): '+v+' · '+n);
+ ok(v==='1,150 L'&&n==='£535 a year\n2-year average','receipts back 600 days: the 2 years halved (1800+500): '+v+' · '+n);
  [v,n]=await run({[M]:[{t:NOW-40*DAY,litres:900,total:430},{t:NOW-300*DAY,litres:500,total:300},{t:NOW-400*DAY,litres:700,total:400},{t:NOW-800*DAY,litres:1000,total:500}]});
  ok(v==='1,050 L'&&/£565/.test(n),'only receipts from the last 2 years count, halved: '+v+' · '+n);
  process.exit(fails?1:0)})();

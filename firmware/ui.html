@@ -134,7 +134,7 @@ dialog::backdrop{background:#0008}
 <div class="card"><div class="row"><div><div id="ver">Version …</div><div class="mut" id="ver2">&nbsp;</div></div><button id="updBtn" onclick="updClick()">Check for updates</button></div>
 <div class="mut" id="updBox" style="white-space:pre-wrap;min-height:18px;margin-top:6px"></div>
 <div class="row" style="margin-top:10px"><div><div>Restart the Pico</div><div class="mut" id="rstM">Saves the latest readings first. Back in about 30 seconds.</div></div><button id="rstBtn" onclick="restartPico()">Restart</button></div>
-<div class="mut" id="frzM" style="margin-top:6px;min-height:2.6em">&nbsp;</div></div>
+<div class="mut" id="frzM" style="margin-top:6px;min-height:4.3em;white-space:pre-line">&nbsp;</div></div>
 
 <h2>Wi-Fi &amp; network</h2>
 <div class="card"><div class="row"><div><div id="wifi">…</div><div class="mut" id="wifi2">&nbsp;</div></div><button onclick="openWifi()">Change</button></div>
@@ -147,15 +147,15 @@ dialog::backdrop{background:#0008}
 <div class="hint"><div>· Lets someone with this Pico's maintenance token upload files and run code over Wi-Fi</div><div>· The token is in config.json, readable over USB</div><div>· Leave it off unless you're fixing something</div></div></div>
 
 <h2>Backup</h2>
-<div class="card"><div class="mut"><div>· Holds every tank's settings, deliveries (supplier and price) and all saved readings</div><div>· Not the Wi-Fi password</div><div>· Importing one, onto this or a new Pico, replaces those tanks' settings and deliveries, and merges the readings</div></div>
+<div class="card"><div class="mut"><div>· Holds every tank's settings, deliveries (supplier and price) and all saved readings</div><div>· Not the Wi-Fi password</div><div>· Importing one (onto this or a new Pico) replaces those tanks' settings and deliveries</div><div>· Its readings are merged with those here</div></div>
 <div class="acts" style="justify-content:flex-start;flex-wrap:wrap"><button onclick="exportBackup()">Export backup</button><button onclick="exportCsv()">Export readings (CSV)</button><button onclick="$('impf').click()">Import backup</button>
 <input type="file" id="impf" accept=".json,application/json" hidden onchange="importBackup(this.files[0])"></div><div class="mut" id="bkst" style="min-height:18px;margin-top:6px"></div></div>
 
 <h2>Online backup</h2>
 <div class="card"><div class="mut"><div>· A copy of this Pico's readings, tank settings and deliveries, online, updated three times a day</div><div>· If the Pico breaks or is replaced: on the new one, type the backup ID under Restore</div><div>· Keep the ID safe. Anyone you give it to sees these same pages, read only</div><div>· Tank names and delivery notes go as you typed them</div><div>· Never sent: the Wi-Fi name or password, the PIN, notification keys, network details, the place name</div><div>· Where you are: only your postcode district (if set under Oil prices), and to within about 15 miles</div><div>· Turning it off deletes the online copy</div></div>
 <div class="row" style="margin-top:10px;align-items:center;gap:10px;min-height:40px"><b id="shId" style="font:700 20px ui-monospace,monospace;letter-spacing:1px;user-select:all;-webkit-user-select:all">–</b><button id="shCopy" onclick="shCopy()" style="visibility:hidden">Copy</button></div>
-<div id="shNote" style="min-height:40px;font-weight:600;color:#b45309"></div>
-<div class="mut" id="shSt" style="min-height:38px"></div>
+<div id="shNote" style="min-height:40px;font-weight:600;color:#b45309;white-space:pre-line"></div>
+<div class="mut" id="shSt" style="min-height:4.5em;white-space:pre-line;overflow-wrap:anywhere"></div>
 <div class="row" id="shInvRow" style="gap:8px;flex-wrap:wrap;align-items:center;min-height:40px"><label for="shInv">Invite code</label><input id="shInv" placeholder="from whoever runs the backup server" style="width:15em" autocapitalize="characters" spellcheck="false" autocomplete="off"></div>
 <div class="acts" style="justify-content:flex-start;flex-wrap:wrap"><button class="pri" id="shBtn" onclick="shToggle()">Turn on</button><button id="shNow" onclick="shNow()">Back up now</button></div>
 <div class="row" style="margin-top:12px;gap:8px;flex-wrap:wrap;align-items:center"><label for="shIn">Restore from a backup ID</label><input id="shIn" placeholder="HK-7QM2-XFD9" style="width:9em" autocapitalize="characters" spellcheck="false"><button id="shRes" onclick="shRestore()">Restore</button></div>
@@ -169,7 +169,7 @@ dialog::backdrop{background:#0008}
 <div class="mut" id="yr_st" style="min-height:18px;margin-top:6px"></div></div>
 
 <h2>Weather</h2>
-<div class="card"><div class="row"><div><div id="wx1">…</div><div class="mut" id="wx2">&nbsp;</div></div><button id="wxRm" onclick="wxClear()" style="visibility:hidden">Remove</button></div>
+<div class="card"><div class="row"><div><div id="wx1">…</div><div class="mut" id="wx2" style="white-space:pre-line">&nbsp;</div></div><button id="wxRm" onclick="wxClear()" style="visibility:hidden">Remove</button></div>
 <div class="mut" style="margin:10px 0 6px"><div>· Daily lowest and highest outside temperature, from Open-Meteo (free, no account)</div><div>· To compare your oil use with the weather, on the history page</div><div>· Only the town you pick is sent to it</div></div>
 <div class="row" style="gap:8px;justify-content:flex-start"><input id="wxq" placeholder="Town, e.g. Coleraine" style="flex:1;margin:0" onkeydown="if(event.key==='Enter')wxFind()"><button onclick="wxFind()">Find</button></div>
 <div id="wxr" style="min-height:4px;margin-top:6px"></div></div>
@@ -187,7 +187,7 @@ dialog::backdrop{background:#0008}
 <div class="mut" id="pPrev" style="min-height:18px;margin-top:6px"></div>
 <div class="acts" style="justify-content:flex-start"><button id="pBtn" onclick="pasteAdd()" disabled>Add readings</button></div></div>
 <h2>Correct earlier readings</h2>
-<div class="card"><div class="mut"><div>· For a sensor offset changed in the Magnus app, or a monitor moved: the level jumps, with nothing used or delivered</div><div>· Moves every reading before that time by the same amount</div><div>· The charts, the use and the forecast carry on without the jump</div></div>
+<div class="card"><div class="mut"><div>· For a sensor offset changed in the Magnus app, or a monitor moved</div><div>· The level jumps, with nothing used or delivered</div><div>· Moves every reading before that time by the same amount</div><div>· The charts, the use and the forecast carry on without the jump</div></div>
 <div class="row" style="margin-top:10px"><label for="cTank">Tank</label><select id="cTank" style="width:auto" onchange="corrLoad()"></select></div>
 <div class="row"><label for="cAt">Readings before</label><input id="cAt" type="datetime-local" style="width:auto;margin:0;min-width:0" oninput="corrPrev()"></div>
 <div class="row"><label for="cDir">They read</label><span style="display:flex;gap:6px;align-items:center"><select id="cDir" style="width:auto;margin:0" onchange="corrPrev()"><option value="1">too high</option><option value="-1">too low</option></select> by <input id="cCm" type="number" inputmode="decimal" min="0.1" max="100" step="0.1" placeholder="5" style="width:80px;margin:0" oninput="corrPrev()"> cm</span></div>
@@ -196,7 +196,7 @@ dialog::backdrop{background:#0008}
 <div class="acts" style="justify-content:flex-start"><button id="cBtn" onclick="corrApply()" disabled>Correct readings</button></div></div>
 <h2>Boiler run time</h2>
 <div class="card"><div class="row"><div><div id="bl1">…</div><div class="mut" id="bl2" style="min-height:2.6em">&nbsp;</div></div><button id="blOffB" onclick="blOff()" style="visibility:hidden">Turn off</button></div>
-<div class="mut" style="margin:10px 0 6px"><div>· Needs a Home Assistant sensor on the boiler: the power of its supply (an energy monitor's clamp, or a smart plug or Shelly on its fused spur), or an on/off sensor for its flame</div><div>· Read every hour: the Heating page shows how long the burner fired, beside the oil used</div><div>· It learns the boiler's levels (off, pump only, firing) by itself</div><div>· The token, in Home Assistant: click your name (bottom left), <b>Security</b>, <b>Long-lived access tokens</b>, <b>Create token</b></div></div>
+<div class="mut" style="margin:10px 0 6px"><div>· Needs a Home Assistant sensor on the boiler</div><div>· Either its supply's power (an energy monitor's clamp, a smart plug or a Shelly)</div><div>· Or an on/off sensor for its flame</div><div>· Read every hour: the Heating page shows how long the burner fired, beside the oil used</div><div>· It learns the boiler's levels (off, pump only, firing) by itself</div><div>· The token, in Home Assistant: click your name (bottom left), <b>Security</b>, <b>Long-lived access tokens</b>, <b>Create token</b></div></div>
 <div class="grid">
 <label>Home Assistant's address<input id="bl_url" placeholder="e.g. http://192.168.1.50:8123" autocapitalize="off" spellcheck="false"></label>
 <label>Access token<input id="bl_tok" type="password" autocomplete="new-password"></label>
@@ -208,7 +208,7 @@ dialog::backdrop{background:#0008}
 <div class="mut" id="bl3" style="min-height:1.4em"></div></div>
 <h2>tado° heating</h2>
 <div class="card"><div class="row"><div><div id="td1">…</div><div class="mut" id="td2" style="min-height:2.6em">&nbsp;</div></div><button id="tdOffB" onclick="tdOff()" style="visibility:hidden">Disconnect</button></div>
-<div class="mut" style="margin:10px 0 6px"><div>· For tado° smart heating (tado X or V3+)</div><div>· Reads each room's day from tado every night: when it asked the boiler for heat, its temperature and its target</div><div>· The Heating page shows it beside the boiler and the oil</div><div>· Uses your tado login, approved once on tado's own page</div><div>· Stays within tado's free allowance of requests</div></div>
+<div class="mut" style="margin:10px 0 6px"><div>· For tado° smart heating (tado X or V3+)</div><div>· Reads each room's day from tado every night</div><div>· When it asked the boiler for heat, its temperature and its target</div><div>· The Heating page shows it beside the boiler and the oil</div><div>· Uses your tado login, approved once on tado's own page</div><div>· Stays within tado's free allowance of requests</div></div>
 <div id="tdP" class="card" style="margin:8px 0;background:var(--bg)" hidden><b>Approve the login on tado's page</b><div class="mut" style="margin:4px 0">Open the link, log in to tado and approve the code <b id="tdCode"></b>. This page notices when you have.</div><a class="lnk" id="tdLink" target="_blank" rel="noopener">Open tado's page</a><div class="mut" id="tdLeft"></div></div>
 <div class="acts"><button class="pri" id="tdOnB" onclick="tdOn()">Connect tado°</button></div>
 <div class="mut" id="td3" style="min-height:1.4em"></div></div>
@@ -235,14 +235,14 @@ dialog::backdrop{background:#0008}
 <div class="card"><b>An icon on your home screen</b>
 <div class="mut" style="margin-top:4px"><div>· iPhone or iPad: in Safari, tap <b>Share</b>, then <b>Add to Home Screen</b></div><div>· Android: in Chrome's menu, <b>Add to Home screen</b></div><div>· It opens this page full screen; sign in with your PIN once there</div></div>
 <b style="display:block;margin-top:14px">An icon that works away from home too</b>
-<div class="mut" style="margin-top:4px"><div>· Opens a page with two choices</div><div>· <b>Live</b>: at home, straight from this monitor</div><div>· <b>Last backup</b>: anywhere, up to 8 hours old</div><div>· Needs Online backup turned on (Config, Online backup)</div><div>· On your phone: tap the link below, then add the page that opens to your home screen, the same way as above</div></div>
+<div class="mut" style="margin-top:4px"><div>· Opens a page with two choices</div><div>· <b>Live</b>: at home, straight from this monitor</div><div>· <b>Last backup</b>: anywhere, up to 8 hours old</div><div>· Needs Online backup turned on (Config, Online backup)</div><div>· On your phone: tap the link below, then add the page that opens to your home screen</div></div>
 <div class="acts" style="justify-content:flex-start;align-items:center;min-height:40px"><a class="lnk" id="goLink" target="_blank" rel="noopener" hidden>Open the shortcut page</a><span class="mut" id="goSt"></span></div>
 <b style="display:block;margin-top:14px">A widget showing the oil left (iPhone, iPad)</b>
 <ol class="mut" style="margin:6px 0 0;padding-left:20px">
 <li>Install the free <a class="lnk" style="margin:0" href="https://apps.apple.com/app/scriptable/id1405459188" target="_blank" rel="noopener">Scriptable</a> app.</li>
 <li>Tap <b>Copy the widget script</b> below.</li>
-<li>In Scriptable, tap <b>+</b>, paste, and tap the title to name it <b>Oil</b>. Tap <b>&#9654;</b> and allow it to find devices on your local network.</li>
-<li>Press and hold your home screen, tap <b>Edit</b>, <b>Add Widget</b>, pick <b>Scriptable</b> and add it. Press and hold the new widget, <b>Edit Widget</b>, and choose <b>Oil</b> as its Script.</li>
+<li>In Scriptable, tap <b>+</b>, paste, and tap the title to name it <b>Oil</b>.</li> <li>Tap <b>&#9654;</b> and allow it to find devices on your local network.</li>
+<li>Press and hold your home screen, tap <b>Edit</b>, <b>Add Widget</b>, pick <b>Scriptable</b> and add it.</li> <li>Press and hold the new widget, <b>Edit Widget</b>, and choose <b>Oil</b> as its Script.</li>
 <li>Lock screen too: press and hold it, <b>Customize</b>, and add Scriptable the same way.</li></ol>
 <div class="acts" style="justify-content:flex-start;align-items:center"><button onclick="copyWidget()">Copy the widget script</button><a class="lnk" href="/widget.js" target="_blank" rel="noopener">Show it</a></div>
 <div class="mut" id="wjst" style="min-height:36px;margin-top:6px"></div>
@@ -388,8 +388,8 @@ async function rdLoad(m){const t=S.tanks.find(x=>x.mac===m);if(!t)return;const m
 /* the monitor's own clock: how far from the Pico's (NTP), or that it isn't set (the Pico sets it) */
 /* the latest time the watchdog had to restart the Pico (it froze), and what it was doing then */
 function frzTxt(s){const f=s&&s.freeze;if(!f)return 'If it ever freezes, it restarts itself within about 10 minutes, and says so here.';
- const at=f.at?new Date(f.at*1000).toLocaleString([],{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'at a time unknown (its clock was not set)',what=(f.busy&&f.busy.length?f.busy:f.last?[f.last]:[]).join(', ');
- return 'Last froze '+(f.at?'around ':'')+at+(f.soft?' (the software stopped)':'')+(what?', during: '+what:'')+'. It restarted itself.'+(s.freezes>1?' '+s.freezes+' kept on record.':'')}
+ const at=f.at?new Date(f.at*1000).toLocaleString([],{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'at a time unknown',what=(f.busy&&f.busy.length?f.busy:f.last?[f.last]:[]).join(', ');
+ return 'Last froze '+(f.at?'around ':'')+at+(f.soft?' (the software stopped)':'')+(what?', during: '+what:'')+'.\nIt restarted itself.'+(s.freezes>1?' '+s.freezes+' kept on record.':'')}
 function clockTxt(t){const off=t.listen&&t.listen.offset,cs=t.clock_set||{},at=cs.at?' at '+new Date(cs.at*1000).toLocaleString([],{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'';
  if(off!=null)return ' Monitor clock: '+(Math.abs(off)<60?'right':Math.round(Math.abs(off)/60)+' min '+(off>0?'slow':'fast'))+(cs.got?' (set by the Pico'+at+')':'')+'.';
  return cs.err?' Monitor clock not set: the Pico will try again (last try'+at+': '+esc(cs.err)+').':''}
@@ -565,9 +565,9 @@ async function restartPico(){const b=$('rstBtn'),m=$('rstM');
  b.disabled=false}
 
 // ---------- share for support ----------
-function shRender(){const h=S.share||{},on=!!h.on,id=on&&h.id;if($('shId').textContent!==(id||'–'))$('shId').textContent=id||'–';  /* (only when it changes: a selected ID stays selected) */$('shCopy').style.visibility=id?'visible':'hidden';$('shNote').textContent=id?'Make a note of this ID now and keep it somewhere other than the Pico (a photo or a note on your phone). If the Pico dies, it\'s the only way to get your history back.':'';
+function shRender(){const h=S.share||{},on=!!h.on,id=on&&h.id;if($('shId').textContent!==(id||'–'))$('shId').textContent=id||'–';  /* (only when it changes: a selected ID stays selected) */$('shCopy').style.visibility=id?'visible':'hidden';$('shNote').textContent=id?'Make a note of this ID, somewhere other than the Pico.\nIf the Pico dies, it\'s the only way to get your history back.':'';
  $('shBtn').textContent=on?'Turn off':'Turn on';$('shBtn').className=on?'':'pri';$('shBtn').disabled=!h.host;$('shInvRow').style.visibility=on?'hidden':'visible';const go=on&&id&&h.host?'https://'+h.host+'/go#id='+id+'&pico='+encodeURIComponent(location.origin):'';$('goLink').hidden=!go;if(go)$('goLink').href=go;$('goSt').textContent=go?'':'Turn on Online backup first.';$('shHost').textContent=(h.host||'none')+(h.own_host?' (your own)':'');$('shHostIn').disabled=$('shHostBtn').disabled=$('shHostDef').disabled=on;$('shHostDef').style.visibility=h.own_host?'visible':'hidden';$('shNow').disabled=!on||!h.host||!!h.busy;$('shRes').disabled=!h.host;
- $('shSt').textContent=!h.host?'Online backup isn\'t ready yet: it comes in an update.':!on?(h.deleting?'Off. Deleting the online copy'+(h.derr?' (could not yet: '+h.derr+'; it tries again later)':'…'):'Off: nothing is kept online.'):h.busy?'Backing up…':h.err?'Could not back up: '+h.err+'. It tries again later.':h.at?'Last backed up '+new Date(h.at*1000).toLocaleString([],{weekday:'short',hour:'2-digit',minute:'2-digit'})+'. To let someone see your charts, give them the ID: they open '+h.host+'/v/'+id:'Backing up in a minute or two…'}
+ $('shSt').textContent=!h.host?'Online backup isn\'t ready yet: it comes in an update.':!on?(h.deleting?'Off. Deleting the online copy'+(h.derr?' (could not yet: '+h.derr+'; it tries again later)':'…'):'Off: nothing is kept online.'):h.busy?'Backing up…':h.err?'Could not back up: '+h.err+'. It tries again later.':h.at?'Last backed up '+new Date(h.at*1000).toLocaleString([],{weekday:'short',hour:'2-digit',minute:'2-digit'})+'.\nTo show someone your charts, give them the ID.\nThey open '+h.host+'/v/'+id:'Backing up in a minute or two…'}
 async function shToggle(){const on=!(S.share&&S.share.on),h=S.share||{};let invite;if(!on&&!confirm('Turn off online backup? The online copy is deleted and the ID stops working.'))return;
  if(on){invite=$('shInv').value.trim();
   let r;try{$('shBtn').disabled=true;r=await fetch('https://'+h.host+'/invite?c='+encodeURIComponent(invite))}catch(e){alert('Couldn\'t reach the backup server ('+h.host+'). Is the internet working?');$('shBtn').disabled=false;return}
@@ -756,7 +756,7 @@ async function changeHost(){const v=prompt('Name on the network (letters, digits
 function yrRender(){const i=$('yr_l');if(document.activeElement!==i)i.value=S.year_l||''}
 async function yrSave(){const v=$('yr_l').value.trim(),m=$('yr_st');try{const r=await api('/api/year',{litres:v===''?null:+v});S.year_l=r.year_l;AC=null;m.textContent=r.year_l?'Saved: '+r.year_l.toLocaleString()+' L a year.':'Removed.';yrRender();if(!$('p_dash').hidden)dash()}catch(e){m.textContent=e.message==='out of range'?'Enter a figure between 100 and 50,000 litres.':e.message}}
 function wxRender(){const w=S.wx||{};$('wx1').textContent=w.name?'Location: '+w.name:'No location set';
- $('wx2').textContent=w.name?(w.err?'Could not fetch the weather: '+w.err:'Temperatures are fetched once a day, back to your first reading, with a 16-day forecast and 10-year averages for the oil forecast.'):'Pick your town below.';$('wxRm').style.visibility=w.name?'visible':'hidden'}
+ $('wx2').textContent=w.name?(w.err?'Could not fetch the weather: '+w.err:'Temperatures: fetched once a day, back to your first reading.\nWith a 16-day forecast and 10-year averages, for the oil forecast.'):'Pick your town below.';$('wxRm').style.visibility=w.name?'visible':'hidden'}
 async function wxFind(){const q=$('wxq').value.trim(),box=$('wxr');if(q.length<2)return;box.textContent='Searching…';
  try{const r=await (await fetch('https://geocoding-api.open-meteo.com/v1/search?count=6&language=en&name='+encodeURIComponent(q))).json(),l=r.results||[];box.textContent='';
   if(!l.length){box.textContent='No places found.';return}

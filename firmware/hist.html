@@ -17,8 +17,10 @@ h1{font-size:20px;margin:8px 0 2px}h2{font-size:15px;margin:22px 0 8px;color:var
 .tabs,.seg{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}.pg[hidden]{display:none}#pgs{gap:0;border-bottom:1px solid var(--line);margin:14px 0 4px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}#pgs::-webkit-scrollbar{display:none}#pgs button{flex:none}#pgs button{border:0;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--mut);padding:8px 16px;font-weight:600}#pgs button[aria-pressed=true]{color:var(--fg);border-bottom-color:var(--acc);background:none}
 button{font:inherit;font-size:14px;border:1px solid var(--line);background:var(--card);color:var(--fg);border-radius:8px;padding:6px 11px;cursor:pointer}
 button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#fff}
-.tiles{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
-.tile .v{font-size:26px;font-weight:700;line-height:1.15;min-height:30px}.tile .k{font-size:13px;color:var(--mut)}.tile .n{font-size:12px;color:var(--mut);min-height:16px}
+.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.tile .v{font-size:26px;font-weight:700;line-height:1.15;min-height:30px}.tile .k{font-size:13px;color:var(--mut)}.tile .n{font-size:12px;color:var(--mut);min-height:16px;white-space:pre-line;overflow-wrap:anywhere}
+.tile .v small{font-size:14px;font-weight:600}
+.pg_cost .tile .v{overflow-wrap:anywhere}
 .tile.warn .v{color:var(--warn)}.tile.bad .v{color:var(--bad)}
 svg{width:100%;height:auto;display:block;touch-action:pan-y;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
 svg text{font:11px system-ui,sans-serif;fill:var(--mut)}
@@ -212,7 +214,7 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);co
 </div>
 <div class="pg pg_del">
 <h2>Deliveries</h2>
-<div class="card"><div id="fills"><div class="empty">Loading…</div></div><div class="mut" id="fit" style="margin-top:8px;min-height:18px"></div><div class="acts" style="justify-content:flex-start;margin-top:8px"><button onclick="editDel(null)">Add a delivery</button></div></div>
+<div class="card"><div id="fills"><div class="empty">Loading…</div></div><div class="mut" id="fit" style="margin-top:8px;min-height:18px;white-space:pre-line"></div><div class="acts" style="justify-content:flex-start;margin-top:8px"><button onclick="editDel(null)">Add a delivery</button></div></div>
 
 </div>
 <div class="pg pg_cost">
@@ -983,7 +985,7 @@ function tiles(){
  if(!fo&&T.litres!=null&&T.litres<=reserve){$('t_ord').textContent='Now';$('t_ord2').textContent='below the reorder level';$('tl_ord').classList.add('warn')}
  renderDeliveries();costs();
  /* a fact a line (common.js howLines) */
- const hw=['Kept: one reading an hour for each tank for 2 years (about 50 KB a year), then one a day (about 2 KB a year)','Room for decades of history'];
+ const hw=['Kept: a reading an hour for each tank for 2 years (about 50 KB a year)','Then one a day (about 2 KB a year)','Room for decades of history'];
  if(!fo)hw.push('Forecasts start once there are 2 days of readings','Or straight away: give the oil used in a typical year (Config → Forecast)');
  else hw.push(...howLines(A));
  factLines('how',hw)}
@@ -1046,7 +1048,7 @@ async function fitOne(gen,box,T,CV,dl,label){box.textContent=(label?label+': ':'
    if(!(sb>0)){x=Math.round(x*1.5);continue}/* flat here (some shapes): look further out */const nx=Math.round(sa/sb);if(!isFinite(nx)||nx<1||nx>200000)break;if(Math.abs(nx-x)<1){x=nx;break}x=nx}
   if(best[0]!==Math.round(x)&&x>=1&&x<=200000){const kx=await cv(x);if(gen!==FITGEN)return;const ex=err(kx);if(ex<best[1])best=[Math.round(x),ex]}}catch(e){if(!best)return;partial=true}
  if(!best||gen!==FITGEN)return;if(!partial)FITC[fk]=best;  /* (only a fit that ran to the end is kept: one cut short by a failed request is tried again next time) */const fit=best[0],n=xs.length;box.textContent='';
- const what=n===1?'this delivery':'these '+n+' deliveries',same=Math.abs(fit-base)<1,rough=n===1?' One delivery is a rough guide; it firms up with more.':'';
+ const what=n===1?'this delivery':'these '+n+' deliveries',same=Math.abs(fit-base)<1,rough=n===1?'\nOne delivery is a rough guide; it firms up with more.':'';
  box.textContent=(label?label+': ':'')+(same?'Your tank capacity ('+Math.round(base).toLocaleString()+' L) fits '+what+'.'+rough:'A tank capacity of '+fit.toLocaleString()+' L would fit '+what+' better than your '+Math.round(base).toLocaleString()+' L.'+rough);
  if(Math.abs(fit-base)>=1){FIT[mac]=fit;const b=document.createElement('button');b.textContent='Use '+fit.toLocaleString()+' L';b.style.marginLeft='8px';b.onclick=()=>useFit(mac);box.append(' ',b)}}
 async function useFit(mac){const t=S.tanks.find(x=>x.mac===mac),v=FIT&&FIT[mac],g=t&&t.cfg.group,also=g?S.tanks.filter(x=>x.mac!==mac&&x.cfg.group===g).map(x=>x.name):[];
@@ -1055,16 +1057,16 @@ async function useFit(mac){const t=S.tanks.find(x=>x.mac===mac),v=FIT&&FIT[mac],
  const r=await authFetch('/api/tank',{method:'POST',body:JSON.stringify(b)});if(!r.ok){alert(await r.json().catch(()=>'Could not save'));return}location.reload()}
 function costs(){const ids=['c_last','c_avg','c_spent','c_run'];ids.forEach(i=>{$(i).textContent='–';$(i+'2').textContent=''});$('c_run3').textContent=$('c_run4').textContent='';spendByYear();
  const all=receipts(),two=all.some(x=>x.t<=now-548*DAY),yrs=two?2:1,rc=all.filter(x=>x.t>now-yrs*365*DAY);  /* (receipts going back under 18 months: the last 12 months, as before; halving a much shorter record would understate) */
- if(rc.length){const okL=rc.every(x=>x.l!=null),okC=rc.every(x=>x.c!=null);$('c_spent').textContent=okL?L0(rc.reduce((a,x)=>a+x.l,0)/yrs):'–';$('c_spent2').textContent=(okC?gbp0(rc.reduce((a,x)=>a+x.c,0)/yrs)+(two?' a year · ':' · '):'')+(two?'average of the last 2 years':'bought in the last 12 months')+(okL&&okC?'':' (a receipt is missing its litres or cost)')}  /* (Stu 2026-11-23: the 2-year average, as in Spend by year: oil bought one year is often burnt the next, so one year alone swings) */
+ if(rc.length){const okL=rc.every(x=>x.l!=null),okC=rc.every(x=>x.c!=null);$('c_spent').textContent=okL?L0(rc.reduce((a,x)=>a+x.l,0)/yrs):'–';$('c_spent2').textContent=(okC?gbp0(rc.reduce((a,x)=>a+x.c,0)/yrs)+(two?' a year\n':'\n'):'')+(two?'2-year average':'bought in the last 12 months')+(okL&&okC?'':' (a receipt is missing its litres or cost)')}  /* (Stu 2026-11-23: the 2-year average, as in Spend by year: oil bought one year is often burnt the next, so one year alone swings) */
  const pr=deliveries().filter(x=>pplOf(x)!=null&&litresOf(x)!=null);
  $('c_hint').textContent=pr.length?'Prices include VAT. Running costs use the last price paid.':'Add the price to a delivery (Edit) to track costs.';
  if(!pr.length)return;const last=pr[0];
- $('c_last').textContent=pplOf(last).toFixed(1)+'p/L';$('c_last2').textContent=fmtDY(last.t)+(last.r.supplier?' · '+last.r.supplier:'');
+ $('c_last').textContent=pplOf(last).toFixed(1)+'p/L';$('c_last2').textContent=fmtDY(last.t)+(last.r.supplier?'\n'+last.r.supplier:'');
  const sl=pr.reduce((a,x)=>a+litresOf(x),0),sc=pr.reduce((a,x)=>a+totalOf(x),0);
  $('c_avg').textContent=sl>0?(sc/sl*100).toFixed(1)+'p/L':'–';  /* (receipts with 0 litres: never 'NaNp/L') */$('c_avg2').textContent=pr.length+' deliver'+(pr.length>1?'ies':'y')+' · '+L0(sl);
  
  if(A&&A.recent!=null&&A.span>=2){const p=pplOf(last)/100,av=d=>A.avgs&&A.avgs[d]!=null?A.avgs[d]:null,a3=av(3);  /* same figures as the dashboard's Costing tile */
-  $('c_run').textContent=gbp((a3!=null?a3:A.recent)*p)+'/day';$('c_run2').textContent=(a3!=null?'3-day':Math.round(A.recentDays)+'-day')+' · at '+Math.round(pplOf(last))+'p/L paid';
+  {const e=$('c_run'),u=document.createElement('small');e.textContent=gbp((a3!=null?a3:A.recent)*p);u.textContent='/day';e.appendChild(u)}  /* (the unit small: '£10.46/day' at full size was cut off by a 360 px phone's tile) */$('c_run2').textContent=(a3!=null?'3-day':Math.round(A.recentDays)+'-day')+' average\nat '+Math.round(pplOf(last))+'p/L paid';
   $('c_run3').textContent='7d '+(av(7)!=null?gbp(av(7)*p):'–')+' · '+Math.round(A.recentDays)+'d '+gbp(A.recent*p);
   let s30=0;for(let d=0,t=A.fc.path[0][0];d<30;d++,t+=DAY)s30+=A.rate(t);$('c_run4').textContent='next 30 days ≈ '+gbp0(s30*p)}}
 /* every tank's saved receipts (a delivery split across tanks counts once). Oil bought one year is often burnt the
