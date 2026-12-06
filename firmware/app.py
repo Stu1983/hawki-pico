@@ -75,6 +75,24 @@ def wd_stop():
     return left
 
 
+def wd_quiet(on):
+    """The radio chip is being switched on (core.py: its firmware is loaded into it then, bit by bit): no interrupt
+    every second across that. on: fed once, the timer stopped (a switch-on that hangs is then restarted 8 s later);
+    off: fed, the timer back. Nothing if the watchdog is not on, or core's own has taken over."""
+    if _wd[0] is None or _wd[1] == 0:
+        return
+    try:
+        _wd[0].feed()
+        if on:
+            if _wd[2] is not None:
+                _wd[2].deinit()
+                _wd[2] = None
+        elif _wd[2] is None:
+            _wd[2] = machine.Timer(mode=machine.Timer.PERIODIC, period=1000, callback=_wd_feed, hard=True)
+    except Exception as ex:
+        print('start watchdog', repr(ex))
+
+
 def _wd_scr():
     import sys
     return (0x400d8000 if 'RP2350' in getattr(sys.implementation, '_machine', '') else 0x40058000) + 0x0c

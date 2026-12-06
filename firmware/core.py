@@ -599,7 +599,19 @@ def odd_empty(lv, prev, raw, tank, now):
 discover_until = [None]  # ticks_ms: listen actively (names, new sensors) until then; None when off
 
 ble = bluetooth.BLE()
-ble.active(True)
+try:  # (the radio chip's firmware goes into it here: the start watchdog's every-second interrupt held off across it)
+    FRONT.wd_quiet(True)
+except Exception:
+    pass
+ble_up = [time.ticks_ms(), None]  # (how long the switch-on took, ms: it must stay well under the watchdog's 8 s)
+try:
+    ble.active(True)
+finally:
+    ble_up[1] = time.ticks_diff(time.ticks_ms(), ble_up[0])
+    try:
+        FRONT.wd_quiet(False)
+    except Exception:
+        pass
 ble.irq(irq)
 
 
