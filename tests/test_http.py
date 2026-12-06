@@ -21,7 +21,7 @@ def ok(c, m):
 
 ms = [0]
 T = types.SimpleNamespace(ticks_ms=lambda: ms[0], ticks_add=lambda a, b: a + b, ticks_diff=lambda a, b: a - b, time=lambda: 1795400000)
-names = ('handle', 'serve1', '_conn', 'KA_IDLE_MS', 'KA_MOST', 'KA_REQS', 'SEND_CHUNK', '_rd', 'CACHE_V', '_stamps', 'send', 'parse_q', 'jb', 'BadRequest', '_Req', '_Resp', 'LOADS', 'ICON_PATHS', 'WEB_MANIFEST', 'MUTATING', 'read_body_to')
+names = ('takes_gzip', 'handle', 'serve1', '_conn', 'KA_IDLE_MS', 'KA_MOST', 'KA_REQS', 'SEND_CHUNK', '_rd', 'CACHE_V', '_stamps', 'send', 'parse_q', 'jb', 'BadRequest', '_Req', '_Resp', 'LOADS', 'ICON_PATHS', 'WEB_MANIFEST', 'MUTATING', 'read_body_to')
 saved = []
 g = {**__import__('_phstub').STUB, 'time': T, 'asyncio': asyncio, 'json': json, 'os': os, 'gc': __import__('gc'), 'conns': [0], 'on_ap': lambda p: False,
      'net_proof': lambda: None, 'page_s': [None], 'mono_s': lambda: 0, 'cfg': {'tanks': {}, 'pin': 'x'}, 'TOKEN': 'tok',
@@ -105,6 +105,12 @@ class KR:  # requests handed over one read at a time; then the end (b''), or not
             await asyncio.sleep(3600)
         return b''
 
+    async def readexactly(self, n):
+        b = b''
+        while len(b) < n and self.parts:
+            b += self.parts.pop(0)
+        return b
+
 
 def conn(parts, hang=False, before=0):
     w = KW()
@@ -136,6 +142,44 @@ w, hs = conn([b'GET /nope HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n', b'1;x
 ok(len(hs) == 1 and 'Connection: close' in hs[0], "a request with a chunked body: answered and closed, its body never read as a request (Codex)")
 w, hs = conn([b'GET /nope HTTP/1.1\r\nTransfer-Encoding:' + b' ' * 2100 + b'chunked\r\n\r\n', b'1;x=" /nope HTTP/1.1"\r\nX\r\n0\r\n\r\n'])
 ok(len(hs) == 1 and 'Connection: close' in hs[0], 'an over-long header was dropped (it could have said the body is chunked): answered and closed (Codex)')
+# v1.3.130: the request's lines taken by position (no coroutine and no copy of the rest for each), headers nobody
+# reads passed over: the same answers however the request arrives
+def chop(b, n):
+    return [b[i:i + n] for i in range(0, len(b), n)]
+
+
+BRH = (b'Host: 192.168.1.225\r\nAccept: */*\r\nUser-Agent: Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) '
+       b'Version/18.1 Mobile/15E148 Safari/604.1\r\nReferer: http://192.168.1.225/\r\nAccept-Encoding: gzip, deflate\r\nAccept-Language: en-GB,en;q=0.9\r\n')
+cases = (
+    ('a browser\'s request: answered and kept', b'GET /nope HTTP/1.1\r\n' + BRH + b'\r\n', lambda hs, w: len(hs) == 1 and hs[0].startswith('HTTP/1.1 404') and 'keep-alive' in hs[0]),
+    ('Connection: close in capitals, among the others', b'GET /nope HTTP/1.1\r\n' + BRH + b'CONNECTION: Close\r\n\r\n', lambda hs, w: len(hs) == 1 and 'Connection: close' in hs[0]),
+    ('a length written oddly (a space before the colon)', b'GET /nope HTTP/1.1\r\n' + BRH + b'Content-Length : 0\r\n\r\n', lambda hs, w: len(hs) == 1 and 'Connection: close' in hs[0]),
+    ('a length on a line that begins with a space', b'GET /nope HTTP/1.1\r\n' + BRH + b' content-length: 0\r\n\r\n', lambda hs, w: len(hs) == 1 and 'Connection: close' in hs[0]),
+    ('...or with a tab', b'GET /nope HTTP/1.1\r\n' + BRH + b'\tTransfer-Encoding: chunked\r\n\r\n', lambda hs, w: len(hs) == 1 and 'Connection: close' in hs[0]),
+    ('TRANSFER-ENCODING in capitals', b'GET /nope HTTP/1.1\r\nTRANSFER-ENCODING: chunked\r\n' + BRH + b'\r\n', lambda hs, w: len(hs) == 1 and 'Connection: close' in hs[0]),
+    ('a POST, its sign-in header in odd capitals, its body in the same read', b'POST /api/maint HTTP/1.1\r\n' + BRH + b'x-AUTH: good\r\nCONTENT-LENGTH: 12\r\n\r\n{"on": true}',
+     lambda hs, w: len(hs) == 1 and hs[0].startswith('HTTP/1.0 200')),
+    ('the same without signing in: refused', b'POST /api/maint HTTP/1.1\r\n' + BRH + b'X-Auth-Not: good\r\nContent-Length: 12\r\n\r\n{"on": true}',
+     lambda hs, w: len(hs) == 1 and not hs[0].startswith('HTTP/1.0 200')),
+    ('99 headers nobody reads, then the blank line: answered', b'GET /nope HTTP/1.1\r\n' + b'U-x: 1\r\n' * 99 + b'\r\n', lambda hs, w: len(hs) == 1 and ' 404' in hs[0]),
+    ('101 of them: too many', b'GET /nope HTTP/1.1\r\n' + b'U-x: 1\r\n' * 101 + b'\r\n', lambda hs, w: len(hs) == 1 and ' 431' in hs[0]),
+    ('an over-long header nobody reads: dropped, answered, closed', b'GET /nope HTTP/1.1\r\nUser-Agent: ' + b'u' * 3000 + b'\r\n' + BRH + b'\r\n',
+     lambda hs, w: len(hs) == 1 and ' 404' in hs[0] and 'Connection: close' in hs[0]),
+    ('an over-long sign-in header: never answered as if it were not there', b'GET /nope HTTP/1.1\r\nX-Auth: ' + b'u' * 3000 + b'\r\n' + BRH + b'\r\n', lambda hs, w: hs == [] and w.closed),
+)
+for name, rq, good in cases:
+    seen = []
+    for n in (len(rq), 1, 7, 256, 1024):
+        w, hs = conn(chop(rq, n))
+        seen.append((good(hs, w), [h.split('\r\n')[0] for h in hs]))
+    ok(all(s[0] for s in seen) and all(s[1] == seen[0][1] for s in seen), name + ': whole, or 1, 7, 256, 1024 bytes at a time %s' % ('' if all(s[0] for s in seen) else seen))
+same = True
+for ch in range(33, 256):
+    if chr(ch).lower() in 'cxihta:' or ch in (10, 13):
+        continue
+    w, hs = conn([b'GET /nope HTTP/1.1\r\nHost: pico\r\n' + bytes([ch]) + b'ontent-length: 5\r\n\r\n', G1])
+    same = same and len(hs) == 2 and all('keep-alive' in h for h in hs)
+ok(same, 'a header beginning with any other character is passed over: nothing it says changes the request')
 # a file that grows or shrinks while it is sent: exactly the length said, or the connection closed
 exec(compile(ast.Module([n for n in tree.body if isinstance(n, ast.AsyncFunctionDef) and n.name == 'send_file'], []), 'app.py', 'exec'), g)
 import tempfile
@@ -270,6 +314,8 @@ ok(w2.lines == [b'HTTP/1.1 404', b'HTTP/1.1 404'], "...but its kept-connection c
 # the collect-every-8-KB rule is never turned off for a web request (v1.3.120 did: memory broke up within minutes)
 wsrc = open(os.path.join(os.path.dirname(__file__), '..', 'firmware', 'webreq.py')).read()
 ok('tlsres.hold' not in wsrc and 'tlsres.hold' not in src and 'gch' not in src, 'no hold of the collect rule in the request handler')
+
+ok('h = ln()\n        if h is None:\n            h = await rl()' in wsrc and 'r.read(1024)' in wsrc, 'a line already read is taken without a coroutine; a browser\'s request in one read')
 
 print('all ok' if not fails else '%d FAILED' % fails)
 raise SystemExit(1 if fails else 0)

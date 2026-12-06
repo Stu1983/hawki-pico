@@ -36,10 +36,36 @@ async def serve1(r, w, me, buf, again):
     dl = time.ticks_add(time.ticks_ms(), KA_IDLE_MS if again else 15000)  # the whole request line + headers within 15 s (a kept connection: its next request within KA_IDLE_MS)
 
 
-    skip, got = [None], [0]
+    skip, got, pos = [None], [0], [0]  # (pos: how far into buf[0] the lines have been taken)
 
-    async def rl():  # our own readline: never buffers more than ~2 KB per line
-        while b'\n' not in buf[0]:
+    def ln():
+        # The next line already in hand, or None (rl() reads more). Measured on the Pico (2026-12-06): a browser's
+        # request, 8 lines, cost 9.5 KB towards the collect-every-8-KB rule, a collection for every request before it
+        # was even looked at: a coroutine for each line, the rest of the buffer copied after each, and each line
+        # copied again in lower case. Lines are taken by position, and only reading more is a coroutine.
+        b = buf[0]
+        s = pos[0]
+        i = b.find(b'\n', s) + 1
+        if not i:
+            return None
+        pos[0] = i
+        if skip[0] is not None or i - s > 2048:
+            hd, skip[0] = skip[0] if skip[0] is not None else b[s:s + 16].lower(), None
+            if hd.startswith((b'content-length', b'x-auth', b'if-none-match')):
+                raise OSError('header too long')  # (dropping one of these would change what the request does)
+            return b'X-Dropped: 1\r\n'  # (a header nobody reads)
+        return b[s:i]
+
+    def rest():  # what has been read past the lines taken: left in buf[0] (a body's start, or a next request)
+        if pos[0]:
+            buf[0], pos[0] = buf[0][pos[0]:], 0
+
+    async def rl():  # our own readline: never buffers more than ~3 KB per line
+        while True:
+            h = ln()
+            if h is not None:
+                return h
+            rest()
             if len(buf[0]) > 2048:  # an over-long line (a big Cookie: from other sites on the same host name)
                 if skip[0] is None:  # is dropped, not the whole request; but never one of the headers read below
                     skip[0] = buf[0][:16].lower()
@@ -47,22 +73,14 @@ async def serve1(r, w, me, buf, again):
             left = time.ticks_diff(dl, time.ticks_ms())
             if left <= 0:
                 raise OSError('slow request')
-            c = await asyncio.wait_for(r.read(256), left / 1000)
-            if not c:
-                ln, buf[0] = buf[0], b''
-                return ln
+            c = await asyncio.wait_for(r.read(1024), left / 1000)  # (a browser's whole request in one read: each
+            if not c:                                               # wait_for costs ~20 ms on the Pico; it was 256)
+                h, buf[0] = buf[0], b''
+                return h
             got[0] += len(c)
             if got[0] > 16384:  # (the request line and headers, all of them, however they arrive)
                 raise OSError('headers too long')
             buf[0] += c
-        i = buf[0].index(b'\n') + 1
-        ln, buf[0] = buf[0][:i], buf[0][i:]
-        if skip[0] is not None or i > 2048:
-            hd, skip[0] = skip[0] if skip[0] is not None else ln[:16].lower(), None
-            if hd.startswith((b'content-length', b'x-auth', b'if-none-match')):
-                raise OSError('header too long')  # (dropping one of these would change what the request does)
-            return b'X-Dropped: 1\r\n'  # (a header nobody reads)
-        return ln
     try:
         peer = w.get_extra_info('peername')[0]
     except Exception:
@@ -74,13 +92,18 @@ async def serve1(r, w, me, buf, again):
             return  # (a kept connection with nothing more asked, or half a request then silence: closed quietly)
         raise
     if again and not line.strip():
+        rest()
         return  # (the browser closed it)
     method, path, ver = line.split(' ', 2)
     clen, auth, inm, host, gz, cclose = 0, '', '', '', False, False  # (cclose: anything that says this connection can't be kept)
     for _ in range(100):
-        h = await rl()
+        h = ln()
+        if h is None:
+            h = await rl()
         if h in (b'\r\n', b'\n', b''):
             break
+        if h[0] > 32 and (h[0] | 32) not in (99, 120, 105, 104, 116, 97):
+            continue  # (none of the headers read below begins with it: c, x, i, h, t, a; or white space, looked at)
         hl = h.lower()
         if hl.split(b':', 1)[0].strip() in (b'content-length', b'transfer-encoding'):
             cclose = True  # (a request that says it has a body, however oddly written or repeated: never kept after)
@@ -101,7 +124,9 @@ async def serve1(r, w, me, buf, again):
         elif hl.startswith(b'accept-encoding:'):
             gz = takes_gzip(hl.split(b':', 1)[1])  # (every browser: the pages go compressed, a third of the size)
     else:  # (no blank line after 100: never take headers for the body)
+        rest()
         return await send(w, 431, '"too many headers"')
+    rest()
     # kept open for the browser's next request (v1.3.102): only a plain GET over HTTP/1.1 with nothing sent after it,
     # while few connections are open (KA_MOST: the rest stay free for others), and never the Pico's own page check
     w.ka = (method == 'GET' and ver.strip() == 'HTTP/1.1' and not cclose and not clen and not buf[0] and not w.last
