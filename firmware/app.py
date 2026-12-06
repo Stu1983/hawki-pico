@@ -5,6 +5,62 @@
 # would not install even straight after a restart. Here only Wi-Fi, the clock and updater.py are in memory.
 import gc, json, os, time, machine
 
+# ---- The start, watched. The app's own watchdog (core.wd_start) only begins once the app is up and serving; a Pico
+# that hung before that (2026-12-05: after an ordinary restart it never joined the network, and stayed that way for
+# 95 minutes until its plug was pulled) had nothing to restart it. So the chip's watchdog is on from here: it resets
+# the Pico 8 s after it was last fed, and a hard timer (an interrupt) feeds it every second for the next WD_START_S,
+# by which time the app has taken over (wd_stop). Stuck with interrupts dead: restarted after 8 s; stuck any other
+# way: after WD_START_S. An install here has WD_INSTALL_S; an app that stops with an error is fed for good, as its
+# own watchdog does it (main.py's rescue server runs on, and restarts by itself after 15 idle minutes).
+WD_START_S = 300
+WD_INSTALL_S = 2 * 3600  # (as core.WD_HOLD_S: each of an update's files has 2 minutes)
+_wd = [None, WD_START_S, None]  # the watchdog; the seconds it is still fed for (-1: for good); the timer
+_was = [0, 0]  # the scratch registers as the last start left them (core.wd_read: what it was doing if it froze)
+
+
+def _wd_feed(_t):  # (an interrupt: ints only, nothing allocated)
+    w, n = _wd[0], _wd[1]
+    if w is None or n == 0:
+        return
+    if n > 0:
+        _wd[1] = n - 1
+    w.feed()
+
+
+def wd_on():
+    """The watchdog on this start? (core.py: a restart by it before the app's own is on is then a freeze too)"""
+    return _wd[0] is not None
+
+
+def wd_was():
+    return _was[0], _was[1]
+
+
+def wd_stop():
+    """The app's own watchdog is on and fed (core.wd_start): this one's timer goes. Returns the seconds it had left."""
+    left, _wd[1] = _wd[1], 0
+    try:
+        _wd[2].deinit()
+    except Exception:
+        pass
+    _wd[2] = None
+    return left
+
+
+def _wd_scr():
+    import sys
+    return (0x400d8000 if 'RP2350' in getattr(sys.implementation, '_machine', '') else 0x40058000) + 0x0c
+
+
+try:  # (the feeding first: a watchdog with nothing to feed it would restart the Pico every 8 s)
+    _wd[2] = machine.Timer(mode=machine.Timer.PERIODIC, period=1000, callback=_wd_feed, hard=True)
+    _wd[0] = machine.WDT(timeout=8000)
+    _was[0], _was[1] = machine.mem32[_wd_scr()], machine.mem32[_wd_scr() + 4]  # (kept for core.wd_read before...)
+    machine.mem32[_wd_scr()] = 0x4BFC8000  # (...this start's own: last step 0xFC = starting up, watched)
+    machine.mem32[_wd_scr() + 4] = 0  # (the time of the last start's last beat: not when this one froze)
+except Exception as ex:  # (an older MicroPython: as before)
+    print('start watchdog', repr(ex))
+
 OOM_WHY = 'not enough memory even before the app started'
 
 
@@ -222,19 +278,26 @@ def built(path):
     return used
 
 
-_w = _take('upd.want')
-if _w:
-    install(_w)
-_w = None
 try:
-    import sys
-    print('built modules:', built(sys.path))
-except Exception as ex:  # (whatever it is: the sources)
-    print('built err', repr(ex))
+    _w = _take('upd.want')
+    if _w:
+        _wd[1] = WD_INSTALL_S
+        install(_w)
+        _wd[1] = WD_START_S
+    _w = None
     try:
-        sys.path.remove('/' + B)
-    except ValueError:
-        pass
-sys.modules.pop('built', None)  # (its index is wanted once, here: 5.5 KB of the heap held for good otherwise, v1.3.92 measured)
-gc.collect()
-import core  # noqa: E402,F401  (runs for ever)
+        import sys
+        print('built modules:', built(sys.path))
+    except Exception as ex:  # (whatever it is: the sources)
+        print('built err', repr(ex))
+        try:
+            sys.path.remove('/' + B)
+        except ValueError:
+            pass
+    sys.modules.pop('built', None)  # (its index is wanted once, here: 5.5 KB of the heap held for good otherwise, v1.3.92 measured)
+    gc.collect()
+    import core  # noqa: E402,F401  (runs for ever)
+except BaseException:
+    if _wd[1]:  # (stopped before its own watchdog was on, wherever: main.py's rescue server next, this one fed for it)
+        _wd[1] = -1
+    raise

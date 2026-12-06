@@ -43,9 +43,9 @@ keep = [n for n in ast.parse(src).body if isinstance(n, ast.FunctionDef) and n.n
 os.chdir(tempfile.mkdtemp())
 
 
-def load(machine, impl='Raspberry Pi Pico 2 W with RP2350'):
+def load(machine, impl='Raspberry Pi Pico 2 W with RP2350', early=False):
     g = {'machine': machine, 'json': json, 'sys': type('s', (), {'implementation': type('i', (), {'_machine': impl})}),
-         'beat': [0], 'wd_hold': [0]}
+         'beat': [0], 'wd_hold': [0], 'WD_EARLY': bool(early), 'WD_WAS': early if isinstance(early, tuple) else None}  # (early: app.py has the chip's watchdog on from its first line)
     exec(compile(ast.Module(keep, []), 'app.py', 'exec'), g)
     return g
 
@@ -113,6 +113,33 @@ n0 = w.fed
 for s in range(100):
     g['wd_feed'](None)
 ok(w.fed - n0 == 100, 'the app stopped (main.py runs the rescue server): fed for good')
+
+# a freeze while starting (v1.3.121: app.py has the watchdog on before the app is loaded, keeps what the last start left
+# in the registers (wd_was) and writes 0x4BFC8000 for this one)
+def after(was, now=0x4BFC8000):
+    m = Machine(cause=Machine.WDT_RESET)
+    m.mem32[S0], m.mem32[S0 + 4] = now, 0
+    return load(m, early=was)['wd_read']()
+
+
+r = after((0x4BFC8000, 0))
+ok(r == {'at': None, 'last': 'starting up', 'busy': [], 'soft': False}, 'the last start was restarted by the watchdog before the app was loaded: on record as starting up (%s)' % r)
+ok(after((0x4BFE0000, 1796500000)) is None, "a planned restart is no freeze, though this start's own note (starting up, watched) is in the register by now")
+r = after((0x4B000000 | 10 << 16 | 0x8000 | 1 << 10, 1796500000))
+ok(r == {'at': 1796500000, 'last': 'web page', 'busy': ['web page'], 'soft': False}, "a freeze while running: what the LAST start left, not this start's note (%s)" % r)
+ok(after((0, 0)) is None, 'after a power cut (the registers empty): no freeze')
+g = load(Machine(), early=(0, 0))
+g['ph_write']()
+ok(g['machine'].mem32[S0] == 0x4BFC8000, "the app's first note of its own, watched from the start: still starting up, still watched")
+g['ph_on'](3)
+r = after((g['machine'].mem32[S0], 0))
+ok(r and r['last'] == 'Wi-Fi join' and r['busy'] == ['Wi-Fi join'], "a freeze in a step begun before the app's own watchdog was on: on record with the step (%s)" % r)
+g = load(Machine())
+g['ph_write']()
+g['ph_on'](3)
+m2 = Machine(cause=Machine.WDT_RESET)
+m2.mem32[S0] = g['machine'].mem32[S0]
+ok(load(m2)['wd_read']() is None and g['ph_last'] == [3], 'not watched from the start (an older app.py): as before, no freeze claimed')
 
 # the record
 g = load(Machine())

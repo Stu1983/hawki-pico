@@ -66,6 +66,14 @@ def fresh(th):
     return g
 
 
+ok(tlsres.LONG is False, 'as released: the rule is off for a handshake only (v1.3.120, off to the close, broke memory up)')
+g = fresh(8192)
+c = tlsres.Conn(_T(g), _T(g))
+c.write(b'GET')
+c.read(1)
+c.close()
+ok(c.t.seen == [('write', -1), ('read', 8192)] and g.th == 8192 and tlsres._rule == [0, None], 'a fetch: off for its handshake, back on for the rest (%s)' % c.t.seen)
+tlsres.LONG = True  # (the rest: the whole-fetch way, kept for measuring)
 g = fresh(8192)
 c = tlsres.Conn(_T(g), _T(g))
 c.write(b'GET')
@@ -123,6 +131,7 @@ c.close()
 ok(g.th == -1 and not [x for x in g.log if x[0] == 'threshold'], 'no rule set (off already): never turned on by a connection')
 tlsres.gc = real_gc
 tlsres._rule[0], tlsres._rule[1] = 0, None
+tlsres.LONG = False
 c = tlsres.Conn(_T(_GC(0)), _T(_GC(0)))
 ok(c.write(b'GET') == 3, "where there is no such rule (CPython's gc): just the write")
 c.close()

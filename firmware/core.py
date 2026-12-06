@@ -36,6 +36,7 @@
 # No Wi-Fi configured, or it can't connect for 60 s: the Pico also opens a setup network
 # "HAWKi-Setup-XXXX" (password: oiltanks); browse to http://192.168.4.1/
 import bluetooth, binascii, json, time, network, machine, asyncio, gc, os, struct, sys
+FRONT = sys.modules.get('app')  # (app.py itself, the front door, before the name is given to this module: its watchdog)
 sys.modules['app'] = sys.modules.get(__name__) or sys.modules.get('app')  # (loaded by app.py, the front door: maintenance
 # scripts that look for the app as sys.modules['app'] get this module, as before the split)
 import tlsres; tlsres.take()  # (memory for TLS held from the very start, while it is still whole: tlsres.py)
@@ -157,8 +158,14 @@ PH = ('Bluetooth scan', 'Bluetooth connection', 'Wi-Fi scan', 'Wi-Fi join', 'net
       'boiler (Home Assistant)')
 WD_SCR = (0x400d8000 if 'RP2350' in getattr(sys.implementation, '_machine', '') else 0x40058000) + 0x0c
 ph_n = [0] * len(PH)
-ph_last = [0xFF]
-ph_armed = [0]  # 0x8000 once the watchdog is on
+try:  # (app.py, the front door, has the chip's watchdog on from the first line since v1.3.121)
+    WD_EARLY = bool(FRONT.wd_on())
+    WD_WAS = FRONT.wd_was() if WD_EARLY else None  # (the registers as the last start left them: app.py
+    # has written this start's own over them already)
+except Exception:
+    WD_EARLY, WD_WAS = False, None
+ph_last = [0xFC if WD_EARLY else 0xFF]  # (0xFC: starting up, until the first step is begun)
+ph_armed = [0x8000 if WD_EARLY else 0]  # 0x8000 once the watchdog is on
 
 
 def ph_write():
@@ -213,12 +220,14 @@ def wd_read():
     # the freeze the watchdog restarted from, if that's how this start came about: {'at', 'last', 'busy', 'soft'} or None
     try:
         s0, s1 = machine.mem32[WD_SCR] & 0xFFFFFFFF, machine.mem32[WD_SCR + 4] & 0xFFFFFFFF
+        if WD_WAS:
+            s0, s1 = WD_WAS[0] & 0xFFFFFFFF, WD_WAS[1] & 0xFFFFFFFF
         if s0 >> 24 != 0x4B or machine.reset_cause() != machine.WDT_RESET:
             return None  # (a power cut or the reset button: the registers start again)
         last = (s0 >> 16) & 0xFF
         if last == 0xFE or not (s0 & 0x8000 or last == 0xFD):
             return None  # (planned; or before the watchdog was on, which isn't a freeze it caught)
-        return {'at': s1 if s1 > 1700000000 else None, 'last': PH[last] if last < len(PH) else None,
+        return {'at': s1 if s1 > 1700000000 else None, 'last': PH[last] if last < len(PH) else 'starting up' if last == 0xFC else None,
                 'busy': [PH[i] for i in range(len(PH)) if s0 >> i & 1 and i < 15], 'soft': last == 0xFD}
     except Exception as ex:
         print('wd read', ex)
@@ -2798,13 +2807,10 @@ async def handle(r, w):
             w.ka = w.done = False
             w.last = n == KA_REQS - 1  # (the last one down this connection says so: answered with Connection: close)
             w.mut = False
-            w.gch = False  # (serve1 turns the collect-every-8-KB rule off once a request has arrived: tlsres.hold)
-            try:
+            try:  # (v1.3.120 answered each request with the collect-every-8-KB rule off: quicker, but within minutes the
+                # biggest free piece of memory was 12-22 KB, not 62 KB, and the blocks held for TLS were needed: taken out)
                 await serve1(r, w, me, buf, n > 0)
             finally:
-                if w.gch:  # (the request answered, however it ended: the rule back on, and one collection)
-                    w.gch = False
-                    tlsres.release(False)  # (collected just below, kept or closing: not twice)
                 if w.mut:
                     _stamps[1] = None  # (after the change, however it ended: a state asked for while it ran may have
                     # kept stamps from before it)
@@ -3009,6 +3015,7 @@ def wd_check(_t=None):
 WD_HW_MS = 8000
 WD_HOLD_S = 2 * 3600  # (longer than any update can take: each of its files has 2 minutes)
 wd_hw = [None]
+wd_left = [None]  # the seconds the start's watchdog (app.py) still had when this one took over: how near a start came
 wd_free = [False]
 wh = [0, 0]  # beat last seen, seconds it hasn't changed (ints only: no allocation in an interrupt)
 
@@ -3034,6 +3041,10 @@ def wd_start():
         wd_hw[0] = machine.WDT(timeout=WD_HW_MS)
         ph_armed[0] = 0x8000
         ph_write()
+        try:
+            wd_left[0] = FRONT.wd_stop()  # (the start's own feeding, app.py: this one has it from here)
+        except Exception:
+            pass
     except Exception as ex:  # (an older MicroPython: the soft check alone)
         print('hardware watchdog', repr(ex))
 

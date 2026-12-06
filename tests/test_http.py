@@ -267,35 +267,9 @@ g['conns'][0] = 5  # (a busy moment: the check is kept whatever else is open)
 asyncio.run(g['handle'](g['_Req'](b'GET /nope HTTP/1.1\r\n\r\n', 2), w2))
 ok(w2.lines == [b'HTTP/1.1 404', b'HTTP/1.1 404'], "...but its kept-connection check goes down the real path: two requests, two answers (%s)" % w2.lines)
 
-# the collect-every-8-KB rule (v1.3.120): off from a request's arrival to its answer, never left off, never while idle
-class _TR:
-    def __init__(self):
-        self.n, self.log = 0, []
-
-    def hold(self):
-        self.n += 1
-        self.log.append(self.n)
-
-    def release(self, collect=True):
-        self.n -= 1
-        self.log.append(self.n)
-        self.col = collect
-
-
-tr = g['tlsres'] = _TR()
-g['conns'][0] = 0
-g['KA_REQS'] = 60
-w, hs = conn([G1] * 3)
-ok(tr.n == 0 and tr.col is False and tr.log == [1, 0, 1, 0, 1, 0], 'three requests down one connection: held for each, let go after each (%s)' % tr.log)
-tr.log.clear()
-asyncio.run(g['handle'](g['_Req'](b'', 1), g['_Resp']()))
-ok(tr.n == 0 and tr.log == [], 'a connection that never sends a request: never held (%s)' % tr.log)
-tr.log.clear()
-asyncio.run(g['handle'](g['_Req'](b'GET\r\n\r\n', 1), g['_Resp']()))
-ok(tr.n == 0, 'a request line that cannot be read: nothing left held (%s)' % tr.log)
-tr.log.clear()
-asyncio.run(g['handle'](g['_Req'](b'POST /api/config HTTP/1.1\r\nContent-Length: 5\r\n\r\n[1,2]', 1), g['_Resp']()))
-ok(tr.n == 0 and tr.log[:1] == [1], 'a request refused part-way (a body that is not an object): held, then let go (%s)' % tr.log)
+# the collect-every-8-KB rule is never turned off for a web request (v1.3.120 did: memory broke up within minutes)
+wsrc = open(os.path.join(os.path.dirname(__file__), '..', 'firmware', 'webreq.py')).read()
+ok('tlsres.hold' not in wsrc and 'tlsres.hold' not in src and 'gch' not in src, 'no hold of the collect rule in the request handler')
 
 print('all ok' if not fails else '%d FAILED' % fails)
 raise SystemExit(1 if fails else 0)

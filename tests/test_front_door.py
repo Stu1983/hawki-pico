@@ -117,5 +117,5 @@ ok(out == 'reset' and ('ifconfig', ('192.168.1.9', '255.255.255.0', '192.168.1.1
 out, log, last, mem, want = run({'v': '1.3.47', 'id': 'x'}, cfg={'ssid': 'Home', 'pw': 'pw', 'ap_b': 'aa'})
 ok(out == 'reset' and [x[2] for x in log if x[0] == 'connect'] == [None], 'a remembered access point that makes no sense: any of them')
 c = open(os.path.join(FW, 'core.py')).read()
-ok("sys.modules['app'] = sys.modules.get(__name__)" in c[:3000], "the app takes the name 'app' (maintenance scripts find it there)")
+ok("sys.modules['app'] = sys.modules.get(__name__)" in c[:3300] and c.index("FRONT = sys.modules.get('app')") < c.index("sys.modules['app'] = "), "the app takes the name 'app' (maintenance scripts find it there)")
 sys.exit(1 if fails else 0)

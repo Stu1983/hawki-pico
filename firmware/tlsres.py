@@ -66,6 +66,10 @@ def free():
     gc.collect()
 
 
+LONG = False  # Off for a whole fetch (to its close), not only its handshake. v1.3.120 had this on, together with the
+# rule off for each web request, and within minutes of a start the biggest free piece of memory was 12-22 KB (62 KB
+# before) and the blocks held for TLS were needed. Which of the two did it is not known yet: both off (as v1.3.118,
+# measured sound) until each has been measured alone on the Pico, from a fresh start, with a browser's page loads.
 _rule = [0, None]  # how many are holding the collect-every-N-bytes rule off, and what it was
 
 
@@ -139,7 +143,7 @@ class Conn:
         except BaseException:
             self.rest()  # (a handshake that failed: back at once, whatever the caller does next)
             raise
-        if self.brief:
+        if self.brief or not LONG:
             self.rest()
         return r
 

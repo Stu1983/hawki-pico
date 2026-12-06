@@ -20,7 +20,7 @@ NAMES = ('BOOT', 'BadRequest', 'CACHE_V', 'HOSTNAME', 'ICON_PATHS', 'KA_IDLE_MS'
          'restart', 'restore', 'rm', 'save_cfg', 'scan_on', 'seen', 'send', 'send_alert', 'send_file', 'send_page',
          'send_parts', 'send_stream', 'set_boiler', 'set_delivery', 'set_forecast', 'set_location', 'set_mqtt',
          'set_notify', 'set_pin', 'set_price', 'set_share', 'set_tank', 'start_scan', 'state', 'tado', 'tado_call',
-         'tado_sched_read', 'tado_sched_set', 'tado_st', 'tado_view', 'takes_gzip', 'tlsres', 'try_login', 'unset',
+         'tado_sched_read', 'tado_sched_set', 'tado_st', 'tado_view', 'takes_gzip', 'try_login', 'unset',
          'update_check', 'update_info', 'wd_hold', 'weather', 'with_room', 'wlan', 'wx_view')
 
 
@@ -76,10 +76,6 @@ async def serve1(r, w, me, buf, again):
     if again and not line.strip():
         return  # (the browser closed it)
     method, path, ver = line.split(' ', 2)
-    tlsres.hold()  # A request has arrived: answered with the collect-every-8-KB rule off, one collection after it
-    w.gch = True   # (handle() releases). Measured on the Pico: /api/state 89 ms without the rule, 213-352 ms with it; a
-    # page's data in 6 s, not 11; over 10 minutes of page loads and fetches the biggest free piece stayed 62 KB and
-    # the blocks held for TLS were never needed. Not while waiting for a request on a kept connection (the rule on).
     clen, auth, inm, host, gz, cclose = 0, '', '', '', False, False  # (cclose: anything that says this connection can't be kept)
     for _ in range(100):
         h = await rl()
