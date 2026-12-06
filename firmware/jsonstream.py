@@ -13,20 +13,30 @@ drop: key names never kept, wherever they are (tado's every temperature in Fahre
 
 def _wanted(path, keep):
     """2: keep this whole value; 1: look inside it; 0: skip it."""
-    for k in keep:
-        n = min(len(k), len(path))
-        if path[:n] == k[:n]:
-            return 2 if len(path) >= len(k) else 1
+    j, n = 0, len(keep)
+    while j < n:  # (compared in place, with few names: see _value on what a call costs)
+        k = keep[j]
+        j += 1
+        i = 0
+        while i < len(k) and i < len(path) and path[i] == k[i]:
+            i += 1
+        if i == len(k):
+            return 2
+        if i == len(path):
+            return 1
     return 0
 
 
 class _Reader:
     def __init__(self, rd, first=b''):
         self.rd, self.b, self.i = rd, first, 0
+        self.m = memoryview(first)  # (the piece in hand, to look at a part of it without copying it: _string)
+        self.e = None  # (the character after the value just read, if one had to be read to find its end: _value)
 
     def ch(self, end_ok=False):
         if self.i >= len(self.b):
             self.b, self.i = self.rd(512), 0
+            self.m = memoryview(self.b)
             if not self.b:
                 if end_ok:  # (after a number at the top level, the end is where it stops)
                     return -1
@@ -121,17 +131,22 @@ def _string(r, keep):
     # the usual string, whole in the piece in hand, plain ASCII with no escapes: found and checked in one go (v1.3.109:
     # a character at a time through _Str, a day report took 6.4 s to read on the Pico and the room list 3.7 s, the Pico
     # answering nobody meanwhile). Anything else (an escape, a control character, not ASCII, or running past the piece)
-    # goes the careful way, exactly as before.
-    b, i = r.b, r.i
-    j = b.find(b'"', i)
-    if j >= 0:
-        if j == i:
+    # goes the careful way, exactly as before. Looked at where it lies (r.m), not copied; and few names here, so that
+    # MicroPython keeps this call's frame on the stack (see _value).
+    i = r.i
+    j = r.b.find(b'"', i)
+    if j == i:
+        r.i = j + 1
+        return '' if keep else None
+    if j > 0 and r.b.find(b'\\', i, j) < 0:
+        seg = r.m[i:j]
+        if min(seg) >= 32 and max(seg) < 128:
             r.i = j + 1
-            return '' if keep else None
-        seg = b[i:j]
-        if b'\\' not in seg and min(seg) >= 32 and max(seg) < 128:
-            r.i = j + 1
-            return seg.decode() if keep else None
+            return str(seg, 'utf-8') if keep else None
+    return _string_slow(r, keep)
+
+
+def _string_slow(r, keep):
     s = _Str(r)
     if not keep:
         while s.read(512):
@@ -145,31 +160,33 @@ def _string(r, keep):
         out.extend(b)
 
 
-def _number(t):
-    # JSON's number syntax exactly: -?(0|[1-9][0-9]*)(.[0-9]+)?([eE][+-]?[0-9]+)?
-    i, n = 0, len(t)
-    if i < n and t[i] == '-':
+_LIT = {b'true': True, b'false': False, b'null': None}
+
+
+def _number(t, i, n):
+    # JSON's number syntax exactly: -?(0|[1-9][0-9]*)(.[0-9]+)?([eE][+-]?[0-9]+)?  (t[i:n], bytes: read where it lies)
+    if i < n and t[i] == 45:
         i += 1
-    if i < n and t[i] == '0':
+    if i < n and t[i] == 48:
         i += 1
-    elif i < n and '1' <= t[i] <= '9':
-        while i < n and '0' <= t[i] <= '9':
+    elif i < n and 49 <= t[i] <= 57:
+        while i < n and 48 <= t[i] <= 57:
             i += 1
     else:
         return False
-    if i < n and t[i] == '.':
+    if i < n and t[i] == 46:
         i += 1
         j = i
-        while i < n and '0' <= t[i] <= '9':
+        while i < n and 48 <= t[i] <= 57:
             i += 1
         if i == j:
             return False
-    if i < n and t[i] in 'eE':
+    if i < n and (t[i] == 101 or t[i] == 69):
         i += 1
-        if i < n and t[i] in '+-':
+        if i < n and (t[i] == 43 or t[i] == 45):
             i += 1
         j = i
-        while i < n and '0' <= t[i] <= '9':
+        while i < n and 48 <= t[i] <= 57:
             i += 1
         if i == j:
             return False
@@ -177,85 +194,127 @@ def _number(t):
 
 
 def _value(r, c, path, mode, keep, drop, hooks=None):
-    """The value starting with character c: built (mode 2), looked inside (1) or skipped (0); returns (value, the
-    character after it if one had to be read to find its end, else None). Anything json.loads would refuse is an error,
-    skipped parts too."""
-    if c == 34:
-        if mode and hooks and path in hooks:  # (a string handed over as it's decoded, never built: hooks in load)
-            st = _Str(r)
-            v = hooks[path](st.read)
-            while st.read(512):
-                pass
-            return v, None
-        return _string(r, mode), None
-    if c == 123:  # {
-        out = {} if mode else None
-        c = r.nb()
-        if c == 125:
-            return out, None
-        while True:
+    """The value starting with character c: built (mode 2), looked inside (1) or skipped (0); returns the value, and
+    leaves in r.e the character after it if one had to be read to find its end, else None. Anything json.loads would
+    refuse is an error, skipped parts too.
+
+    ONE loop with its own stacks for the objects and arrays that are open, not a call for each value inside. Measured
+    on the Pico (2026-12-06): MicroPython keeps a call's frame on the heap, not the stack, when the function has more
+    than about 11 names and working values (3,000 calls: 1.9 s, against 21 ms for a small one), and that memory counts
+    towards the collect-every-8-KB rule. A call per value and one per string made a 22 KB day report set off a
+    collection for every 512 bytes read: 4.5 s with every page waiting, of which 3 s collecting. This way the whole
+    reply is read in one frame; what is called for each value (_string, _number, _wanted, the reader) is small."""
+    cs, ts, ps, ms, ks = [], [], [], [], []  # open objects/arrays: what is built, { or [, and its own path, mode, key
+    k, key = None, False
+    while True:
+        if key:  # an object's next key (c: its opening quote), then the value's first character
+            key = False
             if c != 34:
                 raise ValueError('bad JSON: a key')
-            k = _string(r, True)
-            if r.nb() != 58:
-                raise ValueError('bad JSON')
-            m = 0 if k in drop else 2 if mode == 2 else _wanted(path + (k,), keep) if mode else 0
-            v, c = _value(r, r.nb(), path + (k,), m, keep, drop, hooks)
-            if c == -1:
-                raise ValueError('the reply ended early')
-            if m and out is not None:
-                out[k] = v
-            if c is None:
-                c = r.nb()
-            if c == 125:
-                return out, None
-            if c != 44:
-                raise ValueError('bad JSON: , or } expected')
-            c = r.nb()
-    if c == 91:  # [
-        out = [] if mode else None
-        c = r.nb()
-        if c == 93:
-            return out, None
-        while True:
-            v, c = _value(r, c, path, mode, keep, drop, hooks)
-            if c == -1:
-                raise ValueError('the reply ended early')
+            mode, path = ms[-1], ps[-1]
             if mode:
-                out.append(v)
-            if c is None:
-                c = r.nb()
-            if c == 93:
-                return out, None
-            if c != 44:
-                raise ValueError('bad JSON: , or ] expected')
+                k = _string(r, True)
+                if r.nb() != 58:
+                    raise ValueError('bad JSON')
+                if mode == 1 or hooks:  # (the path built only where it is looked at: finding what to keep, or a hook)
+                    path = path + (k,)
+                mode = 0 if k in drop else 2 if mode == 2 else _wanted(path, keep)
+            else:  # (a skipped object's keys are checked, not built)
+                _string(r, False)
+                if r.nb() != 58:
+                    raise ValueError('bad JSON')
             c = r.nb()
-    if c in (44, 58, 93, 125, -1):
-        raise ValueError('bad JSON: a value expected')
-    s = bytearray([c])  # a number, true, false or null: up to the next , } ] or space
-    b, i, n = r.b, r.i, len(r.b)
-    while i < n:  # (from the piece in hand, no call a character)
-        c = b[i]
-        if c == 44 or c == 125 or c == 93 or c == 32 or c == 9 or c == 10 or c == 13:
-            break
-        s.append(c)
-        i += 1
-    r.i = i
-    while True:  # (the terminator, or on into the next piece)
-        c = r.ch(True)
-        if c in (44, 125, 93, 32, 9, 10, 13, -1):
-            break
-        s.append(c)
-    if c in (32, 9, 10, 13):
-        c = r.nb(True)
-    t = s.decode()
-    if t in ('true', 'false', 'null'):
-        return ({'true': True, 'false': False, 'null': None}[t] if mode else None), c
-    if not _number(t):
-        raise ValueError('bad JSON: %s' % t[:20])
-    if not mode:
-        return None, c
-    return (float(t) if '.' in t or 'e' in t or 'E' in t else int(t)), c
+        if c == 123 or c == 91:  # { or [
+            v = ({} if c == 123 else []) if mode else None
+            e = r.nb()
+            if e != (125 if c == 123 else 93):  # (not empty: open, and on to its first key or value)
+                cs.append(v)
+                ts.append(c)
+                ps.append(path)
+                ms.append(mode)
+                ks.append(k)
+                key = c == 123
+                c = e
+                continue
+            e = None
+        elif c == 34:
+            if mode and hooks and path in hooks:  # (a string handed over as it's decoded, never built: hooks in load)
+                st = _Str(r)
+                v = hooks[path](st.read)
+                while st.read(512):
+                    pass
+            else:
+                v = _string(r, mode)
+            e = None
+        else:
+            if c in (44, 58, 93, 125, -1):
+                raise ValueError('bad JSON: a value expected')
+            # a number, true, false or null: up to the next , } ] or space
+            b, i, n = r.b, r.i, len(r.b)
+            a = i - 1  # (where c itself lies, in the piece in hand)
+            while i < n:
+                e = b[i]
+                if e == 44 or e == 125 or e == 93 or e == 32 or e == 9 or e == 10 or e == 13:
+                    break
+                i += 1
+            if i < n and a >= 0 and b[a] == c:  # (the usual case, whole in the piece in hand: checked where it lies)
+                s, z = b, i
+                r.i = i + 1
+            else:  # (running on into the next piece: gathered)
+                s = bytearray(1)
+                s[0] = c
+                s.extend(b[r.i:i])
+                r.i = i
+                while True:
+                    e = r.ch(True)
+                    if e in (44, 125, 93, 32, 9, 10, 13, -1):
+                        break
+                    s.append(e)
+                a, z = 0, len(s)
+            if e in (32, 9, 10, 13):
+                e = r.nb(True)
+            c = s[a]
+            v = b = None
+            if (c == 116 or c == 102 or c == 110) and bytes(s[a:z]) in _LIT:
+                if mode:
+                    v = _LIT[bytes(s[a:z])]
+            elif not _number(s, a, z):
+                raise ValueError('bad JSON: %s' % bytes(s[a:z]).decode()[:20])
+            elif mode:
+                v = bytes(s[a:z]).decode()
+                v = float(v) if '.' in v or 'e' in v or 'E' in v else int(v)
+            s = None
+        while True:  # the value v is whole (e: the character after it, if one was read): into what it is in, and on
+            if not cs:
+                r.e = e
+                return v
+            if e == -1:
+                raise ValueError('the reply ended early')
+            if ts[-1] == 123:
+                if mode and cs[-1] is not None:
+                    cs[-1][k] = v
+                if e is None:
+                    e = r.nb()
+                if e == 44:
+                    key = True
+                elif e != 125:
+                    raise ValueError('bad JSON: , or } expected')
+            else:
+                if mode:
+                    cs[-1].append(v)
+                if e is None:
+                    e = r.nb()
+                if e != 44 and e != 93:
+                    raise ValueError('bad JSON: , or ] expected')
+            if e == 44:
+                c = r.nb()
+                break
+            v = cs.pop()  # (closed: itself a whole value now, where it was begun)
+            path = ps.pop()
+            mode = ms.pop()
+            k = ks.pop()
+            ts.pop()
+            e = None
 
 
 def load(rd, first=b'', keep=None, drop=(), whole=False, hooks=None):
@@ -265,7 +324,8 @@ def load(rd, first=b'', keep=None, drop=(), whole=False, hooks=None):
     in its place; read(n) gives its UTF-8 bytes, b'' at its end), never built whole (the update manifest's signed body:
     hashed and parsed as it goes, v1.3.74)."""
     r = _Reader(rd, first)
-    v, c = _value(r, r.nb(), (), 2 if keep is None else 1, keep or (), drop, hooks)
+    v = _value(r, r.nb(), (), 2 if keep is None else 1, keep or (), drop, hooks)
+    c = r.e
     if whole:
         if c is None:
             c = r.nb(True)

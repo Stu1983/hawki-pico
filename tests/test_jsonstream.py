@@ -252,5 +252,112 @@ for it in range(600):
             bad += 1
 ok(bad == 0, '600 random documents in pieces of 1, 2, 5, 61 and 512 bytes read as json.loads reads them; broken ones refused alike (%d wrong)' % bad)
 
+# v1.3.129: skipped parts make no garbage (keys checked, not built; numbers checked where they lie): still exactly as
+# strict, kept or skipped, whole in a piece or across pieces
+def outcome(raw, size, keep):
+    try:
+        return ('v', J.load(reader(raw, size), b'', keep, (), True))
+    except ValueError:
+        return ('bad',)
+
+
+def pruned(v, keep, path=()):  # (what keep leaves of a decoded value: the reference)
+    if isinstance(v, list):
+        return [pruned(x, keep, path) for x in v]
+    if not isinstance(v, dict):
+        return v
+    out = {}
+    for k, x in v.items():
+        m = J._wanted(path + (k,), keep)
+        if m == 2:
+            out[k] = x
+        elif m == 1:
+            out[k] = pruned(x, keep, path + (k,))
+    return out
+
+
+def blank(v):  # (looked inside but not kept: None for a scalar, as the parser gives)
+    if isinstance(v, list):
+        return [blank(x) for x in v]
+    return {} if isinstance(v, dict) else None
+
+
+def pruned1(v, keep, path=()):
+    if isinstance(v, list):
+        return [pruned1(x, keep, path) for x in v]
+    if not isinstance(v, dict):
+        return v
+    out = {}
+    for k, x in v.items():
+        m = J._wanted(path + (k,), keep)
+        if m == 2:
+            out[k] = x
+        elif m == 1:
+            out[k] = pruned1(x, keep, path + (k,)) if isinstance(x, (dict, list)) else x
+    return out
+
+
+rnd = random.Random(29)
+CH = b'0123456789-+.eE,:[]{}" tfnul\\\r\n\x00\xe9'
+agree, n_bad, n_good, kept_same = True, 0, 0, True
+for n in range(500):
+    v = val()
+    raw = bytearray(json.dumps(v, indent=rnd.choice([None, 1])).encode())
+    if n % 4:
+        for _ in range(rnd.randint(1, 2)):
+            raw[rnd.randrange(len(raw))] = rnd.choice(CH)
+    raw = bytes(raw)
+    try:
+        want = json.loads(raw.decode(), parse_constant=lambda x: (_ for _ in ()).throw(ValueError(x)))
+        json.dumps(want, ensure_ascii=False).encode()  # (half a surrogate pair: json.loads lets it by, this never has)
+        good = True
+    except ValueError:
+        good = False
+    n_good, n_bad = n_good + good, n_bad + (not good)
+    for size in (1, 2, 5, 512):
+        a = outcome(raw, size, None)
+        s = outcome(raw, size, (('none of it',),))
+        k1 = outcome(raw, size, (('k1',), ('k0', 'k2')))
+        if (a[0] == 'v') != good or (s[0] == 'v') != good or (k1[0] == 'v') != good or good and a[1] != want:
+            agree = False
+            print('   differs:', raw, size, good, a[0], s[0], k1[0])
+        if good and isinstance(want, dict) and k1[1] != pruned(want, (('k1',), ('k0', 'k2'))):
+            kept_same = False
+ok(agree and n_bad > 100 and n_good > 100, '500 documents, most with a byte or two changed: refused exactly when json.loads refuses, read whole, skipped whole or partly kept, in pieces of 1, 2, 5 and 512 (%d good, %d bad)' % (n_good, n_bad))
+ok(kept_same, 'and what is kept of the good ones is what keep names of json.loads\'s value')
+for bad in (b'[01]', b'[1.]', b'[.5]', b'[-]', b'[1e]', b'[1e+]', b'[+1]', b'[tru]', b'[truee]', b'[nul]', b'[1x]', b'[--1]', b'[1.2.3]', b'{"a":01}', b'{"a":fals}', b'{"a" 1}', b'{a:1}', b'{"a":1,}'):
+    for keep in (None, (('zz',),)):
+        for size in (1, 512):
+            if outcome(bad, size, keep) != ('bad',):
+                ok(False, 'refused, kept or skipped: %r %r %d' % (bad, keep, size))
+ok(True, 'bad numbers, bad words and bad keys: refused whether the part is kept or skipped')
+ok(J.load(reader(b'[0, -0, 10, 1.5, -2e3, 1E-2, 12345678901234567890, true, false, null]', 4)) == [0, 0, 10, 1.5, -2000.0, 0.01, 12345678901234567890, True, False, None]
+   and type(J.load(reader(b'[1e2]', 2))[0]) is float and type(J.load(reader(b'[100]', 2))[0]) is int, 'numbers and words across pieces: the same values and types')
+got = []
+doc = json.dumps({'a': {'b': 'hook me', 'c': 1}, 'x': {'b': 'not me'}}).encode()
+r_ = J.load(reader(doc, 3), b'', None, (), True, {('a', 'b'): lambda read: got.append(read(100)) or 'H'})
+ok(r_ == {'a': {'b': 'H', 'c': 1}, 'x': {'b': 'not me'}} and got == [b'hook me'], 'a hook below a part kept whole still finds its path')
+W = J._wanted
+ok(W(('a',), (('a', 'b'),)) == 1 and W(('a', 'b'), (('a', 'b'),)) == 2 and W(('a', 'b', 'c'), (('a', 'b'),)) == 2 and W(('a', 'x'), (('a', 'b'),)) == 0
+   and W(('b',), (('a', 'b'), ('b',))) == 2 and W((), (('a',),)) == 1 and W(('a',), ()) == 0, '_wanted: on the way to (1), at or below (2), elsewhere (0)')
+# one frame for a whole reply (see _value): no call per value, and what IS called per value stays small
+deep = b'[' * 3000 + b'{"a":' * 3000 + b'1' + b'}' * 3000 + b']' * 3000
+v_ = J.load(reader(deep, 512), b'', None, (), True)
+d_ = 0
+while isinstance(v_, (list, dict)):
+    v_ = v_[0] if isinstance(v_, list) else v_['a']
+    d_ += 1
+s_ = J.load(reader(deep, 7), b'', (('zz',),), (), True)
+s_n = 0
+while isinstance(s_, list) and s_:
+    s_ = s_[0]
+    s_n += 1
+ok(d_ == 6000 and v_ == 1 and s_n == 3000 and s_ == {},
+   '6,000 levels deep, kept or skipped: read (no call inside a call for each level)')
+import inspect
+src_v = inspect.getsource(J._value)
+ok('_value(' not in src_v.split('"""', 2)[2] and inspect.getsource(J.load).count('_value(') == 1, '_value never calls itself: one frame for the whole reply')
+small = [(f.__name__, f.__code__.co_nlocals) for f in (J._string, J._number, J._wanted, J._Reader.ch, J._Reader.nb) if f.__code__.co_nlocals > 6]
+ok(not small, 'what is called for every value has 6 names at most (MicroPython puts a bigger frame on the heap, every call: 1.9 s for 3,000 calls on the Pico): %s' % small)
 print('\n%d failed' % fails if fails else '\nall passed')
 sys.exit(1 if fails else 0)
