@@ -294,7 +294,7 @@ exec(compile(ast.Module([n for n in tree.body if isinstance(n, ast.FunctionDef) 
 import types as _ty, binascii as _ba
 clockS = [100]
 g.update(mono_s=lambda: clockS[0], binascii=_ba, hist_name=lambda m: fn, weather=_ty.SimpleNamespace(FILE='w', FFILE='w1', WFILE='ww', FWFILE='wf'),
-         boiler=_ty.SimpleNamespace(FILE='b', HFILE='bh'), tado=_ty.SimpleNamespace(HFILE='th', RFILE='tr', OFILE='to', KFILE='tk', SCHED='ts', QGEN=[7]), BOOT=258, price=_ty.SimpleNamespace(FILE='p', HFILE='ph'))
+         boiler=_ty.SimpleNamespace(FILE='b', HFILE='bh'), tado=_ty.SimpleNamespace(HFILE='th', RFILE='tr', OFILE='to', KFILE='tk', SCHED='ts', SFILE='tn', QGEN=[7]), BOOT=258, price=_ty.SimpleNamespace(FILE='p', HFILE='ph'))
 g['cfg']['tanks'] = {'aa:bb:cc:dd:ee:ff': {'name': 'T'}}
 open(fn, 'wb').write(b'abc')
 d1 = g['data_stamps']()
@@ -302,7 +302,7 @@ open(fn, 'ab').write(b'more')
 d2 = g['data_stamps']()
 clockS[0] += 61
 d3 = g['data_stamps']()
-ok(d1['h'] == d2['h'] and d3['h']['aa:bb:cc:dd:ee:ff'] != d1['h']['aa:bb:cc:dd:ee:ff'] and d1['w'] == '0' and set(d1) == {'h', 'c', 'w', 'w1', 'ww', 'wfw', 'b', 'bh', 'th', 'tr', 'to', 'tk', 'ts', 'tq', 'p', 'ph'} and d1['tq'] == '102.7',
+ok(d1['h'] == d2['h'] and d3['h']['aa:bb:cc:dd:ee:ff'] != d1['h']['aa:bb:cc:dd:ee:ff'] and d1['w'] == '0' and set(d1) == {'h', 'c', 'w', 'w1', 'ww', 'wfw', 'b', 'bh', 'th', 'tr', 'to', 'tk', 'ts', 'tq', 'p', 'ph', 'd', 'tn'} and d1['tq'] == '102.7',
    'the stamps: worked out at most once a minute (kept between), every answer the pages stamp is there')
 open(fn, 'ab').write(b'again')
 body = b'{"on": true}'
@@ -361,6 +361,10 @@ wsrc = open(os.path.join(os.path.dirname(__file__), '..', 'firmware', 'webreq.py
 ok('tlsres.hold' not in wsrc and 'tlsres.hold' not in src and 'gch' not in src, 'no hold of the collect rule in the request handler')
 
 ok('h = ln(True)\n        if h is None:\n            h = await rl()' in wsrc and "return b'-'" in wsrc and 'r.read(1024)' in wsrc, 'a line already read is taken without a coroutine; a browser\'s request in one read')
+
+# v1.3.152: deliveries and tado's room names kept by the browser too, when asked for with their stamp
+ok("send_file(w, 'deliv.json', 'application/json', cc)" in wq and "json.dumps(tado.load_state().get('names') or {}), 'application/json', cc)" in wq,
+   'webreq: /api/deliveries and /api/tado?f=n answer with the cache rule the request earned (kept only with its stamp)')
 
 print('all ok' if not fails else '%d FAILED' % fails)
 raise SystemExit(1 if fails else 0)

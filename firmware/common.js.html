@@ -8,7 +8,7 @@
 /* a note as lines: each fact on its own line with a leading dot (empty ones left out): never one long sentence for a
    phone to wrap mid-fact (the message review, 2026-12-05) */
 function factLines(e,L){if(typeof e==='string')e=document.getElementById(e);if(!e)return;e.textContent='';for(const t of L){if(!t)continue;const d=document.createElement('div');d.textContent='· '+t;e.appendChild(d)}}
-function dataKey(u,st){const m=/^\/api\/(hist|curve|weather|boiler|tado|prices)(?:\?(.*))?$/.exec(u);if(!m||!st)return null;
+function dataKey(u,st){const m=/^\/api\/(hist|curve|weather|boiler|tado|prices|deliveries)(?:\?(.*))?$/.exec(u);if(!m||!st)return null;
  const q={};for(const kv of (m[2]||'').split('&')){if(!kv)continue;const i=kv.indexOf('=');q[i<0?kv:kv.slice(0,i)]=i<0?'':decodeURIComponent(kv.slice(i+1))}
  if('v' in q||'since' in q)return null;
  switch(m[1]){
@@ -17,7 +17,8 @@ function dataKey(u,st){const m=/^\/api\/(hist|curve|weather|boiler|tado|prices)(
   case 'weather':return st[{'':'w','1':'w1',w:'ww',fw:'wfw'}[q.f||'']];
   case 'boiler':return st[{'':'b',h:'bh'}[q.f||'']];
   case 'prices':return st[q.h==='1'?'ph':'p'];
-  case 'tado':return st[{h:'th',r:'tr',o:'to',k:'tk',s:'ts',qa:'tq'}[q.f||'']]}  /* (qa: every room's quarter hours, stamped by a count of changes to their day files; not one room's, f=q) */
+  case 'deliveries':return m[2]?null:st.d;
+  case 'tado':return st[{h:'th',r:'tr',o:'to',k:'tk',s:'ts',qa:'tq',n:'tn'}[q.f||'']]}  /* (qa: every room's quarter hours, stamped by a count of changes to their day files; not one room's, f=q) */
  return null}
 function dataV(u,st){const k=dataKey(u,st);return k&&k!=='0'?u+(u.indexOf('?')<0?'?':'&')+'v='+k:u}
 /* the wrapper keeps the stamps itself, from each /api/state answer as it arrives (not from a page's own copy of the

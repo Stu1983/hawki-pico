@@ -410,7 +410,7 @@ async def serve1(r, w, me, buf, again):
     if path == '/api/tado':  # f=h the house's hours, r each room's days, n room names, d&day= each room's hours that day, i the days kept
         f = q.get('f')
         if f == 'n':
-            return await send(w, 200, json.dumps(tado.load_state().get('names') or {}))
+            return await send(w, 200, json.dumps(tado.load_state().get('names') or {}), 'application/json', cc)
         if f == 'now':  # each room now: {at, rooms: {id: [temperature, target, heating %, humidity %]}}
             nw = tado_st.get('now')
             return await send(w, 200, json.dumps({'at': nw[0], 'rooms': nw[1]} if nw else {}))
@@ -542,7 +542,7 @@ async def serve1(r, w, me, buf, again):
         restart()
     if path == '/api/deliveries':
         try:
-            return await send_file(w, 'deliv.json', 'application/json')
+            return await send_file(w, 'deliv.json', 'application/json', cc)
         except OSError:
             return await send(w, 200, '{}')
     if path == '/api/forecast' and method == 'POST':  # (no PIN: the dashboard sends it for whoever is viewing;

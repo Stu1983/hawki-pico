@@ -2654,7 +2654,9 @@ def data_stamps():
     _stamps[0] = mono_s()
     _stamps[1] = {'h': h, 'c': c, 'w': fstamp(weather.FILE), 'w1': fstamp(weather.FFILE), 'ww': fstamp(weather.WFILE), 'wfw': fstamp(weather.FWFILE),
             'b': fstamp(boiler.FILE), 'bh': fstamp(boiler.HFILE), 'th': fstamp(tado.HFILE), 'tr': fstamp(tado.RFILE), 'to': fstamp(tado.OFILE),
-            'tk': fstamp(tado.KFILE), 'ts': fstamp(tado.SCHED), 'tq': '%x.%x' % (BOOT, tado.QGEN[0]), 'p': fstamp(price.FILE), 'ph': fstamp(price.HFILE)}
+            'tk': fstamp(tado.KFILE), 'ts': fstamp(tado.SCHED), 'tq': '%x.%x' % (BOOT, tado.QGEN[0]), 'p': fstamp(price.FILE), 'ph': fstamp(price.HFILE),
+            'd': fstamp('deliv.json'), 'tn': fstamp(tado.SFILE)}  # (v1.3.152: deliveries and room names kept too; the
+    # names live in tado's state file, which changes more often than they do: a fresh copy then, never a stale one)
     return _stamps[1]
 
 
