@@ -64,7 +64,8 @@ class NoReport(OSError):
 
 
 # ---------- times ----------
-_ISO = ['?' * 25, 0]  # the last date met ('2026-12-03') and its midnight's unix seconds: iso_t (at first: what no
+_NOB = object()  # (in _ISO[2]: no base kept; equal to nothing iso_r could be given)
+_ISO = ['?' * 25, 0, _NOB, 0]  # the last date met ('2026-12-03') and its midnight's unix seconds: iso_t (at first: what no
 # 24-character time can begin with)
 
 
@@ -77,21 +78,42 @@ def iso_t(s):
     time read from its digits. Anything written another way goes the long way, exactly as before.
     (s[i] on text is slow here: MicroPython looks each single character up among every name the program has, ~100 us
     a time, measured: nine of them made a first quick way no quicker than the long one. Bytes give numbers at once.)"""
+    t = _tod(s)
+    if t >= 0:
+        return _ISO[1] + t  # (the midnight added last: one long number made, not one for every sum)
+    t = _iso_slow(s)
+    if type(s) is str and len(s) == 24:  # (written the usual way but on another date: that date kept for the next)
+        _ISO[0], _ISO[1] = s[:10], _iso_slow(s[:10] + 'T00:00:00')
+        _ISO[2] = _NOB  # (iso_r's kept difference was for the date before)
+    return t
+
+
+def _tod(s):
+    """The seconds into its day of a time written the usual way on the date kept (rounded as iso_t rounds); -1 for
+    anything else."""
     if type(s) is str and len(s) == 24 and s.startswith(_ISO[0]) and s.endswith('Z'):
-        b = s.encode()  # (as bytes: taking one character out of text costs ~100 us each on the Pico, see below)
+        b = s.encode()  # (as bytes: taking one character out of text costs ~100 us each on the Pico, see iso_t)
         # plain ASCII (as many bytes as characters: else the places below are not the characters'), T : : . and nine
         # digits (no loop, two names: a frame small enough for MicroPython to keep on the stack)
         if (len(b) == 24 and b[10] == 84 and b[13] == 58 and b[16] == 58 and b[19] == 46 and 48 <= b[11] <= 57 and 48 <= b[12] <= 57
                 and 48 <= b[14] <= 57 and 48 <= b[15] <= 57 and 48 <= b[17] <= 57 and 48 <= b[18] <= 57
                 and 48 <= b[20] <= 57 and 48 <= b[21] <= 57 and 48 <= b[22] <= 57):
-            # (the time of day summed first, the midnight added last: unix seconds are past the Pico's small numbers
-            # (2^30), so every sum with them makes a new long number; 1933008: the six digits' '0's taken off)
-            return _ISO[1] + ((b[11] * 10 + b[12]) * 3600 + (b[14] * 10 + b[15]) * 60 + b[17] * 10 + b[18] - 1933008 + (b[20] >= 53))
-    t = _iso_slow(s)
-    if type(s) is str and len(s) == 24:  # (written the usual way but on another date: that date kept for the next)
-        _ISO[0], _ISO[1] = s[:10], _iso_slow(s[:10] + 'T00:00:00')
-    return t
+            # (1933008: the six digits' '0's taken off)
+            return (b[11] * 10 + b[12]) * 3600 + (b[14] * 10 + b[15]) * 60 + b[17] * 10 + b[18] - 1933008 + (b[20] >= 53)
+    return -1
 
+
+def iso_r(s, base):
+    """iso_t(s) - base, with no long number made on the way for a time on the date kept: the date's midnight less
+    `base` is worked out once and kept (measured on the Pico: iso_t(s) - base made 104 bytes of them a time, ~200 times
+    a report, which is a collection and a half, ~70 ms)."""
+    t = _tod(s)
+    if t >= 0:
+        if _ISO[2] != base:
+            _ISO[3] = _ISO[1] - base
+            _ISO[2] = base
+        return _ISO[3] + t
+    return iso_t(s) - base
 
 def _iso_slow(s):
     y, mo, d = int(s[0:4]), int(s[5:7]), int(s[8:10])
@@ -169,38 +191,49 @@ def parse(rep):
     """One room's day report -> (a, b, calls, lows, hours) where calls/lows are [(start, end)] (asking the boiler;
     LOW) within the day, and hours {hour: [boiler s, low s, temperature or None, target or None, seconds on]};
     None for a report without its calls (unknown)."""
+    return parse_both(rep)[0]
+
+
+def parse_both(rep, quarters=True):
+    """(parse(rep), parse_q(rep)) from one pass over the report (quarters False: parse_q's only if parse needs it).
+
+    Measured on the Pico (2026-12-06, a report of 99 readings, 17 calls, 8 settings): parse 660 ms and parse_q 201 ms
+    more for a recent day, the Pico answering nobody. Unix seconds are past its small numbers (2^30), so every sum,
+    comparison's operand and hour worked out from one made a new long number, thousands a report. Here each time is
+    turned into seconds from the hour the day starts in (`base`) as it is read, and all the sums are in those."""
     a, b = day_bounds(rep)
-    if not (rep.get('callForHeat') or {}).get('dataIntervals'):
-        return None  # (no calls at all is NONE all day: a report without them is unknown, not "no heat")
+    cf = (rep.get('callForHeat') or {}).get('dataIntervals')
+    if not cf:
+        return None, None  # (no calls at all is NONE all day: a report without them is unknown, not "no heat")
     if filler(rep):
-        return None  # (see filler: the caller decides from several such days whether the room existed)
-    calls, lows = [], []
-    for i in ((rep.get('callForHeat') or {}).get('dataIntervals') or ()):
+        return None, None  # (see filler: the caller decides from several such days whether the room existed)
+    base = a // 3600 * 3600
+    ra, rb = a - base, b - base
+    n = (rb + 3599) // 3600
+    calls, lows, cov = [], [], []
+    for i in cf:
         v = i.get('value')
         if v in ('MEDIUM', 'HIGH', 'LOW'):
-            (lows if v == 'LOW' else calls).append((iso_t(i['from']), iso_t(i['to'])))
-    calls, lows = _clip(calls, a, b), _clip(lows, a, b)
-    hrs = {}
-    for h in range(a // 3600, (b + 3599) // 3600):
-        hrs[h] = [0, 0, None, None, 0]  # (the last: seconds the room was on, the target's weight)
-    for h, s in per_hour(calls, a, b).items():
-        hrs[h][0] = s
-    for h, s in per_hour(lows, a, b).items():
-        hrs[h][1] = s
-    tsum = {}
-    for p in ((((rep.get('measuredData') or {}).get('insideTemperature') or {}).get('dataPoints')) or ()):
-        try:
-            t, c = iso_t(p['timestamp']), float(p['value']['celsius'])
-        except (KeyError, TypeError, ValueError):
-            continue
-        if a <= t < b and -30 < c < 60:
-            q = tsum.setdefault(t // 3600, [0.0, 0])
-            q[0] += c
-            q[1] += 1
-    for h, (s, n) in tsum.items():
-        if h in hrs:
-            hrs[h][2] = s / n
-    tw = {}  # target: time-weighted over the hour, while the room is on
+            s, e = iso_r(i['from'], base), iso_r(i['to'], base)
+        else:
+            try:
+                s, e = iso_r(i['from'], base), iso_r(i['to'], base)
+            except (KeyError, TypeError, ValueError):
+                continue
+        if s < ra:
+            s = ra
+        if e > rb:
+            e = rb
+        if e > s:
+            cov.append((s, e))
+            if v == 'LOW':
+                lows.append((s, e))
+            elif v in ('MEDIUM', 'HIGH'):
+                calls.append((s, e))
+    hc, hl, hv = _hours(calls, n, ra), _hours(lows, n, ra), _hours(cov, n, ra)
+    nq = min(100, (rb - ra + 899) // 900)
+    ts, tn, sm, cn = _sums(rep, base, ra, rb, n, nq)
+    ws, wn = [0.0] * n, [0] * n  # target: time-weighted over the hour, while the room is on
     for i in ((rep.get('settings') or {}).get('dataIntervals') or ()):
         v = i.get('value') or {}
         try:
@@ -209,40 +242,78 @@ def parse(rep):
             tg = None
         if tg is None:
             continue
-        for h, s in per_hour([(iso_t(i['from']), iso_t(i['to']))], a, b).items():
-            q = tw.setdefault(h, [0.0, 0])
-            q[0] += tg * s
-            q[1] += s
-    for h, (s, n) in tw.items():
-        if h in hrs and n:
-            hrs[h][3] = s / n
-            hrs[h][4] = n
-    for h in hrs:
-        hrs[h].append(0)  # (seconds below its target)
-        hrs[h].append(0)  # (seconds its calls cover, NONE included: an hour not covered isn't known to be off)
-    cov = []
-    for i in ((rep.get('callForHeat') or {}).get('dataIntervals') or ()):
+        s, e = iso_r(i['from'], base), iso_r(i['to'], base)
+        if s < ra:
+            s = ra
+        if e > rb:
+            e = rb
+        while s < e:
+            h = s // 3600
+            e2 = (h + 1) * 3600
+            if e2 > e:
+                e2 = e
+            ws[h] += tg * (e2 - s)
+            wn[h] += e2 - s
+            s = e2
+    q = _quarters(rep, a, base, nq, sm, cn)
+    below = [0] * n
+    # each quarter hour the room was on and its temperature below its target (both to a quarter degree)
+    temps, tg = q[2], q[3]
+    tgt, ti = 255, 0
+    for k in range(q[1]):
+        while ti < len(tg) and tg[ti][0] <= k:
+            tgt = tg[ti][1]
+            ti += 1
+        if temps[k] != 255 and tgt != 255 and temps[k] < tgt:
+            h = (ra + k * 900) // 3600
+            if h < n:
+                below[h] += 900
+    hrs, h0 = {}, base // 3600
+    for h in range(n):
+        # (boiler s, low s, temperature, target, seconds on = the target's weight, seconds below its target, seconds
+        # its calls cover, NONE included: an hour not covered isn't known to be off)
+        hrs[h0 + h] = [hc[h], hl[h], ts[h] / tn[h] if tn[h] else None, ws[h] / wn[h] if wn[h] else None, wn[h], below[h], hv[h]]
+    return (a, b, [(base + s, base + e) for s, e in calls], [(base + s, base + e) for s, e in lows], hrs), q if quarters else None
+
+
+def _sums(rep, base, ra, rb, nh, nq):
+    """The report's temperature readings added up, in one pass: (sum, count) for each of nh hours from `base` (those
+    within the day, ra..rb seconds from it) and for each of nq quarter hours from the day's start; readings that can't
+    be read left out. -> (hour sums, hour counts, quarter sums, quarter counts)"""
+    ts, tn, sm, cn = [0.0] * nh, [0] * nh, [0.0] * nq, [0] * nq
+    for p in ((((rep.get('measuredData') or {}).get('insideTemperature') or {}).get('dataPoints')) or ()):
         try:
-            cov.append((iso_t(i['from']), iso_t(i['to'])))
+            t, c = iso_r(p['timestamp'], base), float(p['value']['celsius'])
         except (KeyError, TypeError, ValueError):
             continue
-    for h, sec in per_hour(_clip(cov, a, b), a, b).items():
-        if h in hrs:
-            hrs[h][6] = sec
-    q = parse_q(rep)
-    if q:  # each quarter hour the room was on and its temperature below its target (both to a quarter degree)
-        qa, qn, temps, tg, _ = q
-        tgt, ti = 255, 0
-        for k in range(qn):
-            while ti < len(tg) and tg[ti][0] <= k:
-                tgt = tg[ti][1]
-                ti += 1
-            if temps[k] != 255 and tgt != 255 and temps[k] < tgt:
-                h = (qa + k * 900) // 3600
-                if h in hrs:
-                    hrs[h][5] += 900
-    return a, b, calls, lows, hrs
+        if -30 < c < 60:
+            k = (t - ra) // 900
+            if 0 <= k < nq:
+                sm[k] += c
+                cn[k] += 1
+            if nh and ra <= t < rb:
+                t //= 3600
+                ts[t] += c
+                tn[t] += 1
+    return ts, tn, sm, cn
 
+def _hours(iv, n, last):
+    """Seconds of each of n hours covered by the intervals [(start, end)] (seconds from the first hour's start, already
+    within the day; overlaps counted once), from `last` on: per_hour() in small numbers."""
+    out = [0] * n
+    for s, e in sorted(iv):
+        if s < last:
+            s = last
+        while s < e:
+            h = s // 3600
+            e2 = (h + 1) * 3600
+            if e2 > e:
+                e2 = e
+            out[h] += e2 - s
+            s = e2
+        if e > last:
+            last = e
+    return out
 
 def union(iv):
     """The intervals [(start, end, ...)] as one sorted list of (start, end) with those that overlap or touch joined:
@@ -309,24 +380,22 @@ def parse_q(rep):
     if not (rep.get('callForHeat') or {}).get('dataIntervals') or filler(rep):
         return None
     a, b = day_bounds(rep)
+    base = a // 3600 * 3600
     n = min(100, (b - a + 899) // 900)
-    sm, cn = [0.0] * n, [0] * n
-    for p in ((((rep.get('measuredData') or {}).get('insideTemperature') or {}).get('dataPoints')) or ()):
-        try:
-            t, c = iso_t(p['timestamp']), float(p['value']['celsius'])
-        except (KeyError, TypeError, ValueError):
-            continue
-        k = (t - a) // 900
-        if 0 <= k < n and -30 < c < 60:
-            sm[k] += c
-            cn[k] += 1
+    q = _sums(rep, base, a - base, b - base, 0, n)
+    return _quarters(rep, a, base, n, q[2], q[3])
+
+
+def _quarters(rep, a, base, n, sm, cn):
+    """parse_q's answer, the quarter hours' sums and counts given (_sums)."""
+    ra = a - base
     temps = bytes(_q4(sm[k] / cn[k]) if cn[k] else 255 for k in range(n))
 
     def changes(iv, code):
         out = []
         for i in iv:
             try:
-                k = max(0, (iso_t(i['from']) - a + 450) // 900)
+                k = max(0, (iso_r(i['from'], base) - ra + 450) // 900)
             except (KeyError, ValueError, IndexError):
                 continue
             v = code(i.get('value'))

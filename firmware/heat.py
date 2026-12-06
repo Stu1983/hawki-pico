@@ -324,8 +324,7 @@ async def _days(s, today, sess=None):
             except tado.NoReport:
                 rep = None
             fill = bool(rep) and bool((rep.get('callForHeat') or {}).get('dataIntervals')) and tado.filler(rep)
-            pr = tado.parse(rep) if rep else None
-            pq = tado.parse_q(rep) if rep and day >= today - tado.DAYS else None
+            pr, pq = tado.parse_both(rep, day >= today - tado.DAYS) if rep else (None, None)  # (one pass for both)
             if pq:
                 qb.append(tado.room_q(int(rid), pq))
             rep = None

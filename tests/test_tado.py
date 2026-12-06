@@ -502,7 +502,294 @@ try:
 except ValueError:
     ok(T._ISO[0] == '2026-12-03', 'iso_t: a date that cannot be read is refused and never kept')
 import inspect as _insp
-_src = _insp.getsource(T.iso_t)
-ok(T.iso_t.__code__.co_nlocals <= 3 and 'int(' not in _src.split('"""')[2].split('t = _iso_slow')[0], 'iso_t: the quick way cuts nothing out of the text and has 3 names at most (a bigger frame goes on the heap, each call)')
+_src = _insp.getsource(T._tod)
+ok(T._tod.__code__.co_nlocals <= 3 and T.iso_t.__code__.co_nlocals <= 3 and T.iso_r.__code__.co_nlocals <= 3 and 'int(' not in _src and '_iso_slow' not in _src,
+   'iso_t: the quick way cuts nothing out of the text and has 3 names at most (a bigger frame goes on the heap, each call)')
+# v1.3.137: iso_r(s, base) is iso_t(s) - base for anything at all, whatever order dates and bases come in
+same, n_x = True, 0
+bases = [1796256000, 1796256000 + 3600, 0, 1700000000, 1796342400 - 1800]
+for _ in range(8000):
+    k = _r.random()
+    s_ = _r.choice(days) + _stamp()[10:]
+    if k < 0.25:
+        s_ = list(s_)
+        s_[_r.randrange(len(s_))] = _r.choice(ODD)
+        s_ = ''.join(s_)
+    elif k < 0.3:
+        s_ = _r.choice((None, 5, s_[:19], s_[:10], b'x'))
+    base = _r.choice(bases)
+    if _r.random() < 0.1:
+        base = int(str(base))  # (an equal number that is another object)
+    try:
+        want = ('v', T._iso_slow(s_) - base)
+    except Exception as ex:
+        want = ('x', type(ex).__name__)
+    try:
+        got = ('v', T.iso_r(s_, base))
+    except Exception as ex:
+        got = ('x', type(ex).__name__)
+    n_x += want[0] == 'x'
+    if _r.random() < 0.2:
+        try:
+            T.iso_t(_r.choice(days) + _stamp()[10:])  # (iso_t between: the date kept may change under it)
+        except Exception:
+            pass
+    if got != want:
+        same = False
+        print('   differs:', repr(s_), base, got, want)
+T.iso_t('2026-12-02T00:00:00.000Z')
+T.iso_r('2026-12-02T00:00:05.000Z', 1796169600)
+T.iso_t('2026-12-03T00:00:00.000Z')
+for nb in (None, (), 'x'):
+    try:
+        T.iso_r('2026-12-03T00:00:01.000Z', nb)
+        ok(False, 'iso_r: a base that is no number (%r) refused' % (nb,))
+    except TypeError:
+        ok(True, 'iso_r: a base that is no number (%r) refused, as iso_t(s) - base is (Codex: None matched the emptied slot)' % (nb,))
+ok(same and n_x > 300, 'iso_r: 8,000 times, dates and bases in any order, odd ones among them: iso_t(s) - base, or the same refusal (%d refused)' % n_x)
+# v1.3.137: parse and parse_q in small numbers, one pass (parse_both): the same answers as the way they were worked out
+# before (kept here as it was in v1.3.136), for reports of every shape and for broken ones the same refusal
+_OLD = r'''
+def old_parse(rep):
+    """One room's day report -> (a, b, calls, lows, hours) where calls/lows are [(start, end)] (asking the boiler;
+    LOW) within the day, and hours {hour: [boiler s, low s, temperature or None, target or None, seconds on]};
+    None for a report without its calls (unknown)."""
+    a, b = day_bounds(rep)
+    if not (rep.get('callForHeat') or {}).get('dataIntervals'):
+        return None  # (no calls at all is NONE all day: a report without them is unknown, not "no heat")
+    if filler(rep):
+        return None  # (see filler: the caller decides from several such days whether the room existed)
+    calls, lows = [], []
+    for i in ((rep.get('callForHeat') or {}).get('dataIntervals') or ()):
+        v = i.get('value')
+        if v in ('MEDIUM', 'HIGH', 'LOW'):
+            (lows if v == 'LOW' else calls).append((iso_t(i['from']), iso_t(i['to'])))
+    calls, lows = _clip(calls, a, b), _clip(lows, a, b)
+    hrs = {}
+    for h in range(a // 3600, (b + 3599) // 3600):
+        hrs[h] = [0, 0, None, None, 0]  # (the last: seconds the room was on, the target's weight)
+    for h, s in per_hour(calls, a, b).items():
+        hrs[h][0] = s
+    for h, s in per_hour(lows, a, b).items():
+        hrs[h][1] = s
+    tsum = {}
+    for p in ((((rep.get('measuredData') or {}).get('insideTemperature') or {}).get('dataPoints')) or ()):
+        try:
+            t, c = iso_t(p['timestamp']), float(p['value']['celsius'])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if a <= t < b and -30 < c < 60:
+            q = tsum.setdefault(t // 3600, [0.0, 0])
+            q[0] += c
+            q[1] += 1
+    for h, (s, n) in tsum.items():
+        if h in hrs:
+            hrs[h][2] = s / n
+    tw = {}  # target: time-weighted over the hour, while the room is on
+    for i in ((rep.get('settings') or {}).get('dataIntervals') or ()):
+        v = i.get('value') or {}
+        try:
+            tg = float(v['temperature']['celsius']) if v.get('power') == 'ON' else None
+        except (KeyError, TypeError, ValueError):
+            tg = None
+        if tg is None:
+            continue
+        for h, s in per_hour([(iso_t(i['from']), iso_t(i['to']))], a, b).items():
+            q = tw.setdefault(h, [0.0, 0])
+            q[0] += tg * s
+            q[1] += s
+    for h, (s, n) in tw.items():
+        if h in hrs and n:
+            hrs[h][3] = s / n
+            hrs[h][4] = n
+    for h in hrs:
+        hrs[h].append(0)  # (seconds below its target)
+        hrs[h].append(0)  # (seconds its calls cover, NONE included: an hour not covered isn't known to be off)
+    cov = []
+    for i in ((rep.get('callForHeat') or {}).get('dataIntervals') or ()):
+        try:
+            cov.append((iso_t(i['from']), iso_t(i['to'])))
+        except (KeyError, TypeError, ValueError):
+            continue
+    for h, sec in per_hour(_clip(cov, a, b), a, b).items():
+        if h in hrs:
+            hrs[h][6] = sec
+    q = old_parse_q(rep)
+    if q:  # each quarter hour the room was on and its temperature below its target (both to a quarter degree)
+        qa, qn, temps, tg, _ = q
+        tgt, ti = 255, 0
+        for k in range(qn):
+            while ti < len(tg) and tg[ti][0] <= k:
+                tgt = tg[ti][1]
+                ti += 1
+            if temps[k] != 255 and tgt != 255 and temps[k] < tgt:
+                h = (qa + k * 900) // 3600
+                if h in hrs:
+                    hrs[h][5] += 900
+    return a, b, calls, lows, hrs
+
+
+def old_parse_q(rep):
+    """One room's report in 15 minutes: (a, slots, temps (bytes, C+10 x4, 255 none), target changes [(slot, code)],
+    call changes [(slot, 0 none/1 low/2 medium/3 high)]); None as parse() would (no calls, or tado's stand-in)."""
+    if not (rep.get('callForHeat') or {}).get('dataIntervals') or filler(rep):
+        return None
+    a, b = day_bounds(rep)
+    n = min(100, (b - a + 899) // 900)
+    sm, cn = [0.0] * n, [0] * n
+    for p in ((((rep.get('measuredData') or {}).get('insideTemperature') or {}).get('dataPoints')) or ()):
+        try:
+            t, c = iso_t(p['timestamp']), float(p['value']['celsius'])
+        except (KeyError, TypeError, ValueError):
+            continue
+        k = (t - a) // 900
+        if 0 <= k < n and -30 < c < 60:
+            sm[k] += c
+            cn[k] += 1
+    temps = bytes(_q4(sm[k] / cn[k]) if cn[k] else 255 for k in range(n))
+
+    def changes(iv, code):
+        out = []
+        for i in iv:
+            try:
+                k = max(0, (iso_t(i['from']) - a + 450) // 900)
+            except (KeyError, ValueError, IndexError):
+                continue
+            v = code(i.get('value'))
+            if k < n and (not out or out[-1][1] != v):
+                if out and out[-1][0] == k:
+                    out[-1] = (k, v)  # (a change within the same quarter hour: the later one)
+                    if len(out) > 1 and out[-2][1] == v:
+                        out.pop()  # (...which is what it was before it: no change at all)
+                else:
+                    out.append((k, v))
+        return out
+    def tgt(v):
+        v = v or {}
+        try:
+            return _q4(float(v['temperature']['celsius'])) if v.get('power') == 'ON' else 255
+        except (KeyError, TypeError, ValueError):
+            return 255
+    tg = changes((rep.get('settings') or {}).get('dataIntervals') or (), tgt)
+    cl = changes((rep.get('callForHeat') or {}).get('dataIntervals') or (), lambda v: LEV.get(v, 0))
+    return a, n, temps, tg, cl
+'''
+_og = dict(T.__dict__)
+exec(_OLD, _og)
+import random as _rq
+_R = _rq.Random(7)
+
+
+def _iso(t):
+    return time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime(t)) + '.%03dZ' % _R.choice((0, 0, 0, 499, 500, 999))
+
+
+def _rep(bad=0.0):
+    d0 = calendar.timegm((2026, _R.choice((3, 10, 12)), _R.randint(1, 28), 0, 0, 0)) + _R.choice((0, 0, 3600, -3600, 1800, 12600))
+    hours = _R.choice((24, 24, 24, 23, 25))
+    a, b = d0 - 900, d0 + hours * 3600 + 900
+    rep = {'interval': {'from': _iso(a), 'to': _iso(b)}, 'hoursInDay': hours}
+    if _R.random() < 0.05:
+        rep['interval']['to'] = _iso(b + _R.choice((7200, -9000, 86400)))  # (bounds that make no sense: hoursInDay used)
+    cuts = sorted(set([a, b] + [_R.randint(a - 3000, b + 3000) for _ in range(_R.choice((0, 1, 5, 16, 40)))]))
+    cf = []
+    for s, e in zip(cuts, cuts[1:]):
+        if _R.random() < 0.9:
+            cf.append({'from': _iso(s + _R.choice((0, 0, -500, 700))), 'to': _iso(e), 'value': _R.choice(('NONE', 'NONE', 'LOW', 'MEDIUM', 'HIGH', None, 'ODD'))})
+    if _R.random() < 0.2:
+        _R.shuffle(cf)
+    rep['callForHeat'] = {'dataIntervals': cf}
+    flat = _R.random() < 0.06
+    pts = []
+    for k in range(_R.choice((0, 3, 97, 99, 99, 150))):
+        t = a + k * 900 + _R.choice((0, 0, 0, 13, 450, 899, -86400))
+        pts.append({'timestamp': _iso(t), 'value': {'celsius': 20.0 if flat else round(_R.uniform(-35, 65) if _R.random() < 0.05 else _R.uniform(8, 24), 2)}})
+    rep['measuredData'] = {'insideTemperature': {'dataPoints': pts}}
+    cuts = sorted(set([a, b] + [_R.randint(a, b) for _ in range(_R.choice((0, 2, 7, 20)))]))
+    st = []
+    for s, e in zip(cuts, cuts[1:]):
+        st.append({'from': _iso(s), 'to': _iso(e + _R.choice((0, 0, 900))), 'value': _R.choice(({'power': 'OFF'}, {'power': 'ON', 'temperature': {'celsius': _R.choice((5.0, 15.0, 18.5, 21.25, 25.0))}},
+                                                                                             {'power': 'ON', 'temperature': None}, None, {'power': 'ON', 'temperature': {'celsius': 'x'}}))})
+    rep['settings'] = {'dataIntervals': st}
+    if _R.random() < bad:  # (broken somewhere)
+        k = _R.randrange(9)
+        if k == 0 and cf:
+            _R.choice(cf).pop(_R.choice(('from', 'to', 'value')))
+        elif k == 1 and cf:
+            _R.choice(cf)[_R.choice(('from', 'to'))] = _R.choice((None, 5, '2026-12-03', 'nonsense', '2026-13-45T99:99:99.000Z', '2026-12-03T06:29:56+01:00'))
+        elif k == 2 and pts:
+            _R.choice(pts)[_R.choice(('timestamp', 'value'))] = _R.choice((None, 'x', {}, 5))
+        elif k == 3 and st:
+            _R.choice(st)[_R.choice(('from', 'to'))] = _R.choice((None, 5, 'nonsense'))
+        elif k == 4 and st:
+            _R.choice(st).pop(_R.choice(('from', 'to', 'value')))
+        elif k == 5:
+            rep.pop(_R.choice(('interval', 'hoursInDay', 'callForHeat', 'measuredData', 'settings')))
+        elif k == 6:
+            rep[_R.choice(('callForHeat', 'measuredData', 'settings'))] = _R.choice((None, {}, {'dataIntervals': None}))
+        elif k == 7:
+            rep['hoursInDay'] = _R.choice((0, -3, 'x', None, 30))
+            rep['interval']['to'] = rep['interval']['from']
+        elif k == 8 and cf:
+            cf[_R.randrange(len(cf))] = _R.choice((None, [], 'x'))
+    return rep
+
+
+def _run(f, rep):
+    try:
+        return ('v', f(rep))
+    except Exception as ex:
+        return ('x', type(ex).__name__)
+
+
+def _same(x, y):  # (equal, and of the same kinds: a 0 is not a 0.0 in what is kept)
+    if type(x) is not type(y):
+        return False
+    if isinstance(x, (list, tuple)):
+        return len(x) == len(y) and all(_same(p, q) for p, q in zip(x, y))
+    if isinstance(x, dict):
+        return list(x) == list(y) and all(_same(x[k], y[k]) for k in x)
+    return x == y or x != x and y != y
+
+
+for label, bad, count in (('well formed', 0.0, 1500), ('broken somewhere', 1.0, 2500)):
+    same, n_none, n_x, n_v = True, 0, 0, 0
+    for _ in range(count):
+        rep = _rep(bad)
+        o, n, oq, nq = _run(_og['old_parse'], rep), _run(T.parse, rep), _run(_og['old_parse_q'], rep), _run(T.parse_q, rep)
+        both = _run(T.parse_both, rep)
+        good = _same(o, n) and _same(oq, nq) and (both == ('x', o[1]) if o[0] == 'x' else both[0] == 'v' and _same(both[1][0], o[1]) and (o[1] is None and both[1][1] is None or oq[0] == 'v' and _same(both[1][1], oq[1])))
+        if not good and same:
+            print('   differs:', o if o[0] == 'x' else '', n if n[0] == 'x' else '', oq if oq[0] == 'x' else '', nq if nq[0] == 'x' else '', both if both[0] == 'x' else '')
+        same = same and good
+        n_none += o == ('v', None)
+        n_x += o[0] == 'x'
+        n_v += o[0] == 'v' and o[1] is not None
+    ok(same and n_v > count // 8, 'parse, parse_q, parse_both: %d reports %s: as before, value for value and kind for kind (%d worked out, %d unknown, %d refused)' % (count, label, n_v, n_none, n_x))
+rep = _rep()
+while T.parse(rep) is None:
+    rep = _rep()
+ok(T.parse_both(rep, False)[1] is None and _same(T.parse_both(rep, False)[0], T.parse(rep)), 'parse_both(rep, False): the hours alone')
+big = [0]
+_it = T.iso_t
+
+
+def _count(s):
+    big[0] += 1
+    return _it(s)
+
+
+T.iso_t = _count
+T.parse_both(rep)
+n_times = 2 + 2 * len(rep['callForHeat']['dataIntervals']) + len(rep['measuredData']['insideTemperature']['dataPoints']) + 3 * len(rep['settings']['dataIntervals']) + len(rep['callForHeat']['dataIntervals'])
+n_new, big[0] = big[0], 0
+_og['iso_t'] = _count
+_og['old_parse'](rep)
+_og['old_parse_q'](rep)
+_og['iso_t'] = T.iso_t = _it
+n_pts = len(rep['measuredData']['insideTemperature']['dataPoints'])
+ok(n_new <= big[0] - n_pts and n_new < big[0] * 0.7, 'parse_both reads each reading\'s time once for both answers (%d times read; %d the two separate ways)' % (n_new, big[0]))
+src_h = open(os.path.join(os.path.dirname(__file__), '..', 'firmware', 'heat.py')).read()
+ok('tado.parse_both(rep, day >= today - tado.DAYS)' in src_h and 'tado.parse_q(rep) if rep' not in src_h, "heat.py: the night's read works a recent day's report out once, not twice")
 print('\n%d failed' % fails if fails else '\nall passed')
 sys.exit(1 if fails else 0)
