@@ -1874,7 +1874,7 @@ async def drop_check(mac, t, lvl):
     a = cfg.setdefault('alerted', {}).setdefault(mac, {})
     if hit and time.time() - a.get('drop', 0) > 12 * 3600:
         res = await send_alert('%s: oil dropping fast' % tank.get('name', mac),
-                               '%d L gone in %.0f hours, more than the burner can use (%s L/h). Check for a leak or theft.'
+                               '%d L gone in %.0f hours.\nMore than the burner can use (%s L/h).\nCheck for a leak or theft.'
                                % (hit[0], max(1, hit[1]), n.get('burner_lph', 6)), urgent=True,
                                mark={'mac': mac, 'k': 'drop'})
         if 'ok' in res.values():
@@ -1915,7 +1915,7 @@ async def battery_check(n, mac, t, d, a):
         save_cfg(cfg)
     if n.get('battery', True) and not a.get('battery') and st[1] >= 3:
         res = await send_alert('%s: monitor battery low' % t.get('name', mac),
-                               'The HAWKi monitor\'s battery is down to %.2f V (a new one settles at about 3.0 V). Replace it soon, or readings will stop.' % (2 + 1.2 * b / 100),
+                               'Battery at %.2f V (a new one: about 3.0 V).\nReplace it soon, or readings stop.' % (2 + 1.2 * b / 100),
                                mark={'mac': mac, 'k': 'battery'})
         if 'ok' in res.values():
             a['battery'] = int(time.time())
@@ -1955,13 +1955,11 @@ async def silent_check(n, mac, t, e, now, start, a, rx=None):
         h = (now - since) // 3600
         if e is not None and rx is not None and 0 <= now - rx <= 1800:
             msg = ('%s: monitor stopped measuring' % t.get('name', mac),
-                   'The Pico still hears the monitor, but for %d hours it has sent no new reading, or its own clock '
-                   'has stopped. Taking its batteries out for a minute usually starts it again; the Pico sets its '
-                   'clock afterwards.' % h)
+                   'Still heard, but nothing new for %d hours (or its clock stopped).\nTake its batteries out for a minute: '
+                   'that usually restarts it.\nThe Pico sets its clock afterwards.' % h)
         else:
             msg = ('%s: no readings' % t.get('name', mac),
-                   'Nothing new from the monitor for %d hours. Its battery may be flat, or it may be out of '
-                   'range of the Pico.' % h)
+                   'No new reading for %d hours.\nIts battery may be flat, or it may be out of range.' % h)
         res = await send_alert(msg[0], msg[1],
                                mark={'mac': mac, 'k': 'silent', 'raw': None if e is None else e.get('raw')})
         if 'ok' in res.values():
@@ -2014,8 +2012,8 @@ def reorder_alert(mac, t, lit):
             spare = (t2.get('name', m2), l2)
     if spare:
         return ('%s is low - switch to %s' % (name, spare[0]),
-                '%d L left in %s. %s has %d L ready.' % (lit, name, spare[0], spare[1]))
-    return ('%s: time to order oil' % name, '%d L left, at or below your reorder level of %d L.' % (lit, reserve))
+                '%d L left in %s.\n%s has %d L ready.' % (lit, name, spare[0], spare[1]))
+    return ('%s: time to order oil' % name, '%d L left.\nYour reorder level is %d L.' % (lit, reserve))
 
 
 def read_note(name):
