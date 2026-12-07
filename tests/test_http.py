@@ -316,7 +316,7 @@ s2 = g['fstamp'](fn)
 os.utime(fn, (1, 1))
 ok(s1 != s2 and g['fstamp'](fn) != s2 and g['fstamp'](fn + '.none') == '0' and all(c in '0123456789abcdef' for c in s1), "a file's stamp changes when its size or its time does; '0' when it isn't there")
 g['cfg']['tanks'] = {'aa:bb:cc:dd:ee:ff': {'name': 'T'}}
-g['curve'] = lambda t: [[0, 0], [100, 500]]
+g['curve_json'] = lambda t: '[[0, 0], [100, 500]]'
 g['num'] = lambda v, lo, hi: float(v)
 w, hs = conn([b'GET /api/curve?mac=aa:bb:cc:dd:ee:ff&v=1f HTTP/1.1\r\n\r\n', b'GET /api/curve?mac=aa:bb:cc:dd:ee:ff HTTP/1.1\r\n\r\n', b'GET /nope?v=1 HTTP/1.1\r\n\r\n'])
 ok(len(hs) == 3 and 'Cache-Control: private, max-age=604800, immutable' in hs[0] and 'Cache-Control: no-store' in hs[1] and 'no-store' in hs[2],

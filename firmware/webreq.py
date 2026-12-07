@@ -11,7 +11,7 @@ import asyncio, binascii, gc, json, os, struct, sys, time
 NAMES = ('BOOT', 'BadRequest', 'CACHE_V', 'HOSTNAME', 'ICON_PATHS', 'KA_IDLE_MS', 'KA_MOST', 'LOADS', 'MUTATING',
          'SchedError', 'TOKEN', 'VERSION', 'WEB_MANIFEST', '_sha', 'answers', 'ap_hold', 'authed', 'battlog',
          'ble', 'boiler', 'boiler_err', 'boiler_sensors', 'boiler_view', 'captive_to', 'cfg', 'clock_info',
-         'clock_st', 'conns', 'curve', 'discover', 'free_bytes', 'hawki_json', 'hist_busy', 'hist_name', 'hook',
+         'clock_st', 'conns', 'curve_json', 'discover', 'free_bytes', 'hawki_json', 'hist_busy', 'hist_name', 'hook',
          'installing', 'is_oom', 'jb', 'join', 'join_view', 'joining', 'last_saved', 'leave_note', 'make_room',
          'manifest', 'manifest_fresh', 'may_set_first_pin', 'may_setup', 'merge_hist', 'moff_info', 'moff_seen',
          'moff_try', 'moff_want', 'mono_s', 'mqtt_view', 'net_gen', 'net_kept', 'net_proof', 'net_restart',
@@ -655,7 +655,7 @@ async def serve1(r, w, me, buf, again):
                     t = dict(t, tank_l=num(q['tank_l'], 1, 200000))
                 except ValueError:
                     return await send(w, 400, '"bad tank_l"')
-            return await send(w, 200, json.dumps(curve(t)), cache=cc)
+            return await send(w, 200, curve_json(t), cache=cc)
         if q.get('since'):  # only the readings from then on (the Tanks page's "today's readings")
             try:
                 since = int(q['since'])

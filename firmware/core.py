@@ -1616,7 +1616,32 @@ def unset_step(now):
         unset.clear(mac)
 
 
+_curve_c = []  # [(the tank's settings as JSON, its curve as JSON)]: the last few asked for (the history page tries tank_l's)
+CURVE_KEEP = 3
+
+
+def curve_json(t):
+    # litres at every 10 mm of the tank's height, as JSON: ~440 ms of work on the Pico (measured, v1.3.170), every
+    # page load with its stamp changed, and every tank_l the history page tries. It depends only on the tank's settings:
+    # kept per settings (their JSON the key: any change, a trial tank_l too, is a new key), the last CURVE_KEEP, as text
+    # (~0.9 KB each; the floats themselves would be ~2 KB, each one an object on the Pico).
+    k = json.dumps(t)
+    for i, (kk, v) in enumerate(_curve_c):
+        if kk == k:
+            if i:
+                _curve_c.insert(0, _curve_c.pop(i))
+            return v
+    v = json.dumps(_curve(t))
+    _curve_c.insert(0, (k, v))
+    del _curve_c[CURVE_KEEP:]
+    return v
+
+
 def curve(t):
+    return json.loads(curve_json(t))  # (a new dict each time: a caller may change it)
+
+
+def _curve(t):
     H = float(t['height_cm']) * 10
     n = int(H // 10)
     out = [round(v, 1) for v in litres_many(t, [min(H, i * 10) for i in range(n + 1)])]
