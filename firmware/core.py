@@ -35,7 +35,7 @@
 #
 # No Wi-Fi configured, or it can't connect for 60 s: the Pico also opens a setup network
 # "HAWKi-Setup-XXXX" (password: oiltanks); browse to http://192.168.4.1/
-import bluetooth, binascii, json, time, network, machine, asyncio, gc, os, struct, sys
+import array, bluetooth, binascii, json, time, network, machine, asyncio, gc, os, struct, sys
 FRONT = sys.modules.get('app')  # (app.py itself, the front door, before the name is given to this module: its watchdog)
 sys.modules['app'] = sys.modules.get(__name__) or sys.modules.get('app')  # (loaded by app.py, the front door: maintenance
 # scripts that look for the app as sys.modules['app'] get this module, as before the split)
@@ -1848,18 +1848,96 @@ def switch_hint(now):
 # reading it gives the same date, and it keeps up as new readings come in between visits.
 FC_FILE = 'fc.json'
 forecasts = {}  # 'all' or a tank's mac -> {'t0', 'cur' (the dashboard's start level), 'cum': [...], 'at'}
+_fc_spare = [None]  # a float array no forecast uses any more, for fc_parse to fill (v1.3.161)
+FC_DAYS = 400  # (the running totals the dashboard sends: common.js fcBody)
 fc_saved = [0]  # mono_s() of the last save (at most hourly: the dashboard sends every 10 minutes while open)
 
 
 def load_forecasts():
     try:
         f = load_json(FC_FILE, FC_FILE + '.bad')
-        forecasts.update({k: v for k, v in f.items() if isinstance(v, dict) and isinstance(v.get('cum'), list)})
+        for k, v in f.items():
+            if isinstance(v, dict) and isinstance(v.get('cum'), list):
+                v['cum'] = array.array('f', v['cum'])  # (kept as 4-byte numbers: fc_parse)
+                forecasts[k] = v
     except Exception as ex:
         print('forecast load err', ex)
+    try:  # (one spare made now, while memory is whole: measured on the Pico, at night even 1.6 KB in one piece was
+        _fc_spare[0] = array.array('f', bytearray(4 * FC_DAYS))  # refused; the dashboard always sends FC_DAYS)
+    except MemoryError:
+        pass
+
+
+def fc_parse(body):
+    """The dashboard's forecast POST (JSON) -> its dict, the running totals ('cum', up to 400 numbers) read straight
+    into a float array (by json, 64 at a time) and everything else by json. v1.3.161: json.loads made them a list of
+    400 boxed floats (6.4 KB in 16-byte pieces, and a 2 KB list), and at night, with tado's fill running, every
+    dashboard's POST failed with "memory allocation failed, allocating 2048 bytes" (measured 2026-12-07 01:40); kept
+    as such they were 6.4 KB of the heap for each forecast all day. Now 1.6 KB a forecast, the same numbers (the Pico's
+    floats are 4-byte), read into the array of the forecast it replaced: no new block for it once one has gone."""
+    s = body.find(b'"cum"')
+    if s < 0 or body.find(b'"cum"', s + 5) >= 0 or b'\\' in body:
+        return json.loads(body)  # (none, "cum" more than once, or any escape (a key could be "\u0063um"): read whole,
+                                 # as before, so never the wrong one; the dashboard's own never has any of them)
+    a = body.find(b'[', s)
+    e = body.find(b']', a + 1) if a >= 0 else -1
+    if e < 0 or body[s + 5:a].strip(b' \t\n\r') != b':':  # (JSON's own spaces only)
+        raise ValueError('bad forecast')
+    n, i = 0, a + 1
+    while True:  # (the numbers counted first: the array made once, at its size)
+        n += 1
+        i = body.find(b',', i, e)
+        if i < 0:
+            break
+        i += 1
+        if n >= 400:
+            raise ValueError('bad forecast')  # (a comma after the 400th: more than 400; '[]' fails at num(''))
+    cum = _fc_spare[0]  # (the array a forecast before this one had, filled again: no 1.6 KB needed in one piece. At night,
+    _fc_spare[0] = None  # with tado's fill on, even that was refused, measured on the Pico: it was made at a start)
+    if cum is None or len(cum) != n:
+        cum = array.array('f', bytearray(4 * n))  # (n zero floats: from raw bytes)
+    try:
+        _fc_fill(body, cum, a, e, n)
+        b = json.loads(body[:s] + b'"cum":null' + body[e + 1:])
+        if b.get('cum', 0) is not None:  # (the "cum" found was inside something else: not the forecast's own)
+            raise ValueError('bad forecast')
+    except Exception:
+        _fc_spare[0] = cum  # (given back: not kept anywhere)
+        raise
+    b['cum'] = cum
+    return b
+
+
+def _fc_fill(body, cum, a, e, n):
+    i, k = a + 1, 0
+    while k < n:  # (by json, 64 at a time: a small list each, ~60 ms in all where float() one at a time took 225)
+        j, m = i, 0
+        while m < 64 and k + m < n:
+            m += 1
+            j = body.find(b',', j, e) + 1 if k + m < n else e + 1
+        part = json.loads(b'[' + body[i:j - 1] + b']')
+        if len(part) != m:
+            raise ValueError('bad forecast')
+        for x in part:
+            cum[k] = num(x, 0, 1000000)
+            k += 1
+        part = None
+        i = j
 
 
 def set_forecast(b):
+    if isinstance(b, (bytes, bytearray)):
+        b = fc_parse(b)
+    try:
+        _set_forecast(b)
+    except Exception:
+        c = b.get('cum') if isinstance(b, dict) else None
+        if isinstance(c, array.array) and not any(f['cum'] is c for f in forecasts.values()):
+            _fc_spare[0] = c  # (refused: its array kept for the next)
+        raise
+
+
+def _set_forecast(b):
     key = str(b.get('mac', '')).lower()
     if key != 'all' and key not in cfg['tanks']:
         raise ValueError('unknown tank')
@@ -1868,22 +1946,48 @@ def set_forecast(b):
     if now < 1700000000 or not now - 3 * 86400 <= t0 <= now + 3600:
         raise ValueError('bad time')
     cum = b.get('cum')
-    if not isinstance(cum, list) or not 1 <= len(cum) <= 400:
+    if isinstance(cum, list) and 1 <= len(cum) <= 400:
+        c = array.array('f', bytearray(4 * len(cum)))
+        for k in range(len(cum)):
+            c[k] = num(cum[k], 0, 1000000)
+        cum = c
+    elif not isinstance(cum, array.array) or not 1 <= len(cum) <= 400:
         raise ValueError('bad forecast')
-    cum = [num(x, 0, 1000000) for x in cum]
-    if any(cum[i] < cum[i - 1] for i in range(1, len(cum))):
-        raise ValueError('bad forecast')
+    for k in range(1, len(cum)):
+        if cum[k] < cum[k - 1]:
+            raise ValueError('bad forecast')
     new = key not in forecasts
     # (the reorder level is never taken from the request: the Pico's own settings, so a made-up forecast from
     # someone on the Wi-Fi can't set it)
-    forecasts[key] = {'t0': t0, 'cur': num(b['cur'], 0, 1000000), 'cum': cum, 'at': int(now)}
+    cur = num(b['cur'], 0, 1000000)
+    old = forecasts.get(key)
+    forecasts[key] = {'t0': t0, 'cur': cur, 'cum': cum, 'at': int(now)}
+    if old and isinstance(old.get('cum'), array.array) and not any(f['cum'] is old['cum'] for f in forecasts.values()):
+        _fc_spare[0] = old['cum']  # (the one it replaced: the next forecast is read into it)
     if key == 'all':  # (which tanks it covers: switch one off or delete it, and it no longer applies)
         forecasts[key]['tanks'] = active_tanks()
     if new or mono_s() - fc_saved[0] > 3600:
-        with open(FC_FILE + '.tmp', 'w') as f:
-            json.dump(forecasts, f)
-        os.rename(FC_FILE + '.tmp', FC_FILE)
+        fc_save()
         fc_saved[0] = mono_s()
+
+
+def fc_save():
+    """fc.json as json.dump wrote it, the running totals written out of their float array 50 at a time."""
+    with open(FC_FILE + '.tmp', 'w') as f:
+        f.write('{')
+        for n, k in enumerate(forecasts):
+            v = forecasts[k]
+            f.write((',' if n else '') + json.dumps(k) + ':{')
+            for kk in v:
+                if kk != 'cum':
+                    f.write(json.dumps(kk) + ':' + json.dumps(v[kk]) + ',')
+            f.write('"cum":[')
+            c = v['cum']
+            for i in range(0, len(c), 50):
+                f.write((',' if i else '') + ','.join(repr(x) for x in c[i:i + 50]))  # (as json.dump wrote each)
+            f.write(']}')
+        f.write('}')
+    os.rename(FC_FILE + '.tmp', FC_FILE)
 
 
 def order_by(f, litres, at, reserve):

@@ -547,7 +547,7 @@ async def serve1(r, w, me, buf, again):
             return await send(w, 200, '{}')
     if path == '/api/forecast' and method == 'POST':  # (no PIN: the dashboard sends it for whoever is viewing;
         try:                                            # checked, and it only ever changes the date shown in HA)
-            set_forecast(json.loads(body))
+            set_forecast(body)  # (bytes: read by core.fc_parse, the running totals into a float array)
         except Exception as ex:
             return await send(w, 400, json.dumps('bad forecast: %s' % ex))
         return await send(w, 200, '"ok"')

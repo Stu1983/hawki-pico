@@ -9,7 +9,7 @@ import ast, json, os, subprocess, time, types
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 src = open(os.path.join(ROOT, 'firmware', 'core.py')).read()
 tree = ast.parse(src)
-names = ('forecasts', 'fc_saved', 'FC_FILE', 'num', 'set_forecast', 'order_by', 'REFILL_L', '_level_now', 'MODES', 'mode_of', 'reserve_of', 'active_tanks', 'order_by_iso', '_ob')
+names = ('forecasts', 'fc_saved', 'FC_FILE', 'num', 'set_forecast', 'fc_save', 'fc_parse', '_fc_spare', '_fc_fill', '_set_forecast', 'FC_DAYS', 'order_by', 'REFILL_L', '_level_now', 'MODES', 'mode_of', 'reserve_of', 'active_tanks', 'order_by_iso', '_ob')
 fails = 0
 
 
@@ -30,7 +30,7 @@ console.log(JSON.stringify({body:b,ord:A.fc.ord,cur:A.cur}));
 """
 clock = [0]
 saved = []
-g = {'time': types.SimpleNamespace(time=lambda: clock[0], gmtime=time.gmtime), 'json': json, 'os': os, 'cfg': {'tanks': {M: {}}},
+g = {'time': types.SimpleNamespace(time=lambda: clock[0], gmtime=time.gmtime), 'json': json, 'array': __import__('array'), 'os': os, 'cfg': {'tanks': {M: {}}},
      'mono_s': lambda: 0}
 exec(compile(ast.Module([n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in names
                          or isinstance(n, ast.Assign) and any(getattr(t, 'id', '') in names for t in n.targets)], []),
