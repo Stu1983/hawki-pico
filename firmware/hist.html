@@ -181,7 +181,7 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);co
 </div>
 <h2>Schedules side by side</h2>
 <div class="card">
- <details id="asD"><summary>Every room's schedule on one chart</summary>
+ <details id="asD"><summary>Every room's schedule on one chart, planned or as it happened</summary>
   <div id="asCtl"></div>
   <div id="asBox" style="min-height:120px"></div>
   <div id="asTip" style="min-height:1.4em;margin-top:6px;font-size:13px">&nbsp;</div>
@@ -708,61 +708,96 @@ function schedDay(rs,names,d,order,thr){const DAYS=['MONDAY','TUESDAY','WEDNESDA
   const on=new Uint8Array(1440);for(const b of bs){b.up=b.t!=null&&b.t>=thr;if(b.up)on.fill(1,b.a,b.e)}for(let m=0;m<1440;m++)cnt[m]+=on[m];  /* (a room counted once a minute, overlapping blocks or not) */
   const up=bs.filter(b=>b.up),ev=up.find(b=>b.a>=720),mo=up.find(b=>b.a<720);
   rows.push({id,name:names[id]||'Room '+id,bs,on,eve:ev?ev.a:Infinity,morn:mo?mo.a:Infinity,flat:!up.length})}
- const byName=(x,y)=>x.name.localeCompare(y.name);
- rows.sort((x,y)=>(x.flat-y.flat)||(order==='name'?byName(x,y):order==='morn'?(x.morn-y.morn)||(x.eve-y.eve)||byName(x,y):(x.eve-y.eve)||(x.morn-y.morn)||byName(x,y)));
- const alone=[];for(let m=0;m<1440;m++){if(cnt[m]!==1)continue;const r=rows.find(r=>r.bs.some(b=>b.up&&b.a<=m&&m<b.e)),l=alone[alone.length-1];if(l&&l.e===m&&l.id===r.id)l.e=m+1;else alone.push({id:r.id,name:r.name,a:m,e:m+1})}
+ const sd=sdRank(rows,cnt,order),alone=sd.alone;
  /* a hint for each stretch alone (Stu: "if you knocked that schedule forward 15 mins then 2 rooms would be sharing"): the
     room's whole run of "on" around it moved 15 to 60 minutes either way, everything else as it is; the move leaving the
     fewest minutes in the day with one room on, counting any other room it would leave alone, if that is 15 or more
     fewer. Never past another room's start: rooms heated in a chosen order (Stu: the youngest's first) keep it. Only a
     hint: nothing is changed */
- const solo=c=>{let n=0;for(let m=0;m<1440;m++)if(c[m]===1)n++;return n},now=solo(cnt),seen=new Set(),starts=[];
+ const solo=sdSolo,now=sd.solo,seen=new Set(),starts=[];
  for(const r of rows)for(let m=0;m<1440;m++)if(r.on[m]&&(m===0||!r.on[m-1]))starts.push([r.id,m]);
  for(const x of alone){const r=rows.find(r=>r.id===x.id);let ra=x.a,re=x.e;while(ra>0&&r.on[ra-1])ra--;while(re<1440&&r.on[re])re++;
   const k=r.id+':'+ra;if(seen.has(k))continue;seen.add(k);let best=null;
   for(const s of [-15,15,-30,30,-45,45,-60,60]){if(ra+s<0||re+s>1440||starts.some(([i,t])=>i!==r.id&&t>Math.min(ra,ra+s)&&t<Math.max(ra,ra+s)))continue;const no=r.on.slice();no.fill(0,ra,re);let lost=0;for(let m=ra;m<re;m++)if(r.on[m]){if(no[m+s])lost++;no[m+s]=1}if(lost)continue;const c=cnt.slice();for(let m=0;m<1440;m++)c[m]+=no[m]-r.on[m];  /* (the room's own day with the run moved; a move onto its own other heating would only shorten it: never hinted, Codex) */
    const n=solo(c);if(n<=now-15&&(!best||n<best.n))best={s,n}}
   if(best)x.hint={s:best.s,a:ra,e:re,was:now,n:best.n}}
- return {rows,cnt,alone,solo:now,flat:rows.filter(r=>r.flat).length}}
-let ASD=null,ASO=null,AST=null,ASW=null,ASTIP='';  /* (the tapped block's line: kept through the 5-minute redraw, gone with a new choice) */
+ return sd}
+/* the rows in order (those never on at the bottom), the stretches with one room on, those minutes in the day: schedDay's and
+   callDay's. rows: {id, name, on (1440), eve, morn (first "on" from noon / before it), flat} */
+function sdSolo(c){let n=0;for(let m=0;m<1440;m++)if(c[m]===1)n++;return n}
+function sdRank(rows,cnt,order,al,solo){const byName=(x,y)=>x.name.localeCompare(y.name);
+ rows.sort((x,y)=>(x.flat-y.flat)||(order==='name'?byName(x,y):order==='morn'?(x.morn-y.morn)||(x.eve-y.eve)||byName(x,y):(x.eve-y.eve)||(x.morn-y.morn)||byName(x,y)));
+ if(al)return {rows,cnt,alone:al,solo,flat:rows.filter(r=>r.flat).length};  /* (callDay's, counted in real time) */
+ const alone=[];for(let m=0;m<1440;m++){if(cnt[m]!==1)continue;const r=rows.find(r=>r.on[m]),l=alone[alone.length-1];if(l&&l.e===m&&l.id===r.id)l.e=m+1;else alone.push({id:r.id,name:r.name,a:m,e:m+1})}
+ return {rows,cnt,alone,solo:sdSolo(cnt),flat:rows.filter(r=>r.flat).length}}
+/* as it happened (Stu, 2026-12-07: the schedule says when a room may heat; whether it did depends on the room): each
+   room calling for heat, at any level (valves and wall thermostats alike: never by how hard), from its 15-minute
+   record (rqaDecode's C: [from, level 0-3, to]), over the local day t0..t1 (seconds). Counted in real time, quarter by
+   quarter, then laid on the local clock: the day the clocks go back, the hour that comes twice shows each room on in
+   either and the larger count, never the two added (two rooms an hour apart are not sharing, Codex); the day they go
+   forward, 01-02 is empty. -> sdRank's answer (no hints: what happened can't be moved) */
+function callDay(rq,names,t0,t1,order){const n=Math.max(0,Math.round((t1-t0)/900)),cq=new Uint8Array(n),rows=[],qs=[],loc=[];
+ for(let k=0;k<n;k++){const d=new Date((t0+k*900)*1000);loc.push(d.getHours()*60+d.getMinutes())}
+ for(const id of Object.keys(rq||{})){const C=rq[id]&&rq[id].C;if(!Array.isArray(C))continue;const q=new Uint8Array(n);let seen=false;
+  for(const c of C){if(!Array.isArray(c)||!(c[2]>t0)||!(c[0]<t1))continue;seen=true;if(!(c[1]>0))continue;
+   q.fill(1,Math.max(0,Math.floor((c[0]-t0)/900)),Math.min(n,Math.ceil((c[2]-t0)/900)))}
+  if(!seen)continue;for(let k=0;k<n;k++)cq[k]+=q[k];const on=new Uint8Array(1440);for(let k=0;k<n;k++)if(q[k])on.fill(1,loc[k],Math.min(1440,loc[k]+15));
+  const bs=[];for(let m=0;m<1440;){let e=m+1;while(e<1440&&on[e]===on[m])e++;if(on[m])bs.push({a:m,e,t:null,up:true});m=e}
+  const ev=bs.find(b=>b.a>=720),mo=bs.find(b=>b.a<720),r={id,name:names[id]||'Room '+id,bs,on,eve:ev?ev.a:Infinity,morn:mo?mo.a:Infinity,flat:!bs.length};rows.push(r);qs.push([r,q])}
+ const cnt=new Array(1440).fill(0);for(let k=0;k<n;k++)for(let m=loc[k];m<Math.min(1440,loc[k]+15);m++)cnt[m]=Math.max(cnt[m],cq[k]);
+ const alone=[];let solo=0;for(let k=0;k<n;k++){if(cq[k]!==1)continue;solo+=15;const r=qs.find(x=>x[1][k])[0],l=alone[alone.length-1],a=loc[k],e=Math.min(1440,a+15);
+  if(l&&l.id===r.id&&l.k===k-1&&l.e===a){l.e=e;l.k=k}else alone.push({id:r.id,name:r.name,a,e,k})}
+ return sdRank(rows,cnt,order,alone,solo)}
+let ASD=null,ASO=null,AST=null,ASW=null,ASM=null,ASR=1,ASG=0,ASTIP='';  /* (the tapped block's line: kept through the 5-minute redraw, gone with a new choice) */
 const ASWIN={day:[0,1440,6],morn:[240,720,2],eve:[900,1440,3]};  /* the hours shown: [from, to (minutes), hours between the axis's labels] */
-async function allSched(){const D=$('asD');if(!D||!D.open)return;const box=$('asBox'),ctl=$('asCtl'),note=$('asN'),tip=$('asTip');
- if(!RS){box.innerHTML='<div class="empty">Reading the schedules…</div>';await rsLoad()}
- if(!D.open)return;if(!RS){ctl.textContent='';box.innerHTML='<div class="empty">The schedules could not be read from the Pico just now: close this and open it again to try again.</div>';note.textContent='';tip.innerHTML='&nbsp;';return}
+async function allSched(){const D=$('asD');if(!D||!D.open)return;const G=++ASG,box=$('asBox'),ctl=$('asCtl'),note=$('asN'),tip=$('asTip');
  const ls=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch(e){}return null};
+ if(ASM==null){ASM=ls('hawkiASM');if(!['plan','real'].includes(ASM))ASM='plan'}
  if(ASO==null){ASO=ls('hawkiAS');if(!['eve','morn','name'].includes(ASO))ASO='eve'}if(AST==null){AST=+ls('hawkiAST');if(![16,17,18,19].includes(AST))AST=17}if(ASW==null){ASW=ls('hawkiASW');if(!['day','morn','eve'].includes(ASW))ASW='day'}
+ const real=ASM==='real',fail=t=>{box.innerHTML='<div class="empty">'+t+'</div>';note.textContent='';tip.innerHTML='&nbsp;'};
+ let RQM=null;
+ if(real){box.innerHTML='<div class="empty">Reading the rooms\' days…</div>';RQM=await roomsQ().catch(()=>null);if(RQM&&!Object.keys(RQM).length){RQA=null;RQM=null}}  /* (nothing came: asked again next time) */
+ else if(!RS){box.innerHTML='<div class="empty">Reading the schedules…</div>';await rsLoad()}
+ if(G!==ASG||!D.open)return;  /* (a newer choice made while this one waited: that one draws, Codex) */
  const now=new Date(),today=(now.getDay()+6)%7;if(ASD==null)ASD=today;
  const lab=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'],btns=(head,items,cur,set)=>{const r=document.createElement('div');r.className='rg';r.setAttribute('role','group');r.setAttribute('aria-label',head);
   if(head){const s=document.createElement('span');s.className='mut';s.style.cssText='font-size:12px;align-self:center;min-width:3.6em';s.textContent=head;r.appendChild(s)}
   for(const [k,t] of items){const b=document.createElement('button');b.type='button';b.textContent=t;b.setAttribute('aria-pressed',k===cur);b.onclick=()=>{set(k);ASTIP='';allSched()};r.appendChild(b)}return r};
  ctl.textContent='';
- {const r=btns('',lab.map((t,k)=>[k,k===today?'Today':t]),ASD,k=>{ASD=k});r.setAttribute('aria-label','Day');for(const b of r.children)b.style.padding='3px 6px';ctl.appendChild(r)}
+ ctl.appendChild(btns('Show',[['plan','Planned'],['real','As it happened']],ASM,k=>{ASM=k;ls('hawkiASM',k)}));
+ const dayAt=k=>new Date(now.getFullYear(),now.getMonth(),now.getDate()-k);  /* (local midnights: k days back) */
+ {const r=real?btns('',[7,6,5,4,3,2,1].map(k=>[k,k===1?'Yest.':lab[(dayAt(k).getDay()+6)%7]]),ASR,k=>{ASR=k}):btns('',lab.map((t,k)=>[k,k===today?'Today':t]),ASD,k=>{ASD=k});
+  r.setAttribute('aria-label','Day');for(const b of r.children){b.style.padding='3px 6px';if(real)b.title=dayAt([7,6,5,4,3,2,1][[...r.children].indexOf(b)]).toDateString()}ctl.appendChild(r)}  /* (as it happened: the last seven whole days, oldest first, yesterday last) */
  ctl.appendChild(btns('Hours',[['day','All day'],['morn','04-12'],['eve','15-24']],ASW,k=>{ASW=k;ls('hawkiASW',k)}));
  ctl.appendChild(btns('Order',[['eve','Evening'],['morn','Morning'],['name','Name']],ASO,k=>{ASO=k;ls('hawkiAS',k)}));
- ctl.appendChild(btns('On at',[16,17,18,19].map(t=>[t,t+'°+']),AST,k=>{AST=k;ls('hawkiAST',k)}));
- const sd=schedDay(RS,TD&&TD.n||{},ASD,ASO,AST);box.textContent='';if(ASTIP)tip.textContent=ASTIP;else tip.innerHTML='&nbsp;';
- if(!sd.rows.length){box.innerHTML='<div class="empty">No schedules read yet (they come '+schEvery()+', at night, or from a room\'s page: Read from tado).</div>';note.textContent='';return}
+ if(!real)ctl.appendChild(btns('On at',[16,17,18,19].map(t=>[t,t+'°+']),AST,k=>{AST=k;ls('hawkiAST',k)}));
+ if(real&&!RQM)return fail('The rooms\' days could not be read from the Pico just now: choose again to try again.');
+ if(!real&&!RS)return fail('The schedules could not be read from the Pico just now: close this and open it again to try again.');
+ const sd=real?callDay(RQM,TD&&TD.n||{},dayAt(ASR).getTime()/1000,dayAt(ASR-1).getTime()/1000,ASO):schedDay(RS,TD&&TD.n||{},ASD,ASO,AST);box.textContent='';if(ASTIP)tip.textContent=ASTIP;else tip.innerHTML='&nbsp;';
+ if(!sd.rows.length)return fail(real?'No room\'s day recorded for that day.':'No schedules read yet (they come '+schEvery()+', at night, or from a room\'s page: Read from tado).');
  const [w0,w1,step]=ASWIN[ASW],span=w1-w0,X=m=>((Math.max(w0,Math.min(w1,m))-w0)/span*100)+'%',W=(a,e)=>((Math.min(w1,e)-Math.max(w0,a))/span*100)+'%',wide=n=>n/span*(box.clientWidth||320)*.7,
   hm=m=>String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0'),col=t=>'hsl('+Math.round(220-Math.max(0,Math.min(1,(t-10)/12))*215)+',65%,48%)',
-  nowM=ASD===today?now.getHours()*60+now.getMinutes():null,g=document.createElement('div');g.className='sch asch';
+  nowM=!real&&ASD===today?now.getHours()*60+now.getMinutes():null,g=document.createElement('div');g.className='sch asch';
  const blk=(B,a,e,cls,bg,txt,ti)=>{if(e<=w0||a>=w1)return;const s=document.createElement('div');s.className='blk'+cls;s.style.left=X(a);s.style.width=W(a,e);if(bg)s.style.background=bg;s.title=ti;
   if(txt&&wide(Math.min(w1,e)-Math.max(w0,a))>=txt.length*7+6)s.textContent=txt;s.onclick=()=>{tip.textContent=ASTIP=ti};B.appendChild(s)};  /* (a tap shows a block's times under the chart: phones show no title) */
  const marks=B=>{if(ASW!=='day')for(let m=w0+60;m<w1;m+=60){const n=document.createElement('div');n.className='hr';n.style.left=X(m);B.appendChild(n)}
   if(nowM!=null&&nowM>=w0&&nowM<w1){const n=document.createElement('div');n.className='now';n.style.left=X(nowM);B.appendChild(n)}};
  for(const r of sd.rows){const L=document.createElement('div');L.className='nm';L.textContent=r.name;L.title=r.name+': its page';L.tabIndex=0;L.setAttribute('role','link');L.onclick=()=>roomOpen(r.id);L.onkeydown=e=>{if(e.key==='Enter')roomOpen(r.id)};
   const B=document.createElement('div');B.className='bar3';
-  for(const b of r.bs)blk(B,b.a,b.e,b.up?'':' lo',b.up?col(b.t):'',b.t==null?'off':b.t+'°',r.name+' · '+hm(b.a)+' to '+hm(b.e)+' · '+(b.t==null?'off':b.t+' °C'));
+  for(const b of r.bs)if(real)blk(B,b.a,b.e,'','var(--s1)','',r.name+' · '+hm(b.a)+' to '+hm(b.e)+' · calling for heat');
+   else blk(B,b.a,b.e,b.up?'':' lo',b.up?col(b.t):'',b.t==null?'off':b.t+'°',r.name+' · '+hm(b.a)+' to '+hm(b.e)+' · '+(b.t==null?'off':b.t+' °C'));
   for(const x of sd.alone)if(x.id===r.id&&x.hint){const a=x.hint.a+x.hint.s,e=x.hint.e+x.hint.s;if(e<=w0||a>=w1)continue;const gh=document.createElement('div');gh.className='gh';gh.style.left=X(a);gh.style.width=W(a,e);B.appendChild(gh)}  /* (the move hinted at: an outline only, nothing changed) */
   marks(B);g.appendChild(L);g.appendChild(B)}
- const L=document.createElement('div');L.className='nm';L.style.cursor='default';L.textContent='Rooms on';const C=document.createElement('div');C.className='bar3 cnt';
+ const on=real?'calling':'on',L=document.createElement('div');L.className='nm';L.style.cursor='default';L.textContent='Rooms '+on;const C=document.createElement('div');C.className='bar3 cnt';
  for(let m=0;m<1440;){const c=sd.cnt[m];let e=m+1;while(e<1440&&sd.cnt[e]===c)e++;
-  if(c>0)blk(C,m,e,'',c===1?'var(--warn)':'hsl(213,68%,'+Math.max(30,66-4*c)+'%)',String(c),hm(m)+' to '+hm(e)+' · '+(c===1?'one room on, on its own':c+' rooms on'));m=e}
+  if(c>0)blk(C,m,e,'',c===1?'var(--warn)':'hsl(213,68%,'+Math.max(30,66-4*c)+'%)',String(c),hm(m)+' to '+hm(e)+' · '+(c===1?'one room '+on+', on its own':c+' rooms '+on));m=e}
  marks(C);g.appendChild(L);g.appendChild(C);
  const ax=document.createElement('div');ax.className='ax2';for(let m=w0;m<=w1;m+=step*60){const s=document.createElement('span');s.textContent=String(m/60).padStart(2,'0');ax.appendChild(s)}
  g.appendChild(document.createElement('div'));g.appendChild(ax);box.appendChild(g);
  const al=sd.alone.filter(x=>x.e-x.a>=5);note.textContent='';const line=(t,b)=>{const d=document.createElement('div');d.textContent=t;if(b)d.style.color='var(--fg)';note.appendChild(d)};
- if(!al.length)line('No room is on on its own this day.',1);else{line('On its own (amber), '+sd.solo+' min this day:',1);for(const x of al.slice(0,8))line('· '+hm(x.a)+' to '+hm(x.e)+' '+x.name+(x.hint?': its '+hm(x.hint.a)+'-'+hm(x.hint.e)+' '+Math.abs(x.hint.s)+' min '+(x.hint.s<0?'earlier':'later')+' would cut the '+x.hint.was+' min to '+x.hint.n:''),1);if(al.length>8)line('· and '+(al.length-8)+' more',1)}
- line((al.some(x=>x.hint)?'Dashed: where that move would put it, each move on its own, the order rooms start in kept (nothing is changed). ':'')+'On: a target of '+AST+'° or more'+(sd.flat?'; '+(sd.flat===1?'1 room is':sd.flat+' rooms are')+' never on this day (at the bottom)':'')+'. Tap a block for its times, a room\'s name for its page.')}
+ if(!al.length)line('No room is '+on+' on its own this day.',1);else{line((real?'Calling on its own':'On its own')+' (amber), '+sd.solo+' min this day:',1);for(const x of al.slice(0,8))line('· '+hm(x.a)+' to '+hm(x.e)+' '+x.name+(x.hint?': its '+hm(x.hint.a)+'-'+hm(x.hint.e)+' '+Math.abs(x.hint.s)+' min '+(x.hint.s<0?'earlier':'later')+' would cut the '+x.hint.was+' min to '+x.hint.n:''),1);if(al.length>8)line('· and '+(al.length-8)+' more',1)}
+ if(real)line('Calling: tado asking the boiler for heat at any level, valves and wall thermostats alike, from each room\'s 15-minute record'+(sd.flat?'; '+(sd.flat===1?'1 room':sd.flat+' rooms')+' never called this day (at the bottom)':'')+'. Tap a block for its times, a room\'s name for its page.');
+ else line((al.some(x=>x.hint)?'Dashed: where that move would put it, each move on its own, the order rooms start in kept (nothing is changed). ':'')+'On: a target of '+AST+'° or more'+(sd.flat?'; '+(sd.flat===1?'1 room is':sd.flat+' rooms are')+' never on this day (at the bottom)':'')+'. Tap a block for its times, a room\'s name for its page.')}
 {const d=$('asD');if(d)d.addEventListener('toggle',allSched)}
 async function roomSched(id){if(!RS)await rsLoad();if(ROOM!==id)return;if(!RS){$('r1Sch').innerHTML='<div class="empty">The schedules could not be read from the Pico just now: open the room again to try again.</div>';return}const box=$('r1Sch'),bl=RS&&RS[id];box.textContent='';
  if(!bl||!bl.length){box.innerHTML='<div class="empty">No schedule read yet (it comes '+schEvery()+', at night, or read it now).</div>';$('r1SchN').textContent='';const E0=$('r1SchE');delete E0.dataset.open;schedBtns(id,true);return}  /* (read it now, but not changed: there is nothing known to start from) */

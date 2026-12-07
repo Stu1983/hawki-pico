@@ -64,7 +64,7 @@ function world(file) {
   W.put('1', [3]);
   await W.flush(); await pf;
   ok(W.RS === null && W.RSP === null, 'a change saved while a fetch that fails is under way: no copy holding that room alone');
-  ok(src.includes("async function roomSched(id){if(!RS)await rsLoad();if(ROOM!==id)return;if(!RS){") && src.includes("await rsLoad()}\n if(!D.open)return;if(!RS){"), 'the room page and the side-by-side chart both say when the schedules could not be read');
+  ok(src.includes("async function roomSched(id){if(!RS)await rsLoad();if(ROOM!==id)return;if(!RS){") && src.includes("else if(!RS){box.innerHTML='<div class=\"empty\">Reading the schedules…</div>';await rsLoad()}") && src.includes("if(!real&&!RS)return fail('The schedules could not be read"), 'the room page and the side-by-side chart both say when the schedules could not be read');
   { const f = new Function('RS', 'rsLoad', 'ROOM', 'id', 'let drawn=false;const p=(async()=>{if(!RS)await rsLoad();drawn=true})();return drawn'); ok(f({}, null, 1, 1) === true, 'schedules already held: the room drawn before roomSched returns (a save\'s message written after it stays)') }
   ok(/RS=null;RSP=null;dl\.close\(\);dl\.remove\(\);if\(ROOM\)await roomSched\(ROOM\);/.test(src), 'read again from tado: the old copy and any fetch under way dropped, the room drawn before the message');
   console.log(fails ? fails + ' failed' : 'all passed');

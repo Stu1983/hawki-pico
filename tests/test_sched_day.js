@@ -3,12 +3,13 @@
    stretches with just one room on (the boiler heating that room alone), rows in evening/morning/name order. The page's
    own function taken out of hist.html and run on made-up schedules; with a file (/api/tado?f=s), its answer printed
    (rooms by number only). */
+process.env.TZ = 'Europe/London';  /* (callDay lays the day on the local clock) */
 const fs = require('fs'), path = require('path');
 const src = fs.readFileSync(path.join(__dirname, '..', 'firmware', 'hist.html'), 'utf8');
 let fails = 0;
 const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++ };
 const fn = name => { const a = src.indexOf('function ' + name + '('); let d = 0, i = src.indexOf('{', a); for (; i < src.length; i++) { if (src[i] === '{') d++; else if (src[i] === '}' && !--d) break } return src.slice(a, i + 1) };
-const schedDay = new Function(fn('schedDay') + '\nreturn schedDay')();
+const {schedDay, callDay} = new Function(['schedDay', 'sdSolo', 'sdRank', 'callDay', 'rqBlock', 'rqaDecode'].map(fn).join('\n') + '\nreturn {schedDay, callDay, rqaDecode}')();
 const hm = m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
 const wk = (...b) => b.map(x => ['MONDAY_TO_SUNDAY', ...x]);
 /* three rooms heated one after another in the evening (youngest first), a fourth on alone in the morning */
@@ -66,6 +67,32 @@ r = schedDay({'1': [['MONDAY_TO_FRIDAY', '00:00', '24:00', 20], ['MONDAY', '00:0
 ok(r.cnt[720] === 1 && r.rows[0].bs[0].t === 20, 'Tuesday of that room: the weekdays\' blocks');
 r = schedDay({'1': wk(['00:00', '13:00', 20], ['12:00', '24:00', 20])}, {}, 0, 'eve', 17);
 ok(r.cnt[750] === 1, 'overlapping blocks of one room: counted once');
+/* as it happened (callDay): each room calling for heat at any level, from its 15-minute record */
+const T0 = Date.UTC(2026, 11, 7) / 1000, T1 = T0 + 86400, q = h => T0 + h * 3600;  /* (a winter day: London = UTC) */
+const rq = {
+  '1': {C: [[q(0), 0, q(18.5)], [q(18.5), 1, q(19.5)], [q(19.5), 0, q(24)]]},  /* one bar */
+  '2': {C: [[q(0), 0, q(19)], [q(19), 3, q(20)], [q(20), 0, q(24)]]},  /* a wall thermostat's three bars: counted the same */
+  '3': {C: [[q(0), 0, q(24)]]},  /* never called */
+  '4': {C: [[q(-24), 2, q(0)]]}  /* only the day before: not a row */
+};
+r = callDay(rq, {1: 'A', 2: 'B', 3: 'C'}, T0, T1, 'eve');
+ok(r.rows.map(x => x.id).join() === '1,2,3', 'rooms with a record that day, the one never calling last, a room with none that day left out (' + r.rows.map(x => x.id) + ')');
+ok(r.cnt[18 * 60 + 40] === 1 && r.cnt[19 * 60 + 10] === 2 && r.cnt[19 * 60 + 40] === 1 && r.cnt[20 * 60] === 0, 'calls at any level counted the same, once a room');
+ok(r.alone.map(x => x.id + ' ' + hm(x.a) + '-' + hm(x.e)).join(' | ') === '1 18:30-19:00 | 2 19:30-20:00' && r.solo === 60, 'one room calling alone: 60 min (' + r.alone.map(x => hm(x.a) + '-' + hm(x.e)).join() + ')');
+ok(r.alone.every(x => !x.hint), 'no move hints for what happened');
+ok(callDay({}, {}, T0, T1, 'eve').rows.length === 0 && callDay({'1': {C: 'x'}, '2': {}}, {}, T0, T1, 'eve').rows.length === 0, 'no records: no rows');
+/* a day the clocks go forward (29 March 2026: 23 hours): laid on the local clock, 01:00-02:00 never there */
+const S0 = Date.UTC(2026, 2, 29) / 1000, S1 = S0 + 23 * 3600;  /* (local midnight = 00:00 UTC; the next = 23:00 UTC) */
+r = callDay({'1': {C: [[S0, 1, S1]]}}, {}, S0, S1, 'eve');
+ok(r.cnt[30] === 1 && r.cnt[90] === 0 && r.cnt[150] === 1 && r.cnt[23 * 60 + 45] === 1, 'clocks forward: 00:00-01:00 and 02:00-24:00 called, the missing hour empty');
+/* the clocks go back (25 October 2026: 25 hours, 01:00-02:00 twice; Codex): two rooms an hour apart are not sharing */
+const B0 = Date.UTC(2026, 9, 24, 23) / 1000, B1 = Date.UTC(2026, 9, 26) / 1000;  /* (local midnights: 23:00 UTC the day before (BST), 00:00 UTC after) */
+r = callDay({'A': {C: [[B0 + 3600, 1, B0 + 4500]]}, 'B': {C: [[B0 + 7200, 1, B0 + 8100]]}}, {}, B0, B1, 'eve');
+ok(r.cnt[60] === 1 && r.solo === 30 && r.alone.length === 2 && r.alone.every(x => x.a === 60 && x.e === 75), 'clocks back: each of the two 01:00 quarters one room alone, 30 min, never "2 calling" (' + r.cnt[60] + ', ' + r.solo + ')');
+r = callDay({'A': {C: [[B0 + 3600, 1, B0 + 4500]]}, 'B': {C: [[B0 + 3600, 1, B0 + 4500]]}}, {}, B0, B1, 'eve');
+ok(r.cnt[60] === 2 && r.solo === 0, '...and two rooms in the same 01:00 quarter: sharing');
+r = callDay({'A': {C: [[T0 + 420, 1, T0 + 600]]}}, {}, T0, T1, 'eve');
+ok(r.rows[0].bs.length === 1 && r.rows[0].bs[0].a === 0 && r.rows[0].bs[0].e === 15, 'a call not on a quarter: its quarter');
 /* with the real schedules: the answer printed (ids only) */
 if (process.argv[2]) {
   const real = JSON.parse(fs.readFileSync(process.argv[2]));
