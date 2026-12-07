@@ -25,13 +25,16 @@ function open(oct){return new JSDOM(pg,{url:'http://pico/history?mac='+M,runScri
    ok(fill>=100&&fill<=125&&tot>=fill+25&&tot<=fill+40,'a reading on 29 Oct, the Pico from 19 Nov: November filled in across the gap: '+nov);
    const oc=rows.find(x=>x[0]==='Oct')[1],ol=+oc.match(/^(\d+) L/)[1];ok(ol>=12&&ol<=22&&/filled in/.test(oc),'October gets only its share of that gap (29-31 Oct), nothing multiplied out from it: '+oc)}
   else ok(fill>=150&&fill<=200&&tot>=fill+25,'no earlier reading: 1-19 Nov at the measured 9.3 L a day: '+nov);
-  fcs.push(nov.match(/\+ ≈(\d+) L$/)[1]);if(fcs.length===2)ok(fcs[0]===fcs[1],'the forecast is the same with or without the gap filled in (it never feeds the forecast): '+fcs.join(' / '));
+  fcs.push(nov.match(/\+ ≈(\d+) L = ≈\d+ L$/)[1]);if(fcs.length===2)ok(fcs[0]===fcs[1],'the forecast is the same with or without the gap filled in (it never feeds the forecast): '+fcs.join(' / '));
   ok(/No readings \(filled in\)/.test(lg)&&/L filled in\)/.test(st),'legend and summary say part of it is filled in: '+st);
+  {const tips=[];w.showTip=(e,l)=>tips.push(l.join('|'));[...d.querySelectorAll('#c2 .mhit')].forEach(h=>h.dispatchEvent(new w.Event('pointerdown')));
+   const tn=tips.find(t=>t.startsWith('Nov ')),mt=tn&&tn.match(/Month total ≈ (\d+) L/),tb=nov.match(/= ≈(\d+) L$/);
+   ok(mt&&tb&&mt[1]===tb[1]&&/About \d+ L on \d+ days? without readings/.test(tn),'used, filled in and forecast: the tooltip\'s month total is the table\'s ('+(mt&&mt[1])+' / '+(tb&&tb[1])+')')}
   const bar=[...d.querySelectorAll('#c2 rect[opacity="0.4"]')];ok(bar.length>=1,'the filled-in part drawn lighter, on the measured bar')}
  /* the last reading 4 days ago: those days are the forecast's, never filled in as well */
  {const T2=NOW;const w=new JSDOM(pg,{url:'http://pico/history?mac='+M,runScripts:'dangerously',pretendToBeVisual:true,beforeParse(w){w.Date.now=()=>(T2+4*DAY)*1000;w.setInterval=()=>0;
   w.HTMLDialogElement.prototype.showModal=function(){this.open=true};w.HTMLDialogElement.prototype.close=function(){this.open=false};w.localStorage.hawkiSession='s';
   w.fetch=async u=>({ok:true,status:200,json:async()=>u.startsWith('/api/state')?Object.assign({},state,{tanks:[Object.assign({},state.tanks[0],{age:4*DAY})]}):u.startsWith('/api/curve')?cv:{},text:async()=>'{}',clone(){return this},arrayBuffer:async()=>u.startsWith('/api/hist')?hist(false):new ArrayBuffer(0)})}}).window;
-  await wait(900);const nov=[...w.document.querySelectorAll('#tbl tr')].map(r=>[...r.children].map(c=>c.textContent)).find(x=>x[0]==='Nov')[1],m=nov.match(/^(\d+) L.*≈(\d+) filled in\) \+ ≈(\d+) L$/);
+  await wait(900);const nov=[...w.document.querySelectorAll('#tbl tr')].map(r=>[...r.children].map(c=>c.textContent)).find(x=>x[0]==='Nov')[1],m=nov.match(/^(\d+) L.*≈(\d+) filled in\) \+ ≈(\d+) L = ≈\d+ L$/);
   ok(m&&+m[2]<=200&&+m[1]+ +m[3]<=330,'readings stopped 4 days ago: the days since are only forecast, not filled in too: '+nov)}
  process.exit(fails?1:0)})();

@@ -570,7 +570,7 @@ function blendFor(S,ts){if(!S||!S.tanks||!S.tanks.length)return false;const macs
 function blendNote(A){const b=A&&A.blend;if(!b)return['',''];const p=x=>Math.round(x*100)+'%';
  return[' · tank + burner','Each day\'s oil from the tank ('+p(b.w.tank)+') and the burner\'s firing time ('+p(b.w.boiler)+'), each weighted by how steady it has been over the last '+b.n+' days (tado\'s heat demand, the third view, is what tells the tank\'s noise from the burner\'s, and stands in on a day without a firing figure). Firing time is turned into litres by a rate fitted to the tank over the weeks around each day (lately '+b.rates.boiler.toFixed(1)+' L a firing hour)']}
 
-/* ---- the oil year by month (July to June): used, filled in, forecast, against an average year. One chart for the Oil
+/* a month's litres against the average year's: 'N% less', 'N% more', or 'the same' (within half a percent) */ function vsAvg(t,a){const d=Math.round((t/a-1)*100);return d===0?'the same':Math.abs(d)+'% '+(d<0?'less':'more')}  /* ---- the oil year by month (July to June): used, filled in, forecast, against an average year. One chart for the Oil
    page (with its table) and the dashboard (v1.3.81), drawn into the elements named by ids {svg, lg, sum, tbl}; the page
    gives el, niceStep, L0, showTip and hideTip (its own), opt.priceAt(t) for costs ---- */
 const mGbp0=v=>'£'+Math.round(v).toLocaleString();
@@ -608,7 +608,9 @@ function drawMonthsTo(ids,A,now,opt){opt=opt||{};const priceAt=opt.priceAt||(()=
   if(q.o)lines.push('Used '+L0(q.used)+(q.o.days-(q.o.gapD||0)<q.dim?' in '+(q.o.days-(q.o.gapD||0))+' days':'')+(pc!=null?' · ≈ '+gbp0(q.used*pc/100):''));
   if(q.est>0.5)lines.push('About '+L0(q.est)+' on '+q.miss+' day'+(q.miss===1?'':'s')+' without readings'+(pc!=null?' · ≈ '+gbp0(q.est*pc/100):''));
   if(q.fc>0)lines.push('Forecast ≈ '+L0(q.fc)+(q.o?' more':'')+(pc!=null?' · ≈ '+gbp0(q.fc*pc/100):''));
-  if(q.avg!=null)lines.push('Average year '+L0(q.avg));
+  {const tot=q.used+q.est+Math.max(0,q.fc),parts=(q.used>=0.5?1:0)+(q.est>0.5?1:0)+(q.fc>0?1:0);  /* (as the table adds it up; a total only where it sums two lines shown) */  /* the month as a whole, against the average year (Stu, v1.3.174) */
+   if(parts>1)lines.push((q.fc>0?'Month total ≈ ':'Month total ')+L0(tot)+(pc!=null?' · ≈ '+gbp0(tot*pc/100):''));
+   if(q.avg!=null)lines.push('Average year '+L0(q.avg)+(tot>=0.5&&q.avg>=0.5?' · this month '+vsAvg(tot,q.avg):''))}
   {const w=wxSplit(q);if(w)lines.push('Weather: '+Math.round(Math.abs(w.r-1)*100)+'% '+(w.r>=1?'colder':'milder')+' than usual'+(A.wind&&A.wind.k>0?' (wind counted)':'')+(w.n<q.dim?' over its '+w.n+' days of readings':''),
    'Allowing for it: '+Math.round(Math.abs(1-w.u/w.e)*100)+'% '+(w.u<=w.e?'less':'more')+' than the average year')}
   if(lines.length>1){const r=el('rect',{x:ml+i*gw,y:mt,width:gw,height:ph,fill:'transparent',class:'mhit',tabindex:0},svg);  /* (not 'bar': the dashboard's .bar is its progress bar, 12 px high) */
@@ -628,4 +630,4 @@ function drawMonthsTo(ids,A,now,opt){opt=opt||{};const priceAt=opt.priceAt||(()=
   return Math.round(u)+' L'+(pc!=null?' · '+gbp0(u*pc/100):'')+(sp.e>0.5?' (≈'+Math.round(sp.e)+' filled in)':rd<new Date(yy,m+1,0).getDate()?' ('+rd+'d)':'')};
  mo.forEach((q,i)=>{const tr=document.createElement('tr');cell(tr,MON[q.m]);
   prev.forEach(yy=>{const y2=i<6?yy:yy+1,o=M[y2+'-'+q.m];cell(tr,o?usedTxt(o,y2,q.m):'–')});
-  cell(tr,(q.o?usedTxt(q.o,q.y,q.m):'')+(q.fc>0?(q.o?' + ':'')+'≈'+Math.round(q.fc)+' L':'')||'–');if(hasAvg)cell(tr,q.avg!=null?Math.round(q.avg)+' L':'–');tbl.appendChild(tr)})}
+  cell(tr,(q.o?usedTxt(q.o,q.y,q.m):'')+(q.fc>0?(q.o?' + ':'')+'≈'+Math.round(q.fc)+' L'+(q.o?' = ≈'+Math.round(q.used+q.est+Math.max(0,q.fc))+' L':''):'')||'–');if(hasAvg)cell(tr,q.avg!=null?Math.round(q.avg)+' L':'–');tbl.appendChild(tr)})}

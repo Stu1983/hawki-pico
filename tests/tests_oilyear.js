@@ -21,12 +21,19 @@ function open(page,url,y){return new JSDOM(pg(page),{url,runScripts:'dangerously
    ok(mon.join(' ')==='Jul Aug Sep Oct Nov Dec Jan Feb Mar Apr May Jun','the year runs July to June: '+mon.join(' '));
    ok(head.join('|')==='Month|2026/27|Average','columns: '+head.join('|'));
    const r=m=>rows.find(x=>x[0]===m);
-   ok(/^\d+ L$/.test(r('Oct')[1])&&/^\d+ L \(\d+d\) \+ ≈\d+ L$/.test(r('Nov')[1]),'October used, November used so far + the rest forecast: '+r('Oct')[1]+' | '+r('Nov')[1]);
+   ok(/^\d+ L$/.test(r('Oct')[1])&&/^\d+ L \(\d+d\) \+ ≈\d+ L = ≈\d+ L$/.test(r('Nov')[1]),'October used, November used so far + the rest forecast: '+r('Oct')[1]+' | '+r('Nov')[1]);
    ok(['Dec','Jan','Feb','Mar','Jun'].every(m=>/^≈\d+ L$/.test(r(m)[1])),'the forecast carries on past December: Jan '+r('Jan')[1]+', Feb '+r('Feb')[1]);
    ok(r('Jul')[1]==='–'&&/^\d+ L$/.test(r('Jul')[2]),'a month before the readings began: a dash, and still its average');
    const avg=rows.slice(1).reduce((a,x)=>a+parseInt(x[2]),0);ok(Math.abs(avg-2100)<15,'the average year adds up to the 2,100 L given: '+avg);
    ok(/The typical year you gave \(2,100 L\)/.test(d.getElementById('lg2').textContent)&&/Used 2026\/27/.test(d.getElementById('lg2').textContent),'legend: '+d.getElementById('lg2').textContent);
    const st=d.getElementById('c2s').textContent;ok(/^· Since Aug: [\d,]+ L used \(about [\d,]+ L filled in\)· About [\d,]+ L more by June· Same months of an average year: [\d,]+ L$/.test(st)&&+st.match(/year: ([\d,]+)/)[1].replace(',','')<2100,'readings began in August: a part year is compared with the same months, never the whole 2,100: '+st);
+   {const nv=r('Nov')[1].match(/^(\d+) L \(\d+d\) \+ ≈(\d+) L = ≈(\d+) L$/);ok(nv&&Math.abs(+nv[1]+ +nv[2]-nv[3])<=1,'the month as a whole: used so far + forecast = total: '+r('Nov')[1])}
+   {const tips=[];w.showTip=(e,l)=>tips.push(l.join('|'));const hit=[...d.querySelectorAll('#c2 .mhit')];hit.forEach(h=>h.dispatchEvent(new w.Event('pointerdown')));
+    const nov=tips.find(t=>t.startsWith('Nov 2026')),oct=tips.find(t=>t.startsWith('Oct 2026')),jan=tips.find(t=>t.startsWith('Jan 2027'));
+    const m=nov&&nov.match(/Used (\d+) L.*\|Forecast ≈ (\d+) L more.*\|Month total ≈ (\d+) L.*\|Average year (\d+) L · this month (\d+)% (less|more)/);
+    ok(m&&Math.abs(+m[1]+ +m[2]-m[3])<=1&&+m[5]===Math.abs(Math.round((m[3]/m[4]-1)*100))&&(m[6]==='less')===(+m[3]<+m[4]),'Stu: the month in progress shows used + forecast as one total, and how much less or more than the average year: '+nov);
+    ok(oct&&!/Month total/.test(oct)&&/Average year \d+ L · this month (\d+% (less|more)|the same)/.test(oct),'a finished month: no total line (one part), still against the average year: '+oct);
+    ok(jan&&!/Month total/.test(jan)&&/Forecast ≈ \d+ L\|Average year \d+ L · this month/.test(jan),'a month all forecast: its forecast against the average year: '+jan)}
    const svg=d.getElementById('c2');ok(svg.querySelectorAll('rect[stroke-dasharray]').length===8&&svg.querySelectorAll('line[stroke="var(--fg)"]').length===12,'8 forecast bars (Nov to Jun) and 12 average marks drawn')}
   else{ok(head.join('|')==='Month|2026/27|Average'&&/Average year \(usual weather\)/.test(d.getElementById('lg2').textContent),'no figure given: the average year is the usual weather for your own use');
    const avg=rows.slice(1).reduce((a,x)=>a+parseInt(x[2]),0);ok(avg>300&&avg<2000,'...'+avg+' L')}}
