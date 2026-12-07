@@ -448,6 +448,7 @@ async def scenario():
        '...the same figures, to the 15 seconds kept')
     ok(os.path.getsize(B.FILE) + os.path.getsize(B.HFILE) < sz_old / 1.8, 'and smaller: %d bytes against %d' % (os.path.getsize(B.FILE) + os.path.getsize(B.HFILE), sz_old))
     ok(await B.migrate() == {}, 'converted once only')
+    ok('boilmig' not in sys.modules, 'nothing old there: boilmig.py (the conversion, v1.3.187) not loaded, or let go after')
     # a copy failing part-way (the flash full) while joining a new file already started: stops, the old file kept
     with open(B.OLDH, 'wb') as f:
         f.write(struct.pack('<IH', T0 // 3600 - 5, 900))
