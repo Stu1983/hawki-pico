@@ -42,7 +42,8 @@ UNK16 = 65535
 OLDH, OLDR = 'tadoh.bin', 'tador.bin'  # (before v1.3.59: <IHH> hour, seconds, seconds and <HHHHhh>: converted once)
 HREC, RREC, DREC = '<IHH', '<HHHHhh', '<HBBBBB'
 DAYS = 31        # days of each room's 15 minutes kept
-BUDGET = 60      # requests a day at most on tado's free allowance (100: some left for the account's other users)
+BUDGET = 80      # requests a day at most on tado's free allowance of 100 (v1.3.191: 60 before, which the week's schedules
+                 # day (~62 with 18 rooms) went past; tado's own count still stops it when it says 3 or fewer are left)
 BACK = 30        # days before the connection filled in, a few each night (a year with a bigger allowance)
 QUOTA = [None, None]  # tado's allowance and what's left today, from its replies' RateLimit headers (budget())
 QMAG = b'HKQ1'   # tq_<day>.bin: each room's day in 15 minutes (room_q / room_range)

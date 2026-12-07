@@ -174,7 +174,7 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);co
  <div class="mut" id="rmNow" style="min-height:1.4em">&nbsp;</div>
  <div id="tdRooms"></div>
  <div class="mut key" style="margin-top:10px">
-  <div><b>Now</b>: tado's latest reading, <span id="rmEvery">once an hour</span>.</div>
+  <div><b>Now</b>: tado's latest, <span id="rmEvery">about once an hour</span>.</div>
   <div><b>Bar</b>: time below target, against the room below longest.</div>
   <div><b>Calling for heat</b>: any call, 1 to 3 bars. Counted the same for valves and wall thermostats.</div>
  </div>
@@ -812,7 +812,7 @@ async function roomSched(id){if(!RS)await rsLoad();if(ROOM!==id)return;if(!RS){$
  const E=$('r1SchE');if(E.dataset.open!==String(id)){delete E.dataset.open;schedBtns(id)}}  /* (an editor left open on another room goes: its Save would change that room) */
 /* tado's allowance as the Pico has it (S.tado: budget, used today, how often it reads): the words the pages use */
 const tdLeft=()=>{const t=S&&S.tado;return t&&t.budget!=null&&t.used!=null?Math.max(0,t.budget-t.used):null},tdLeftTxt=()=>{const t=S&&S.tado,l=tdLeft();return l==null?'':l+' of the '+t.budget+' this Pico may use today are left'},
- schEvery=()=>{const t=S&&S.tado;return t&&t.sched_every===1?'every night':'once a week'},nowEvery=()=>{const t=S&&S.tado;return !t||t.now_every==null?null:t.now_every<=900?'every '+Math.round(t.now_every/60)+' minutes':'once an hour'};
+ schEvery=()=>{const t=S&&S.tado;return t&&t.sched_every===1?'every night':'once a week'},nowEvery=()=>{const t=S&&S.tado;if(!t||t.now_every==null)return null;if('now_gap' in t&&t.now_gap==null&&t.used!=null)return 'none more today';const m=Math.round(Math.max(t.now_every,t.now_gap||0)/60);return m<55?'about every '+m+' minutes':m<75?'about once an hour':'about every '+(Math.round(m/30)/2)+' hours'};
 function schedBtns(id,readOnly){const E=$('r1SchE');E.innerHTML='';const r=document.createElement('div');r.className='acts';r.style.justifyContent='flex-start';r.style.marginTop='8px';
  if(!readOnly){const bt=document.createElement('button');bt.textContent='Edit';bt.onclick=()=>schedEdit(id);r.appendChild(bt)}
  const rd=document.createElement('button');rd.textContent='Read from tado…';rd.onclick=()=>schedRead(id);r.appendChild(rd);E.appendChild(r)}

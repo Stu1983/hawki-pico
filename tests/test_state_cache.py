@@ -71,7 +71,7 @@ def load_counted(d='.'):
 tado.load_state = load_counted
 cfg = {'tado': {'rt': 'x'}}
 st = {'pending': None, 'err': None, 'at': 5, 'busy': False}
-h = {'tado': tado, 'cfg': cfg, 'tado_st': st, 'time': types.SimpleNamespace(time=lambda: 1796500000), 'weather': types.SimpleNamespace(day_of=lambda t: day[0])}
+h = {'tado': tado, 'cfg': cfg, 'tado_st': st, 'time': types.SimpleNamespace(time=lambda: 1796500000), 'weather': types.SimpleNamespace(day_of=lambda t: day[0], D2000=946684800), 'NOW_KEEP': 5}
 exec(compile(pick(heat, ('tado_view', '_tv', 'now_every', 'sched_every')), 'heat.py', 'exec'), h)
 tv = h['tado_view']
 
@@ -82,7 +82,14 @@ def plain():  # (as it was before: everything from the file, every time)
     return {'on': bool(c.get('rt')), 'pending': None, 'err': st['err'], 'where': st.get('where'), 'at': st['at'], 'busy': st['busy'],
             'rooms': len(s.get('names') or {}), 'days': tado.done_n(s), 'used': s['used'][1] if s['used'][0] == day[0] else 0,
             'budget': tado.budget(s), 'quota': (s.get('quota') or [None])[0], 'now_every': h['now_every'](s), 'sched_every': h['sched_every'](s), 'sched_err': s.get('sched_err'),
-            'filling': bool(c.get('rt')) and bool(tado.plan(dict(s, used=[day[0], 0]), day[0], len(s.get('names') or {}) or 1)[1:])}
+            'filling': bool(c.get('rt')) and bool(tado.plan(dict(s, used=[day[0], 0]), day[0], len(s.get('names') or {}) or 1)[1:]),
+            'now_gap': _gap(s)}
+
+
+def _gap(s):  # (v1.3.191: the paced gap to the next 'now' reading, as heat.now_gap works it out)
+    u = s['used'][1] if s['used'][0] == day[0] else 0
+    left = tado.budget(s) - u - 5
+    return None if left <= 0 else int(max(h['now_every'](s), (946684800 + (day[0] + 1) * 86400 - h['time'].time()) / left))
 
 
 s = real_load()
@@ -115,6 +122,32 @@ try:
 except TypeError:
     pass
 ok(tado.SGEN[0] > n0, 'a save that fails part-way still counts as a change')
+# v1.3.191: now_gap - the usual pace with plenty left, stretched to last to midnight (UTC) when little is, None when none
+s7 = real_load()
+day0 = day[0]
+day[0] = (1796500000 - 946684800) // 86400  # (the pretend clock's own day: the rest of it is what the gap spreads over)
+s7['quota'] = [20000, 19000, 0]  # (the big allowance: 3000 a day here)
+for used_, want in ((17, 'usual'), (2990, 'stretched'), (2995, None), (None, 'unknown')):  # (budget 3000, 5 kept)
+    s7['used'] = [day[0], used_ if used_ is not None else 0]
+    tado.save_state(s7)
+    h['_tv'][0] = None
+    if used_ is None:
+        h['time'] = types.SimpleNamespace(time=lambda: 946688400)
+        dsave, day[0] = day[0], 1
+        h['_tv'][0] = None
+        g = h['tado_view']()
+        day[0] = dsave
+        h['time'] = types.SimpleNamespace(time=lambda: 1796500000)
+        ok(g['now_gap'] is None and g['used'] is None, "the clock not set: no gap claimed")
+        continue
+    g = h['tado_view']()
+    if want == 'usual':
+        ok(g['now_gap'] == 900, 'plenty left: the usual 15 minutes (%s)' % g['now_gap'])
+    elif want == 'stretched':
+        ok(g['now_gap'] > 900 and g['now_gap'] == _gap(s7), 'five left beyond the kept five: stretched to last the day (%s s)' % g['now_gap'])
+    else:
+        ok(g['now_gap'] is None, 'none left beyond the kept five: none more today')
+day[0] = day0
 print('\n%d failed' % fails if fails else '\nall passed')
 h['time'] = types.SimpleNamespace(time=lambda: 946688400)  # (a start before the clock is set: day_of says year 2000)
 day[0] = 1

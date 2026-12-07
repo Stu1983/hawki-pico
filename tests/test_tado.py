@@ -141,9 +141,9 @@ T.tidy(9470, d)
 ok(not os.path.exists(os.path.join(d, 'td_9000.bin')) and not os.path.exists(os.path.join(d, 'tq_9000.bin')) and os.path.exists(os.path.join(d, 'tq_9467.bin')), 'rooms\' 15 minutes older than 31 days go (and the old hourly files)')
 
 s = {'used': [0, 0], 'done': [], 'first': 9500}
-ok(T.plan(s, 9500, 18) == [9499, 9498], 'with 18 rooms: yesterday and the day before (2 x 18 + 1, and 15 kept for the day\'s "now" readings, within 60)')
-s['done'] = T.runs_of([9499, 9498])
-ok(T.plan(s, 9500, 18) == [9497, 9496], 'next: the next days back')
+ok(T.plan(s, 9500, 18) == [9499, 9498, 9497], 'with 18 rooms: yesterday and the two days before (3 x 18 + 1, and 20 kept for the day\'s "now" readings, within 80)')
+s['done'] = T.runs_of([9499, 9498, 9497])
+ok(T.plan(s, 9500, 18) == [9496, 9495, 9494], 'next: the next days back')
 s['done'] = T.runs_of(range(9500 - 31, 9500))
 ok(T.plan(s, 9501, 18) == [9500], 'all filled in: only yesterday')
 s2 = {'used': [9500, 50], 'done': [], 'first': 9500}
@@ -153,7 +153,7 @@ try:
     ok(False, 'tado says next to none left today (other apps on the account): stops')
 except T.Limit:
     ok(True, 'tado says next to none left today (other apps on the account): stops')
-ok(T.budget({'quota': [20000, 8000, 0]}) == 3000 and T.budget({'quota': [100, 90, 0]}) == 60 and T.budget({}) == 60, 'the budget follows tado\'s allowance (60 on the free 100, more on a bigger one)')
+ok(T.budget({'quota': [20000, 8000, 0]}) == 3000 and T.budget({'quota': [100, 90, 0]}) == 80 and T.budget({}) == 80, 'the budget follows tado\'s allowance (80 on the free 100, more on a bigger one)')
 try:
     T.spend({'used': [9500, T.BUDGET]}, 9500)
     ok(False, 'never past the day\'s allowance')

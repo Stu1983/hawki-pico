@@ -154,6 +154,33 @@ exec(compile(ast.Module(hsrc, []), 'heat.py', 'exec'), g2)
 free, big = {'quota': [100, 50, 0]}, {'quota': [20000, 19000, 0]}
 ok(g2['sched_every'](free) == 7 and g2['now_every'](free) == 3600 and g2['sched_every'](big) == 1 and g2['now_every'](big) == 900,
    "free allowance: schedules weekly, rooms hourly; 20,000 a day (a quarter: 3000 here): schedules nightly, rooms every 15 minutes")
+# v1.3.191: the 'now' readings paced to last the day (heat.now_gap): never stopping early when the day's requests run low
+hg = [x for x in ast.parse(src).body if isinstance(x, ast.FunctionDef) and x.name in ('sched_every', 'now_every', 'now_gap') or isinstance(x, ast.Assign) and getattr(x.targets[0], 'id', '') == 'NOW_KEEP']
+g3 = {'tado': TD, 'weather': __import__('weather')}
+exec(compile(ast.Module(hg, []), 'heat.py', 'exec'), g3)
+W = __import__('weather')
+dd = 9800
+mid = W.D2000 + dd * 86400  # (the day's start, UTC)
+ok(g3['now_gap'](dict(free, used=[dd, 20]), mid + 3 * 3600, dd) == 3600, 'free allowance, a day with plenty left: hourly as before')
+ok(g3['now_gap'](dict(big, used=[dd, 100]), mid + 3 * 3600, dd) == 900, '...the big allowance with plenty left: every 15 minutes as before')
+ok(g3['now_gap'](dict(free, used=[dd, TD.BUDGET - 5]), mid + 3600, dd) is None and g3['now_gap'](dict(free, used=[dd, TD.BUDGET]), mid, dd) is None, 'none left beyond the five kept: no reading')
+ok(g3['now_gap'](dict(free, used=[dd - 1, TD.BUDGET - 1]), mid + 60, dd) == 3600, "yesterday's count doesn't hold today's readings back")
+gap = g3['now_gap'](dict(big, used=[dd, 3000 - 68]), mid + 6 * 3600, dd)
+ok(abs(gap - 18 * 3600 / 63) < 1, 'the big allowance after the night fill (68 left at 06:00): every %.0f minutes, so they last to midnight' % (gap / 60))
+# a whole free day with the week's schedules (Stu's 18 rooms): the night's 19 + 18 by 02:30, then the readings to midnight
+for start_used, what in ((19, 'an ordinary night (19 requests)'), (19 + 18 + 1, 'the week\'s schedules and kinds too (38)'), (TD.BUDGET - 22, 'a night that left only 22 (paced)')):
+    st = dict(free, used=[dd, start_used])
+    t, last, times = mid + 2.5 * 3600, 0, []
+    while t < mid + 86400:
+        g_ = g3['now_gap'](st, t, dd)
+        if g_ is not None and t - last >= g_:
+            st['used'][1] += 1
+            last = t
+            times.append(t)
+        t += 60
+    late = max(times) - mid if times else 0
+    ok(st['used'][1] <= TD.BUDGET - 5 and late >= 21 * 3600 and all(b - a <= 2 * 3600 for a, b in zip(times, times[1:])),
+       'a free day after %s: %d readings, the last at %02d:%02d, never more than 2 h apart, %d of %d used' % (what, len(times), late // 3600, late % 3600 // 60, st['used'][1], TD.BUDGET))
 s4 = TD.load_state()
 s4.update(quota=[20000, 19000, NOW[0]], sched_at=t2 - 1, used=[t2, 0], gen='x')  # (the 404 step above made it a V3+ home)
 TD.save_state(s4)

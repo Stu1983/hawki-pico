@@ -159,6 +159,9 @@ def tado_view():
     v = {'on': on, 'pending': p and {'code': p['code'], 'link': p['link'], 'until': p['until']},
          'err': tado_st['err'], 'where': tado_st.get('where'), 'at': tado_st['at'], 'busy': tado_st['busy']}
     v.update(_tv[1])
+    u = v['used']  # (v1.3.191: when the next 'now' reading may come, paced as tado_now paces it - None: none left today)
+    left = None if u is None else v['budget'] - u - NOW_KEEP
+    v['now_gap'] = None if left is None or left <= 0 else int(max(v['now_every'], (weather.D2000 + (today + 1) * 86400 - time.time()) / left))
     return v
 
 
@@ -497,6 +500,21 @@ def now_every(s):
     return 900 if tado.budget(s) >= 500 else 3600
 
 
+NOW_KEEP = 5  # requests a day the 'now' readings never take (a page's request, a login renewed)
+
+
+def now_gap(s, now, today):
+    # seconds until the next 'now' reading: now_every, or longer when the requests left today wouldn't last to the day's
+    # end (UTC midnight, when the count starts again) at that rate - spread over the rest of the day, never stopping
+    # early (v1.3.191: on tado's free 100 a day, the night's day reports and the week's schedules left too few for the
+    # rest of that day, and the readings stopped in the evening; on the big allowance, the night's hours fill left ~63
+    # for ~72 readings). None: none left to spend.
+    left = tado.budget(s) - (s['used'][1] if s['used'][0] == today else 0) - NOW_KEEP
+    if left <= 0:
+        return None
+    return max(now_every(s), (weather.D2000 + (today + 1) * 86400 - now) / left)
+
+
 SCHED_RETRY_S, SCHED_TRIES = 1200, 6  # (rooms whose schedule wasn't read: tried again every 20 minutes, 6 times a day)
 
 
@@ -735,12 +753,13 @@ async def tado_now():
     s = tado.load_state()
     if not s.get('home') or s.get('gen') != 'x':
         return
-    today = weather.day_of(time.time())
-    every = now_every(s)
-    last = max((tado_st.get('now') or (0,))[0], tado_st.get('now_try') or 0)
-    if time.time() - last < every:
+    now = time.time()
+    today = weather.day_of(now)
+    every = now_gap(s, now, today)
+    if every is None:
         return
-    if tado.budget(s) - (s['used'][1] if s['used'][0] == today else 0) < 5:
+    last = max((tado_st.get('now') or (0,))[0], tado_st.get('now_try') or 0)
+    if now - last < every:
         return
     tried, tado_st['now_try'] = tado_st.get('now_try'), int(time.time())  # (the attempt counts: one that fails waits a whole
     await web_quiet()                      # period, as one that works; the readings keep the time tado gave them)
