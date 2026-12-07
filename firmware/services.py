@@ -608,6 +608,9 @@ async def price_task():
                         price_state['hwait'] = 7 * 86400  # (a copy that still leaves a gap: wait for the next one)
                     except Exception as ex:
                         print('price history err', ex)
+                    import sys
+                    updater = None  # (this task never returns: its own name for the module would keep it, and the next
+                    sys.modules.pop('updater', None)  # check load a second copy, Codex). Loaded for its fetch only
                     gc.collect()
         except Exception as ex:
             print('price task', ex)

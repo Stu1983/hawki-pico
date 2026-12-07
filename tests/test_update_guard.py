@@ -8,7 +8,7 @@ import ast, asyncio, os, sys, types
 
 src = open(os.path.join(os.path.dirname(__file__), '..', 'firmware', 'core.py')).read()
 tree = ast.parse(src)
-names = ('_Req', '_Resp', '_Resp2', 'web_ok', 'update_guard', 'wifi_said', 'wifi_dbg', 'wifi_try', 'wifi_err')
+names = ('_Req', '_Resp', '_Resp2', 'web_ok', 'update_guard', '_commit', 'updater_done', 'wifi_said', 'wifi_dbg', 'wifi_try', 'wifi_err')
 fails = 0
 
 
@@ -40,7 +40,8 @@ def run(handle, wifi=True):
          'mono_s': lambda: clock[0],
          'update_info': lambda fresh=False: {'pending': fresh}, 'wlan': types.SimpleNamespace(isconnected=lambda: wifi),
          'cfg': {'ssid': 'home'}, 'machine': types.SimpleNamespace(reset=lambda: (_ for _ in ()).throw(Reset())),
-         'handle': handle, 'restart': lambda: (_ for _ in ()).throw(Reset()), 'wifi_dbg': list(DBG), 'wifi_try': [len(DBG) and 28], 'wifi_err': [None, 0], '_ff': [1, 0], 'drop_pages': lambda: None}
+         'handle': handle, 'restart': lambda: (_ for _ in ()).throw(Reset()), 'wifi_dbg': list(DBG), 'wifi_try': [len(DBG) and 28], 'wifi_err': [None, 0], '_ff': [1, 0], 'drop_pages': lambda: None,
+         'with_room': lambda f, *a: f(*a), 'sys': sys, 'gc': types.SimpleNamespace(collect=lambda: None)}
     exec(compile(ast.Module([n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and n.name in names], []),
                  'app.py', 'exec'), g)
     try:

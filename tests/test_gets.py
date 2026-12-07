@@ -35,7 +35,8 @@ class Updater:
 import sys
 sys.modules['updater'] = Updater
 g = {'mono_s': lambda: clock[0], 'with_room': lambda f, *a: f(*a), 'VERSION': '1.2.53', 'manifest': [None],
-     'gc': __import__('gc'), 'cfg': {'pin': 'x'}, 'authed': lambda a: a == 'good', 'on_ap': lambda p: p.startswith('192.168.4.')}
+     'gc': __import__('gc'), 'cfg': {'pin': 'x'}, 'authed': lambda a: a == 'good', 'on_ap': lambda p: p.startswith('192.168.4.'),
+     'updater_done': lambda: None}  # (the stand-in stays for every check here: tests/test_lazy_updater.py has the letting go)
 exec(compile(ast.Module([n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in names
                          or isinstance(n, ast.Assign) and any(getattr(t, 'id', '') in names for t in n.targets)], []),
              'app.py', 'exec'), g)

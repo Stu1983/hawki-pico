@@ -2774,6 +2774,7 @@ def update_check(fresh):
     except Exception as ex:
         manifest[0] = None
         res = {'current': VERSION, 'error': str(ex) or repr(ex)}
+    updater_done()
     gc.collect()
     upd_cache[0], upd_cache[1] = res, mono_s()
     return dict(res, age=0)
@@ -2887,6 +2888,11 @@ async def web_ok(secs=30):
     return w.lines == [b'HTTP/1.1 200', b'HTTP/1.1 200']
 
 
+def _commit():
+    import updater
+    return updater.commit()
+
+
 async def update_guard():
     # Confirm a fresh update once it has run for 2 minutes with Wi-Fi up (or no Wi-Fi set up yet) AND its web
     # pages work: a version that imports and joins the Wi-Fi but whose page is broken could never be updated again
@@ -2899,9 +2905,10 @@ async def update_guard():
                 updater.tidy()
         except Exception as ex:
             print('tidy err', ex)
+        updater_done()
         return
-    import updater
-    why, t0 = 'no Wi-Fi after the update', mono_s()
+    why, t0 = 'no Wi-Fi after the update', mono_s()  # (updater.py loaded only to confirm, not held through the 10
+    # minutes: a check meanwhile would let go of the copy in cache and load a second one, Codex)
     while mono_s() - t0 < 600:  # (10 minutes by the clock: slow checks can't stretch it)
         await asyncio.sleep(10)
         if mono_s() - t0 >= 120 and (wlan.isconnected() or not cfg.get('ssid')):
@@ -2911,7 +2918,14 @@ async def update_guard():
                 print('web check err', repr(ex))
                 good = False
             if good:
-                print('update confirmed', updater.commit())
+                try:
+                    print('update confirmed', with_room(_commit))
+                except Exception as ex:  # (loaded now, not at the start: short of memory even after making room,
+                    print('commit err', repr(ex))  # it is tried again in 10 s, never left unconfirmed for good)
+                    updater_done()
+                    gc.collect()
+                    continue
+                updater_done()
                 if not update_info(True)['pending']:
                     drop_pages()
                 _ff[0] = None  # (the free flash counted again: the old version's backups just went, 168 KB for v1.3.154)
@@ -2925,6 +2939,14 @@ async def update_guard():
 
 
 manifest = [None]
+
+
+def updater_done():
+    """updater.py let go once a check, an install that failed or an update's confirmation is over: loaded only for
+    those (8.5 KB of the heap held for good otherwise, measured on the Pico 2026-12-07: imported by the first check
+    or the guard after every update, and kept). The next use loads it again; the manifest a check found is kept on
+    its own (manifest[0])."""
+    sys.modules.pop('updater', None)
 
 
 _nk = {}  # name -> its key: worked out once a name (a tuple a character, 1.8 KB and 8 ms for two tanks at every state)
@@ -3871,6 +3893,7 @@ async def boot_install(w):
         if is_oom(ex):
             why = 'not enough memory even after restarting'
         leave_note('upd.last', {'ok': False, 'from': VERSION, 'to': v, 'id': w.get('id'), 'reason': why[:200], 'stage': 'install'})
+        updater_done()
         gc.collect()
         return False
     restart()

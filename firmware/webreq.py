@@ -21,7 +21,7 @@ NAMES = ('BOOT', 'BadRequest', 'CACHE_V', 'HOSTNAME', 'ICON_PATHS', 'KA_IDLE_MS'
          'send_file', 'send_page', 'send_parts', 'send_state', 'send_stream', 'set_boiler', 'set_delivery',
          'set_forecast', 'set_location', 'set_mqtt', 'set_notify', 'set_pin', 'set_price', 'set_share', 'set_tank',
          'start_scan', 'state', 'tado', 'tado_call', 'tado_sched_read', 'tado_sched_set', 'tado_st', 'tado_view',
-         'takes_gzip', 'try_login', 'unset', 'update_check', 'update_info', 'wd_hold', 'weather', 'with_room',
+         'takes_gzip', 'try_login', 'unset', 'update_check', 'update_info', 'updater_done', 'wd_hold', 'weather', 'with_room',
          'wlan', 'wx_view')
 
 
@@ -499,9 +499,11 @@ async def serve1(r, w, me, buf, again):
             m = manifest[0] if manifest_fresh() else with_room(updater.check, VERSION)['manifest']
             if want and m['version'] != want:  # (a newer release since the page showed it: never install unseen)
                 installing[0] = False
+                updater_done()
                 return await send(w, 409, json.dumps('Version %s is out now: check for updates again' % m['version']))
             if updater.vtuple(m['version']) <= updater.vtuple(VERSION):
                 installing[0] = False
+                updater_done()
                 return await send(w, 400, json.dumps('Already up to date'))
             make_room()
             wd_hold[0] += 1
@@ -512,6 +514,7 @@ async def serve1(r, w, me, buf, again):
                 wd_hold[0] -= 1
                 ph_off(12)
         except Exception as ex:
+            updater_done()
             gc.collect()
             installing[0] = False  # updater.install() undoes its own half-done swap
             # out of memory even after making room: the heap is in pieces (see note_oom). Restart, and install

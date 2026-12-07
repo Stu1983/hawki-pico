@@ -55,7 +55,8 @@ g = {**__import__('_phstub').STUB, 'time': T, 'asyncio': types.SimpleNamespace(s
      'print': lambda *a: None, 'make_room': lambda: log.append('room'), 'restart': restart, 'BOOT': 9,
      'VERSION': '1.3.0', 'boot_why': None, 'manifest_fresh': lambda: False, 'wd_hold': [0],
      'net_restart': [False], 'alert_redo': [None], 'mode_of': lambda t: t.get('mode') or 'use', 'listener': types.SimpleNamespace(s={}), 'hawki': {},
-     'reading': lambda t, mm: (1300 - mm, None), 'reserve_of': lambda t: 200, 'net_trial': [False], 'wlan': types.SimpleNamespace(isconnected=lambda: True)}
+     'reading': lambda t, mm: (1300 - mm, None), 'reserve_of': lambda t: 200, 'net_trial': [False], 'wlan': types.SimpleNamespace(isconnected=lambda: True),
+     'updater_done': lambda: None}  # (the stand-in updater stays: tests/test_lazy_updater.py has the letting go)
 exec(compile(ast.Module([n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and n.name in names
                          or isinstance(n, ast.Assign) and any(getattr(t, 'id', '') in names for t in n.targets)], []), 'app.py', 'exec'), g)
 missing = [n for n in names if n not in g]
