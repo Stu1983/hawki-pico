@@ -201,7 +201,7 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);co
 <h2><a href="#rooms" onclick="roomOpen(null);return false" style="color:inherit">‹ Rooms</a> · <span id="r1Name"></span></h2>
 <div class="card">
  <div class="st" id="r1S"></div>
- <div class="st" id="r1H"><div><div class="k">Warms up</div><div class="v">…</div><div class="n">&nbsp;</div></div><div><div class="k">Loses heat</div><div class="v">…</div><div class="n">&nbsp;</div></div><div><div class="k">Oil, last 30 days</div><div class="v">…</div><div class="n">&nbsp;</div></div></div>
+ <div class="st" id="r1H"><div><div class="k">Warms up</div><div class="v">…</div><div class="n">&nbsp;</div></div><div><div class="k">Loses heat</div><div class="v">…</div><div class="n">&nbsp;</div></div><div><div class="k">Oil, last 30 days</div><div class="v">…</div><div class="n">&nbsp;</div></div><div><div class="k">Reaches its target</div><div class="v">…</div><div class="n">&nbsp;</div></div></div>
  <div class="mut" style="margin-bottom:4px">Temperature against its target</div>
  <svg id="cr1" viewBox="0 0 640 200" role="img" aria-label="The room's temperature and its target over the days chosen"></svg>
  <svg id="cr2" viewBox="0 0 640 60" role="img" aria-label="When the room called for heat, at any level"></svg>
@@ -556,6 +556,24 @@ function roomHeat(q,wx){const n=q.T.length,ts=[],Tv=[],Gv=[],Cv=[];let gi=0,ci=0
    if(ok){const om=s/(j-a+1),la=Tv[a]-om,lb=Tv[j]-om,h=(ts[j]-ts[a])/3600;if(la>=4&&lb>=2&&h>0){num+=Math.log(la/lb);den+=h;kN++}}}
   i=j+1}
  return {up:dur?rise/dur:null,upN,k:den?num/den:null,kH:den,kN}}
+/* each time the schedule raised the room's target by 1.5° or more with the room more than 0.3° below it: did it get
+   within 0.3° before the target changed again or heating went off (or within 4 hours), and how long it took.
+   Temperatures and targets only, never the call levels, so rooms of every kind compare (Stu, v1.3.151). A time whose
+   outcome the readings can't tell (they stop; a miss with temperatures missing on the way): left out.
+   -> {n: times counted, ok: times reached, med: median minutes of those reached, or null} */
+function roomReach(q){const ts=[],Tv=[],Gv=[],Ov=[];let gi=0;
+ for(const [t,T] of q.T){while(gi<q.G.length&&q.G[gi][2]<=t)gi++;const hg=gi<q.G.length&&q.G[gi][0]<=t,g=hg?q.G[gi][1]:255;ts.push(t);Tv.push(T);Gv.push(g===255?null:g/4-10);Ov.push(hg&&g===255)}  /* (Ov: heating switched off by the schedule, as against no target known) */
+ let n=0,ok=0;const mins=[];
+ for(let i=1;i<ts.length;i++){if(ts[i]!==ts[i-1]+900||Gv[i]==null||Gv[i-1]==null||Gv[i]-Gv[i-1]<1.5||Tv[i]==null||Tv[i]>=Gv[i]-0.3)continue;
+  const g=Gv[i];let r=null,gap=false;
+  for(let j=i;;j++){if(j>i&&(j>=ts.length||ts[j]!==ts[j-1]+900)){r=undefined;break}  /* (the readings stop: not known) */
+   if(Ov[j]){r=false;break}if(Gv[j]==null){r=undefined;break}  /* (switched off before it got there: missed; no target known: not known) */
+   if(Gv[j]!==g){r=false;break}if(Tv[j]==null){gap=true}else if(Tv[j]>=g-0.3){r=(j-i)*15;break}if(j-i>=16){r=false;break}}
+  if(r===undefined||r===false&&gap)continue;n++;if(r!==false){ok++;mins.push(r)}}  /* (missed with readings missing on the way: it may have got there unseen, left out) */
+ mins.sort((a,b)=>a-b);return {n,ok,med:mins.length?mins[mins.length>>1]:null}}
+function reachTile(R){if(!R)return['Reaches its target','–','no readings for\nthe last month'];if(!R.n)return['Reaches its target','–','no rise of its target\nto judge, last month'];
+ const m=R.med,mt=m==null?null:m<60?m+' min':Math.floor(m/60)+'h '+String(m%60).padStart(2,'0')+'m';
+ return['Reaches its target',R.ok+' of '+R.n,'times its target rose,\nlast month'+(mt?'\ntypically in '+mt:'')]}
 async function drawOil(){const box=$('rmOil');if(!box)return;if(!box.dataset.n){box.style.minHeight=Math.max(120,30*new Set(Object.keys(TD.n).concat(TD.r.map(r=>String(r[1])))).size)+'px';box.dataset.n=1}
  const nd=+rangeRow('rmOil',['7','30','90','365'],'30',drawOil),OH=await roomsHours();if(!BL){return}
  if(!Object.keys(OH).length){box.innerHTML='<div class="empty">Needs tado\'s room hours (read each night) and the burner\'s hours (Config → Forecast → Boiler).</div>';lines('rmOilN',[]);return}
@@ -611,7 +629,7 @@ async function roomHeatShow(id){const all=await roomsHeat();if(ROOM!==id)return;
  const nth=p=>nthOf(p+1);
  const OH=await roomsHours();if(ROOM!==id)return;
  tiles2('r1H',[['Warms up',h&&h.up!=null?h.up.toFixed(1)+' °C/h':'–',h&&h.up!=null?'while heating\n'+h.upN+' spells, last month':'no heat-up of 45 min\nin the last month'],
-  ['Loses heat',lossOK(h)?(10*h.k).toFixed(2)+' °C/h':'–',lossOK(h)?'per 10° over outside'+(pos>=0&&rk.length>1?'\n'+(pos===0?'fastest':nth(pos)+' fastest')+' of '+rk.length+' rooms':''):'too few spells without\nheat yet'],oilTile(id,OH)])}
+  ['Loses heat',lossOK(h)?(10*h.k).toFixed(2)+' °C/h':'–',lossOK(h)?'per 10° over outside'+(pos>=0&&rk.length>1?'\n'+(pos===0?'fastest':nth(pos)+' fastest')+' of '+rk.length+' rooms':''):'too few spells without\nheat yet'],oilTile(id,OH),reachTile(RQ[id]&&RQ[id].T.length?roomReach(RQ[id]):null)])}
 function nthOf(n){const s=['th','st','nd','rd'],v=n%100;return n+(s[(v-20)%10]||s[v]||s[0])}  /* (1st, 2nd, 3rd, 4th ... 11th, 12th, 13th, 21st) */
 /* a note as lines: each fact on its own line with a leading dot (nulls left out) */
 function lines(id,L){factLines($(id),L)}
