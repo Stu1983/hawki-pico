@@ -14,7 +14,7 @@ def ok(c, m):
 
 
 src = open(os.path.join(os.path.dirname(__file__), '..', 'firmware', 'heat.py')).read()
-keep = [x for x in ast.parse(src).body if isinstance(x, (ast.AsyncFunctionDef, ast.FunctionDef)) and x.name in ('tado_sched', 'sched_every')]
+keep = [x for x in ast.parse(src).body if isinstance(x, (ast.AsyncFunctionDef, ast.FunctionDef)) and x.name in ('tado_sched', 'sched_every', 'tado_sched_retry', '_sched_keep') or isinstance(x, ast.Assign) and ('SCHED_RETRY_S' in ast.dump(x.targets[0]) or '_sedit' in ast.dump(x.targets[0]))]
 os.chdir(tempfile.mkdtemp())
 ROOMS = [str(i) for i in range(1, 19)]
 OLD = dict((r, [['MONDAY', '00:00', '24:00', 10.0 + int(r)]]) for r in ROOMS)
@@ -60,7 +60,8 @@ tdm = types.SimpleNamespace(**{k: getattr(TD, k) for k in dir(TD) if not k.start
 tdm.Session, tdm.sched_pick = Sess, pick
 tl = types.SimpleNamespace(take=lambda: tl.n.append(1), n=[])
 g = {'tado': tdm, 'tado_get': tado_get, 'web_quiet': web_quiet, 'gc': types.SimpleNamespace(collect=lambda: None), 'json': json, 'os': os,
-     'asyncio': types.SimpleNamespace(sleep=lambda n: web_quiet()), 'tlsres': tl}
+     'asyncio': types.SimpleNamespace(sleep=lambda n: web_quiet()), 'tlsres': tl, 'tado_st': {}, 'time': types.SimpleNamespace(time=lambda: CLK[0])}
+CLK = [10 ** 9]
 exec(compile(ast.Module(keep, []), 'heat.py', 'exec'), g)
 saved = []
 tdm.save_state = lambda s: saved.append(dict(s))
@@ -130,6 +131,65 @@ fail[0] = {'30'}
 asyncio.run(g['tado_sched'](s, 100))
 f = json.load(open(TD.SCHED))
 ok(set(f) == {'1', '_kinds'}, 'rooms tado no longer has go; a new room not read yet has nothing to keep')
+# v1.3.163: the rooms not read are tried again later (every 20 minutes, 6 times a day), only those, sched_at untouched
+st_file = {}
+tdm.load_state = lambda: json.loads(json.dumps(st_file['s']))
+tdm.save_state = lambda s: st_file.__setitem__('s', json.loads(json.dumps(s)))
+with open(TD.SCHED, 'w') as fh:
+    json.dump(OLD, fh)
+fail[0] = set(ROOMS[6:])
+s = {'names': dict((r, 'Room ' + r) for r in ROOMS), 'gen': 'x', 'home': 1, 'used': [100, 0], 'sched_at': 0}
+asyncio.run(g['tado_sched'](s, 100))
+ok(st_file['s']['sched_left'] == ROOMS[6:] and st_file['s']['sched_at'] == 100, 'the night: 12 not read, kept to try again')
+calls.clear(); fail[0] = set(ROOMS[10:])
+CLK[0] += 1300
+asyncio.run(g['tado_sched_retry'](100))
+ok([c[1] for c in calls] == ROOMS[6:], 'tried again: only the rooms not read')
+f = json.load(open(TD.SCHED))
+ok(all(f[r][0][3] == 20.0 for r in ROOMS[:10]) and all(f[r] == OLD[r] for r in ROOMS[10:]) and len([k for k in f if k != '_kinds']) == 18,
+   '...the 4 read now saved, the rest still kept as they were')
+ok(st_file['s']['sched_left'] == ROOMS[10:] and st_file['s']['sched_at'] == 100 and st_file['s']['sched_tries'] == [100, 1], '...the rest left for next time, sched_at untouched, one try counted')
+calls.clear()
+CLK[0] += 600
+asyncio.run(g['tado_sched_retry'](100))
+ok(not calls, 'not again within 20 minutes')
+for k in range(8):
+    CLK[0] += 1300
+    asyncio.run(g['tado_sched_retry'](100))
+ok(st_file['s']['sched_tries'] == [100, 6] and len(calls) == 5 * 8, '6 tries a day at most (%d requests)' % len(calls))
+calls.clear(); fail[0] = set()
+CLK[0] += 1300
+asyncio.run(g['tado_sched_retry'](101))
+ok(len(calls) == 8 and 'sched_left' not in st_file['s'] and st_file['s']['sched_err'] is None and all(json.load(open(TD.SCHED))[r][0][3] == 20.0 for r in ROOMS),
+   'a new day: tried again, all read, nothing left, no error')
+calls.clear(); CLK[0] += 1300
+asyncio.run(g['tado_sched_retry'](101))
+ok(not calls, 'nothing left: no requests')
+# Codex: a retry of some rooms, all read, the old file not readable: never written with those rooms alone
+with open(TD.SCHED, 'w') as fh:
+    json.dump(OLD, fh)
+st_file['s'] = dict(st_file['s'], sched_left=['2'])
+mem[0] = True; CLK[0] += 1300; calls.clear()
+asyncio.run(g['tado_sched_retry'](102))
+mem[0] = False
+ok(json.load(open(TD.SCHED)) == OLD and st_file['s']['sched_left'] == ['2'], 'a retry read, the old file unreadable: file untouched, the room left for next time')
+# a room changed from the page while the read was on: the page's version stays
+g['time'] = types.SimpleNamespace(time=lambda: CLK[0])
+def tg2(host, path, s, today, sess=None):
+    rid = path.split('/')[4]
+    if rid == '1':
+        g['_sedit'][0] += 1; g['_sedit']['1'] = g['_sedit'][0]  # (written from the page now)
+    return tado_get(host, path, s, today, sess)
+g['tado_get'] = tg2
+OLD2 = dict(OLD); OLD2['1'] = [['MONDAY', '00:00', '24:00', 5.0]]
+with open(TD.SCHED, 'w') as fh:
+    json.dump(OLD2, fh)
+s = {'names': dict((r, 'Room ' + r) for r in ROOMS), 'gen': 'x', 'home': 1, 'used': [100, 0], 'sched_at': 0}
+asyncio.run(g['tado_sched'](s, 103))
+f = json.load(open(TD.SCHED))
+ok(f['1'] == OLD2['1'] and f['2'][0][3] == 20.0, 'a room written from the page during the read keeps what the page wrote')
+g['tado_get'] = tado_get
+ok(g['_sedit'][0] == 1, 'counted, not timed')
 hs = open(os.path.join(os.path.dirname(__file__), '..', 'firmware', 'heat.py')).read()
 ok("'sched_err': s.get('sched_err')" in hs, "the tado view shows sched_err")
 print('all passed' if not fails else '%d failed' % fails)

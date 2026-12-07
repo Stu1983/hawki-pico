@@ -13,7 +13,7 @@ def ok(c, m):
 
 
 src = open(os.path.join(os.path.dirname(__file__), '..', 'firmware', 'heat.py')).read()  # (the tado tasks: moved out of core.py in v1.3.61)
-keep = [x for x in ast.parse(src).body if isinstance(x, ast.AsyncFunctionDef) and x.name in ('tado_get_q', 'tado_fetch', '_days', 'tado_q_fill', 'tado_sched', 'tado_kinds', 'tado_hours_fill', 'tado_rooms') or isinstance(x, ast.FunctionDef) and x.name in ('sched_every', 'now_every', 'fill_hour', 'now_keep') or isinstance(x, ast.Assign) and getattr(x.targets[0], 'id', '') in ('NOWF', 'NIGHT_GAP', 'HOURS_FILL_DAYS', 'HOURS_FILL_EVERY', 'HOURS_FILL_UTC')]
+keep = [x for x in ast.parse(src).body if isinstance(x, ast.AsyncFunctionDef) and x.name in ('tado_get_q', 'tado_fetch', '_days', 'tado_q_fill', 'tado_sched', 'tado_kinds', 'tado_hours_fill', 'tado_rooms') or isinstance(x, ast.FunctionDef) and x.name in ('sched_every', 'now_every', 'fill_hour', 'now_keep') or isinstance(x, ast.Assign) and getattr(x.targets[0], 'id', '') in ('NOWF', 'NIGHT_GAP', 'HOURS_FILL_DAYS', 'HOURS_FILL_EVERY', 'HOURS_FILL_UTC', '_sedit')]
 Z = lambda t: '%04d-%02d-%02dT%02d:%02d:%02d.000Z' % time.gmtime(t)[:6]
 NOW = [calendar.timegm((2026, 12, 5, 3, 0, 0))]
 D2000 = 946684800

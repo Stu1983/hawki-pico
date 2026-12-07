@@ -497,19 +497,24 @@ def now_every(s):
     return 900 if tado.budget(s) >= 500 else 3600
 
 
-async def tado_sched(s, today):
+SCHED_RETRY_S, SCHED_TRIES = 1200, 6  # (rooms whose schedule wasn't read: tried again every 20 minutes, 6 times a day)
+
+
+async def tado_sched(s, today, only=None):
     # each room's schedule, every sched_every days (a request a room), over one kept-open connection (v1.3.162: a new
     # secure connection a room, at 2 am with the Pico's memory in pieces, failed after 4 rooms of 18, and the file was
     # written with those 4 alone: 14 rooms lost their schedules till the next night). A room not read keeps the one
     # it had; with a room not read, the file isn't touched if its old one can't be read.
-    if today - (s.get('sched_at') or 0) < sched_every(s) or s.get('gen') != 'x':
+    # only: just these rooms, again (the ones not read last time: tado_sched_retry), sched_at left as it is.
+    if s.get('gen') != 'x' or only is None and today - (s.get('sched_at') or 0) < sched_every(s):
         return
-    if tado.budget(s) - (s['used'][1] if s['used'][0] == today else 0) < len(s['names']) + 10:
+    rooms = sorted((r for r in (only if only is not None else s['names']) if r in s['names']), key=int)
+    if not rooms or tado.budget(s) - (s['used'][1] if s['used'][0] == today else 0) < len(rooms) + 10:
         return
-    out, bad = {}, []
+    out, bad, left, t0 = {}, [], [], _sedit[0]
     sess = tado.Session(tado.HOPS)
     try:
-        for rid in sorted(s['names'], key=int):
+        for rid in rooms:
             await web_quiet()
             try:
                 out[rid] = tado.sched_parse(tado_get(tado.HOPS, '/homes/%d/rooms/%s/schedule' % (s['home'], rid), s, today, sess))
@@ -518,28 +523,59 @@ async def tado_sched(s, today):
             except Exception as ex:
                 print('tado schedule', rid, repr(ex))
                 bad.append('%s: %s' % (rid, (str(ex) or repr(ex))[:60]))
+                left.append(rid)
             gc.collect()
             await asyncio.sleep(1)  # (the pages answered between requests: 18 in a row held them up for half a minute)
     finally:
         sess.close()
         tlsres.take()
-    s['sched_err'] = ('%d of %d rooms not read (%s)' % (len(bad), len(s['names']), bad[0])) if bad else None
+    s['sched_err'] = ('%d of %d rooms not read (%s)' % (len(bad), len(rooms), bad[0])) if bad else None
+    for r in [r for r in out if _sedit.get(r, 0) > t0]:
+        del out[r]  # (changed from the page meanwhile: what it wrote stays, not this older read)
     if out:
         try:
             old = tado.sched_pick(['_kinds'] + [r for r in s['names'] if r not in out])  # (as they were)
         except MemoryError:
             old = None
-        if old is None and not bad:
+        if old is None and all(r in out for r in s['names']):
             old = {}  # (the old file unreadable, but every room was read: nothing of it needed)
-        if old is not None:
+        if old is None:
+            left = rooms  # (nothing saved: all of them again later)
+        else:
             for k, v in old.items():
                 if k not in out and (k != '_kinds' or (isinstance(v, dict) and v)):
                     out[k] = v
             with open(tado.SCHED + '.tmp', 'w') as f:
                 json.dump(out, f)
             os.rename(tado.SCHED + '.tmp', tado.SCHED)
-    s['sched_at'] = today  # (tried this week, whatever came of it: never a request a room every night)
+    if left:
+        s['sched_left'] = left  # (tried again later: tado_sched_retry)
+    else:
+        s.pop('sched_left', None)
+    if only is None:
+        s['sched_at'] = today  # (tried this week, whatever came of it: never a request a room every night)
     tado.save_state(s)
+
+
+async def tado_sched_retry(today):
+    # the rooms whose schedule the night's read missed (out of memory, a dropped connection): again every 20 minutes
+    # from tado_task, SCHED_TRIES times a day at most (v1.3.163: at 04:39 on 2026-12-07, 12 of 18 still failed for
+    # memory with tado's fill on; later, with memory free, they come)
+    now = time.time()
+    if now - (tado_st.get('sretry_at') or 0) < SCHED_RETRY_S:
+        return
+    tado_st['sretry_at'] = now
+    s = tado.load_state()
+    if not s.get('sched_left'):
+        return
+    n = s.get('sched_tries') or [today, 0]
+    if n[0] != today:
+        n = [today, 0]
+    if n[1] >= SCHED_TRIES:
+        return
+    s['sched_tries'] = [today, n[1] + 1]
+    tado.save_state(s)
+    await tado_sched(s, today, s['sched_left'])
 
 
 def tado_post(host, path, body, s, today):
@@ -561,13 +597,29 @@ def tado_post(host, path, body, s, today):
     return st
 
 
+_sedit = {0: 0}  # room -> the count (key 0) when its schedule was last written from the page: tado_sched never puts an
+#                 older read over it (a count, not the clock: the clock can be set back by NTP meanwhile)
+
+
 def _sched_keep(room, sc):
     # one room's schedule into sched.json (the other rooms and the rooms' kinds as they were)
+    _sedit[0] += 1
+    _sedit[room] = _sedit[0]
     try:
-        with open(tado.SCHED) as f:
-            allr = json.load(f)
-    except (OSError, ValueError):
+        f = open(tado.SCHED)
+    except OSError as ex:
+        if ex.args and ex.args[0] == 2:
+            f = None  # (no file yet)
+        else:
+            raise  # (there but not readable: never written with this room alone)
+    if f is None:
         allr = {}
+    else:
+        with f:
+            try:
+                allr = json.load(f)
+            except ValueError:
+                allr = {}  # (broken beyond use: this room starts it again)
     allr[room] = sc
     with open(tado.SCHED + '.tmp', 'w') as f:
         json.dump(allr, f)
@@ -582,6 +634,8 @@ class SchedError(OSError):
 
 
 def _sched_drop(room):
+    _sedit[0] += 1
+    _sedit[room] = _sedit[0]
     # one room's kept schedule forgotten: written but not read back, so the copy here may be stale (read again shows it)
     try:
         with open(tado.SCHED) as f:
@@ -794,6 +848,14 @@ async def tado_task():
                                 sess.close()
                             tlsres.take()
                             tado_st['busy'] = False
+            if c.get('rt') and not tado_st['pending'] and not tado_st['busy'] and wlan.isconnected() and now > 1.7e9 and tado_st['ran'] == today:
+                tado_st['busy'] = True
+                try:
+                    await tado_sched_retry(today)
+                except Exception as ex:
+                    print('tado schedule again', repr(ex))
+                finally:
+                    tado_st['busy'] = False
             if (c.get('rt') and not tado_st['pending'] and wlan.isconnected() and now > 1.7e9 and tado_st['ran'] != today
                     and (time.gmtime(now)[3] >= 2 or tado_st['ran'] is None or tado_st.get('again'))
                     and now >= (tado_st.get('again') or 0)):

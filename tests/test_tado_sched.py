@@ -46,7 +46,7 @@ for why, day, bl in (('a day tado X has no single request for', 'MONDAY_TO_FRIDA
 
 # heat.tado_sched_set, its requests stood in for
 src = open(os.path.join(os.path.dirname(__file__), '..', 'firmware', 'heat.py')).read()
-keep = [x for x in ast.parse(src).body if isinstance(x, (ast.AsyncFunctionDef, ast.FunctionDef)) and x.name in ('tado_sched_set', 'tado_sched_read', '_sched_keep', '_sched_drop') or isinstance(x, ast.Assign) and getattr(x.targets[0], 'id', '') == 'DAY3' or isinstance(x, ast.ClassDef) and x.name == 'SchedError']
+keep = [x for x in ast.parse(src).body if isinstance(x, (ast.AsyncFunctionDef, ast.FunctionDef)) and x.name in ('tado_sched_set', 'tado_sched_read', '_sched_keep', '_sched_drop') or isinstance(x, ast.Assign) and getattr(x.targets[0], 'id', '') in ('DAY3', '_sedit') or isinstance(x, ast.ClassDef) and x.name == 'SchedError']
 NOW = [calendar.timegm((2026, 12, 5, 12, 0, 0))]
 posted, fail_on = [], [None]
 HAVE = {'MONDAY': DAY}
@@ -176,7 +176,7 @@ for why, arg in (('no rooms', []), ('rooms it does not have', ['77'])):
         ok(TD.load_state()['used'][1] == 2, 'refused with nothing sent: ' + why)
 # v1.3.136: the night's read of every schedule keeps the rooms' kinds without loading the old file whole (on the Pico
 # that ran out of memory with the new schedules in hand: heat.py's json.load, 43 KB free)
-keep2 = [x for x in ast.parse(src).body if isinstance(x, (ast.AsyncFunctionDef, ast.FunctionDef)) and x.name in ('tado_sched', 'sched_every')]
+keep2 = [x for x in ast.parse(src).body if isinstance(x, (ast.AsyncFunctionDef, ast.FunctionDef)) and x.name in ('tado_sched', 'sched_every') or isinstance(x, ast.Assign) and getattr(x.targets[0], 'id', '') == '_sedit']
 
 
 async def _quiet():
