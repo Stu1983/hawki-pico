@@ -1473,6 +1473,15 @@ def quota(head):
 
 # ---------- talking to tado ----------
 CA = 'ca_tado.pem'  # (tado's servers: Amazon Root CA 1 and 3 only: less to parse, smaller blocks of memory needed)
+# and, since v1.3.180, Amazon ECDSA 256 M01: the intermediate login.tado.com's certificate is signed by. mbedtls stops at
+# the first certificate it trusts, so with M01 trusted the login's chain costs one ECDSA check instead of two: measured
+# on the Pico (a fresh context each time, the two lists taken in turn, same chain), its handshake 5.08 -> 3.93 s, held
+# up the whole time (the login is renewed for every read of the rooms, so every 15 minutes). +1.6 KB in the kept
+# context (all four of Amazon's ECDSA M01-M04 would be +6.5 KB). A login certificate from another intermediate still
+# checks out against Root CA 3, as before, only not faster. What it changes (Codex, reproduced with mbedtls 3.6.6): a
+# leaf signed by M01 is taken without the server's copy of M01 being checked against the root (no certificate can be
+# made without M01's own key; revocation was never checked here: no CRLs). M01 runs out 2030-08-23: take it out by then
+# (an expired trusted M01 is picked before a renewed one the server sends, and fails).
 
 
 def _make_ctx():
