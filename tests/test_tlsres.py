@@ -409,7 +409,7 @@ ok(tlsres._room(c) is False, 'where free memory cannot be asked (not a Pico): no
 tlsres.gc = real_gc
 ok(38000 <= ROOM <= 48000, 'ROOM is what was measured on the Pico: fine with 39 KB after the buffers, refused with 34 KB (%d)' % ROOM)
 for n_, want in (('updater.py', 'tlsres.wrap(ctx, s, HOST, tlsres.ROOM)'), ('notify.py', 'tlsres.wrap(ctx, s, host, tlsres.ROOM)'), ('share.py', 'tlsres.wrap(ctx, s, host, tlsres.ROOM)'),
-                 ('weather.py', 'tlsres.wrap(_ctx(host), s, host, _need(host))'), ('tado.py', "__import__('tlsres').opened(self)")):
+                 ('weather.py', "tlsres.wrap(ctx, s, host, 0 if name == CA_WX else tlsres.ROOM)"), ('tado.py', "__import__('tlsres').opened(self)")):
     ok(want in open(os.path.join(fw, n_)).read(), '%s: %s' % (n_, want))
 # v1.3.135: the set-up itself (the record buffers) short of memory: a connection that asked for room has a third try,
 # with the other kept-open connection shut (on the Pico: 43 KB free, tado's connection open -> ENOMEM, nothing shut)

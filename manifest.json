@@ -1,7 +1,7 @@
 {
- "version": "1.3.181",
- "ref": "v1.3.181",
- "notes": "the online backup's secure connection 0.9 s quicker: checked against the short Let's Encrypt list first",
+ "version": "1.3.182",
+ "ref": "v1.3.182",
+ "notes": "5.5 KB more memory free: Open-Meteo's certificate list cut to the three it uses, anything else checked against the main list",
  "files": {
   "app.py": [
    "824c88a87f2503f1d430dd634a57e14278b50cd2ab461b1a78281114684ecae9",
@@ -24,7 +24,7 @@
    45038
   ],
   "built.py": [
-   "4345c5da7596daaa5a56e22e30b39d7f8f4873308ca6ebc6d206d8681aa60075",
+   "ec21901f599c769393e2c8e221b42a1c5ef30c9e4002f8e7500dff1aef2daf81",
    4314
   ],
   "ca.pem": [
@@ -36,8 +36,8 @@
    2886
   ],
   "ca_wx.pem": [
-   "c74a0b15884a0536f82cd399e6caaf14ccd9605e2873e5f695ca588e8d739797",
-   6261
+   "b10dbd3f424e5f675776bb458c7124c3604edc40ffbfc220fcd15ed94217aaf4",
+   2832
   ],
   "clocklog.mpy.html": [
    "07c10f51d760630c16b948c0d09ae3673eb53d71a1c1a1af5b6e1cd7705efdb0",
@@ -184,12 +184,12 @@
    28359
   ],
   "share.mpy.html": [
-   "e936b44482e2dde7ec41539c3aadf671a7f657ffdcb50ffb741f13134c96b1ec",
-   4163
+   "701d3fa6c4ecf11fe52d91179d10c84916196314e68f4f1a3c238d6e2822d0fe",
+   4183
   ],
   "share.py": [
-   "49f5ba25765d0313f420ed554d603f7c0f81b77bc4f9849f52b6a9130874293d",
-   10612
+   "b9ad0932b75b04cc86b10698dcc1a0345e2168e53e78a4be74b207b3e182946f",
+   10560
   ],
   "tado.mpy.html": [
    "ab2e584633d19c6a3179f026b0de7c1d7bc3409ddf9a09f80630dc34326cd9cc",
@@ -208,12 +208,12 @@
    18386
   ],
   "tlsres.mpy.html": [
-   "603fc4d9d91ad97dc250f8341a78116be2fce68272316378031dc693c2b9eb30",
-   3254
+   "e0dec4ca4ad07b7133235af55a1d98de693a534e31c0527cc0c09f4443ec45f9",
+   3359
   ],
   "tlsres.py": [
-   "5ad310e66bedacad04f12b9856ea40b3d555b1f5a10c5e0edbc6f68616769aa0",
-   16289
+   "505b327b72bef9aa30698a3fb77868f6db918e4d07f3661f4d0ffe6a01665af8",
+   16830
   ],
   "ui.gz.html": [
    "d4fff3d6617393d93c7b35331e75319a542f5a874ef7938f669f45252243de45",
@@ -236,16 +236,16 @@
    17845
   ],
   "version.py": [
-   "cce4bd7b110638f5039f734ef8619843ef6c110734d1e6f113b636221cdf6501",
+   "75be9c7a143d145ddf174f4953275028176bf88470f52953b9a0fce07b8bb0f3",
    20
   ],
   "weather.mpy.html": [
-   "2fc938c4bff653d82dbd6dc53072bbc1e33009e7003530e7bf2e0603eaad6579",
-   5606
+   "ff30cdb7b6ac5e9e684f9b581469a300fc735b29b70501f4a14f6e6d12f2b522",
+   5865
   ],
   "weather.py": [
-   "a73265ac6aafa1ccd7d38df190dab2cba838ae24ac31e4135556449b36114846",
-   15442
+   "6c1f68bc4c6a32a342b22d467201732c18030f7303c398b4c406294f34b0c5f9",
+   16975
   ],
   "webreq.mpy.html": [
    "93a78c7dce5e0742b7b18c5d4b9a24c9bc4fe6ef88a3d9b9450af7b3598c767e",
@@ -261,7 +261,7 @@
   ]
  },
  "signed": {
-  "body": "{\"files\": {\"app.py\": [\"824c88a87f2503f1d430dd634a57e14278b50cd2ab461b1a78281114684ecae9\", 13295], \"battlog.mpy.html\": [\"21639bbc68b794fb516790242a6f7afb82cf5539d4f8bd33ebc00e9a1761af05\", 919], \"battlog.py\": [\"ecc1a35975746c9a6b987f0f77b9113b635a6392f7ce287a08f45b76397814de\", 2558], \"boiler.mpy.html\": [\"5cf7ec9beb56d83f3b57c15cedb2db2ccf6e481845650d97ba1ba8820d57b4ad\", 16140], \"boiler.py\": [\"7f8c77fcfb215ffedc5a79ddf9759122d5f62615c3b349b7b25f20f2dfa54e69\", 45038], \"built.py\": [\"4345c5da7596daaa5a56e22e30b39d7f8f4873308ca6ebc6d206d8681aa60075\", 4314], \"ca.pem\": [\"d0ab53d287ad4b7d2e5615392e45df092d8eb4ebb87513ffd895f2ca19e6a841\", 7065], \"ca_tado.pem\": [\"9a4fbe94278d5ab46bf9bfdba23f07c3a44c33ec48930c4bcdf4461c069d8707\", 2886], \"ca_wx.pem\": [\"c74a0b15884a0536f82cd399e6caaf14ccd9605e2873e5f695ca588e8d739797\", 6261], \"clocklog.mpy.html\": [\"07c10f51d760630c16b948c0d09ae3673eb53d71a1c1a1af5b6e1cd7705efdb0\", 1048], \"clocklog.py\": [\"0856dc56577e0d2880c42e8ecf3f5bb3e5d657968a723505c1c2ce342618db41\", 3546], \"common.js.gz.html\": [\"0bb50849a74babb16e671e12013ff85e655c7280d8e4344d9664de5b9ae04f12\", 30358], \"core.mpy.html\": [\"37c703e42c5b7f6a8c1bd7c0456f910f55cf9bf547d312d19aa66906a5105edc\", 56364], \"core.py\": [\"e3742195a8e72763dd8dbb42ce3e41f72c5ebbc8caad3833907aef0d3526d9e9\", 176119], \"dayblk.mpy.html\": [\"80226bf91994a2ce3d26f7294a5b418b0a3b62a2d544a713f2b179ddb01e621e\", 2748], \"dayblk.py\": [\"48e4cd6b8ab2dd906787e1c1d4b1746fbd773e8ddb50f3d399eb0bb7ba50cda5\", 10852], \"drops.mpy.html\": [\"29c64dfd11a3bc8f6ebf50fd2a7bf3158e51d30a830d5688151a06c7619d8691\", 447], \"drops.py\": [\"7c455aa5a7fce194328644438b811a29b38ce218553c850f7e05ed10a32d5062\", 2186], \"hawki_decode.mpy.html\": [\"2edf9584049c222ce7337763f6cb2625c4faea631bcf94ac18148a76652b8cbc\", 805], \"hawki_decode.py\": [\"09f0f1c410fd552c6c64ac4366f4ec3a40d3941cd26dc50d7133c759efe00328\", 2612], \"heat.mpy.html\": [\"970a8a8580873b71cb483e2b270002f32b11dc890612a1b7ba28064d00a284cd\", 15749], \"heat.py\": [\"d373a47f194e43b65af42bc6d10cb146c4edf3405fa9813199cc8ee917614480\", 49375], \"hist.gz.html\": [\"5392da608727f97a50b4d8aef65b133b9121a2b1c6bc407400632b337fb37ff7\", 55267], \"histstore.mpy.html\": [\"75519db4ca626cfe2e87530ca8fefb005bc67fdc4958e9be627db22d744bda61\", 743], \"histstore.py\": [\"bda02ec38965ec80e7ec6c740bdac9a5fe889f35f1ff64eb12465b1e0dc6ba80\", 2943], \"icon.mpy.html\": [\"231a8bd74d04b4cacf1d7dd1bb4fb328ffb3c7c7951fc0cd13d2a5c9b970bbee\", 5453], \"icon.py\": [\"e55efba09ed648829290cd467c6b1eff120793d31fff2ebe5468bd6aaf918db9\", 6004], \"jsonstream.mpy.html\": [\"ac61f68c8a047e3e098a2fbc2b758cccd76609a0c6bf169ecdbfcda3d698fbe6\", 4011], \"jsonstream.py\": [\"c08df44301f762e0bae70925bc89bb99a25c28de75fb2506073d24c722c92bce\", 16104], \"listen.mpy.html\": [\"060db723a9d095ea84abe9da9c5d1976ff7d2819d1b16c31d7af52144083e2e9\", 1771], \"listen.py\": [\"d76fe1a9528be773d08d189a81c8e138c62bebf69b76911dabcddc833e3a57d9\", 8886], \"mqtt.mpy.html\": [\"cf8149c19d8d214798115b2793bfcc73060e1d15ef1028af8ea3fd4e0e467d54\", 4065], \"mqtt.py\": [\"e508ee1d4f0292d1b7218a5b91ab12faacbde757056a84f31291c34e43c6ac92\", 7953], \"netcfg.mpy.html\": [\"5a4c6c7ae54cc2f34faa8bd9a8c1268bb701778b0943334a52ed7d2c5f5c48dd\", 1489], \"netcfg.py\": [\"a27495840a32cc7fa395d98c89a8cb3f24b2acf036bb0338f9714d82bdb45b34\", 3101], \"notify.mpy.html\": [\"0d0c022b6246fecdb425cce6018894c896383f7b83d1acc47dab19ea9c6fbbe5\", 2851], \"notify.py\": [\"89e09b1297709e3a7b363145f2982ea2f7acdcb4ff504eecaa1e29208065330f\", 5630], \"poke.mpy.html\": [\"c57a95dc52e70077e011f0e0e9ba2fdb22209cabba3ee62f80aa299c054b5cdd\", 698], \"poke.py\": [\"9dfe4aadbce08790b695ffc06067e33411ba45a12a39db2f1923c5113ac6d522\", 3710], \"pokeg.mpy.html\": [\"7874480e19e3d57659358678485058b0cdaaeef31ecd09841fb26c6dfa983379\", 3384], \"pokeg.py\": [\"f3f91a6ca21b280134a0a5c56c911eddd81f062872a5c65de4f6033f70790a6c\", 10339], \"price.mpy.html\": [\"e9db605b69151d8b9c31102be61f03a2bd314bdfc82b08366f40343145e13e2f\", 1517], \"price.py\": [\"b9dd67ddf34e85e467eeb56e4c14c8b3e76ecb4b7a3322d5a2ebf87cea7dae90\", 3981], \"services.mpy.html\": [\"d70f2ee647830716589adee8140f7a72d775bab0fe117578a42683b109f6a177\", 10531], \"services.py\": [\"2403384fd24c2fa345eeacdbbc37907fc35e33e863cf77b773bf1c839a3cdf4f\", 28359], \"share.mpy.html\": [\"e936b44482e2dde7ec41539c3aadf671a7f657ffdcb50ffb741f13134c96b1ec\", 4163], \"share.py\": [\"49f5ba25765d0313f420ed554d603f7c0f81b77bc4f9849f52b6a9130874293d\", 10612], \"tado.mpy.html\": [\"ab2e584633d19c6a3179f026b0de7c1d7bc3409ddf9a09f80630dc34326cd9cc\", 28391], \"tado.py\": [\"9feae320480f4625150219c32be8d1eb87f89beb7001c99f7ee786c9f091ee62\", 86359], \"tankcalc.mpy.html\": [\"29489222b9491b7f349e83a91885193a6ec80977c6172773539d0335ed019179\", 5443], \"tankcalc.py\": [\"a0b213d62f4d406aa2a49e76df45060ab0a9d6effd7a77e4d4cbecc5cfcdd2ff\", 18386], \"tlsres.mpy.html\": [\"603fc4d9d91ad97dc250f8341a78116be2fce68272316378031dc693c2b9eb30\", 3254], \"tlsres.py\": [\"5ad310e66bedacad04f12b9856ea40b3d555b1f5a10c5e0edbc6f68616769aa0\", 16289], \"ui.gz.html\": [\"d4fff3d6617393d93c7b35331e75319a542f5a874ef7938f669f45252243de45\", 53885], \"unset.mpy.html\": [\"d512e88a8f753bd6394b2da290140cc3592c385b79c913cf0c0abb4aec98c51a\", 973], \"unset.py\": [\"5d5e233bdcd238b5dd944a33dd0b8719dfd0e408612e5e6c1416a948608b0023\", 3389], \"updater.mpy.html\": [\"dc791036db022bc52d18cc72043ba48d16f2f44a90ca51a309392815971f0760\", 6830], \"updater.py\": [\"ea6e035ec11f379f869dab2961b850a11b695d137630e441c231817c839e38b6\", 17845], \"version.py\": [\"cce4bd7b110638f5039f734ef8619843ef6c110734d1e6f113b636221cdf6501\", 20], \"weather.mpy.html\": [\"2fc938c4bff653d82dbd6dc53072bbc1e33009e7003530e7bf2e0603eaad6579\", 5606], \"weather.py\": [\"a73265ac6aafa1ccd7d38df190dab2cba838ae24ac31e4135556449b36114846\", 15442], \"webreq.mpy.html\": [\"93a78c7dce5e0742b7b18c5d4b9a24c9bc4fe6ef88a3d9b9450af7b3598c767e\", 18059], \"webreq.py\": [\"20c7497bc77c2a74184d9201c833bbdc7038d46125e9f1b3a0deb8f5ba5ec534\", 40859], \"widget.js.html\": [\"5056ae7e019faed1a8719f31d1b41b7b610633394addd9f6b9f63cdcb55d6b4d\", 7193]}, \"notes\": \"the online backup's secure connection 0.9 s quicker: checked against the short Let's Encrypt list first\", \"ref\": \"v1.3.181\", \"version\": \"1.3.181\"}",
-  "sig": "033d06a0519fab7db454fbf42f1b3b89b8e347c193f713ebda9e4facbbd7fe76ff85c0d1a865d912d0c2c45e6ee1a3a12173a762e01e84d1d66bfae1fed1ead123a08f5b73a9e4e0e2f514f7673bd2adccbd6fefee12d2faa828718a05c060de23a45ef014a11b433ba81c5c5af9b6ecc54f27c2dcf8cf99e4d2a4453efbf5271a920e08f86cb559d0be0b8df62a1680330b6e6995083b25f719b409db4ca7813fa741a90b8968e586e7d45b615428e3aad4733ab7fce8363440bf82edea91012ac803dd2f09a7d8b90b59ea3de53fa829b647f60911986302f859d4d40ed34944feec2c9cdbd0456852621d508458c166ff6384c8c3c137b2d76c8bcbf03254"
+  "body": "{\"files\": {\"app.py\": [\"824c88a87f2503f1d430dd634a57e14278b50cd2ab461b1a78281114684ecae9\", 13295], \"battlog.mpy.html\": [\"21639bbc68b794fb516790242a6f7afb82cf5539d4f8bd33ebc00e9a1761af05\", 919], \"battlog.py\": [\"ecc1a35975746c9a6b987f0f77b9113b635a6392f7ce287a08f45b76397814de\", 2558], \"boiler.mpy.html\": [\"5cf7ec9beb56d83f3b57c15cedb2db2ccf6e481845650d97ba1ba8820d57b4ad\", 16140], \"boiler.py\": [\"7f8c77fcfb215ffedc5a79ddf9759122d5f62615c3b349b7b25f20f2dfa54e69\", 45038], \"built.py\": [\"ec21901f599c769393e2c8e221b42a1c5ef30c9e4002f8e7500dff1aef2daf81\", 4314], \"ca.pem\": [\"d0ab53d287ad4b7d2e5615392e45df092d8eb4ebb87513ffd895f2ca19e6a841\", 7065], \"ca_tado.pem\": [\"9a4fbe94278d5ab46bf9bfdba23f07c3a44c33ec48930c4bcdf4461c069d8707\", 2886], \"ca_wx.pem\": [\"b10dbd3f424e5f675776bb458c7124c3604edc40ffbfc220fcd15ed94217aaf4\", 2832], \"clocklog.mpy.html\": [\"07c10f51d760630c16b948c0d09ae3673eb53d71a1c1a1af5b6e1cd7705efdb0\", 1048], \"clocklog.py\": [\"0856dc56577e0d2880c42e8ecf3f5bb3e5d657968a723505c1c2ce342618db41\", 3546], \"common.js.gz.html\": [\"0bb50849a74babb16e671e12013ff85e655c7280d8e4344d9664de5b9ae04f12\", 30358], \"core.mpy.html\": [\"37c703e42c5b7f6a8c1bd7c0456f910f55cf9bf547d312d19aa66906a5105edc\", 56364], \"core.py\": [\"e3742195a8e72763dd8dbb42ce3e41f72c5ebbc8caad3833907aef0d3526d9e9\", 176119], \"dayblk.mpy.html\": [\"80226bf91994a2ce3d26f7294a5b418b0a3b62a2d544a713f2b179ddb01e621e\", 2748], \"dayblk.py\": [\"48e4cd6b8ab2dd906787e1c1d4b1746fbd773e8ddb50f3d399eb0bb7ba50cda5\", 10852], \"drops.mpy.html\": [\"29c64dfd11a3bc8f6ebf50fd2a7bf3158e51d30a830d5688151a06c7619d8691\", 447], \"drops.py\": [\"7c455aa5a7fce194328644438b811a29b38ce218553c850f7e05ed10a32d5062\", 2186], \"hawki_decode.mpy.html\": [\"2edf9584049c222ce7337763f6cb2625c4faea631bcf94ac18148a76652b8cbc\", 805], \"hawki_decode.py\": [\"09f0f1c410fd552c6c64ac4366f4ec3a40d3941cd26dc50d7133c759efe00328\", 2612], \"heat.mpy.html\": [\"970a8a8580873b71cb483e2b270002f32b11dc890612a1b7ba28064d00a284cd\", 15749], \"heat.py\": [\"d373a47f194e43b65af42bc6d10cb146c4edf3405fa9813199cc8ee917614480\", 49375], \"hist.gz.html\": [\"5392da608727f97a50b4d8aef65b133b9121a2b1c6bc407400632b337fb37ff7\", 55267], \"histstore.mpy.html\": [\"75519db4ca626cfe2e87530ca8fefb005bc67fdc4958e9be627db22d744bda61\", 743], \"histstore.py\": [\"bda02ec38965ec80e7ec6c740bdac9a5fe889f35f1ff64eb12465b1e0dc6ba80\", 2943], \"icon.mpy.html\": [\"231a8bd74d04b4cacf1d7dd1bb4fb328ffb3c7c7951fc0cd13d2a5c9b970bbee\", 5453], \"icon.py\": [\"e55efba09ed648829290cd467c6b1eff120793d31fff2ebe5468bd6aaf918db9\", 6004], \"jsonstream.mpy.html\": [\"ac61f68c8a047e3e098a2fbc2b758cccd76609a0c6bf169ecdbfcda3d698fbe6\", 4011], \"jsonstream.py\": [\"c08df44301f762e0bae70925bc89bb99a25c28de75fb2506073d24c722c92bce\", 16104], \"listen.mpy.html\": [\"060db723a9d095ea84abe9da9c5d1976ff7d2819d1b16c31d7af52144083e2e9\", 1771], \"listen.py\": [\"d76fe1a9528be773d08d189a81c8e138c62bebf69b76911dabcddc833e3a57d9\", 8886], \"mqtt.mpy.html\": [\"cf8149c19d8d214798115b2793bfcc73060e1d15ef1028af8ea3fd4e0e467d54\", 4065], \"mqtt.py\": [\"e508ee1d4f0292d1b7218a5b91ab12faacbde757056a84f31291c34e43c6ac92\", 7953], \"netcfg.mpy.html\": [\"5a4c6c7ae54cc2f34faa8bd9a8c1268bb701778b0943334a52ed7d2c5f5c48dd\", 1489], \"netcfg.py\": [\"a27495840a32cc7fa395d98c89a8cb3f24b2acf036bb0338f9714d82bdb45b34\", 3101], \"notify.mpy.html\": [\"0d0c022b6246fecdb425cce6018894c896383f7b83d1acc47dab19ea9c6fbbe5\", 2851], \"notify.py\": [\"89e09b1297709e3a7b363145f2982ea2f7acdcb4ff504eecaa1e29208065330f\", 5630], \"poke.mpy.html\": [\"c57a95dc52e70077e011f0e0e9ba2fdb22209cabba3ee62f80aa299c054b5cdd\", 698], \"poke.py\": [\"9dfe4aadbce08790b695ffc06067e33411ba45a12a39db2f1923c5113ac6d522\", 3710], \"pokeg.mpy.html\": [\"7874480e19e3d57659358678485058b0cdaaeef31ecd09841fb26c6dfa983379\", 3384], \"pokeg.py\": [\"f3f91a6ca21b280134a0a5c56c911eddd81f062872a5c65de4f6033f70790a6c\", 10339], \"price.mpy.html\": [\"e9db605b69151d8b9c31102be61f03a2bd314bdfc82b08366f40343145e13e2f\", 1517], \"price.py\": [\"b9dd67ddf34e85e467eeb56e4c14c8b3e76ecb4b7a3322d5a2ebf87cea7dae90\", 3981], \"services.mpy.html\": [\"d70f2ee647830716589adee8140f7a72d775bab0fe117578a42683b109f6a177\", 10531], \"services.py\": [\"2403384fd24c2fa345eeacdbbc37907fc35e33e863cf77b773bf1c839a3cdf4f\", 28359], \"share.mpy.html\": [\"701d3fa6c4ecf11fe52d91179d10c84916196314e68f4f1a3c238d6e2822d0fe\", 4183], \"share.py\": [\"b9ad0932b75b04cc86b10698dcc1a0345e2168e53e78a4be74b207b3e182946f\", 10560], \"tado.mpy.html\": [\"ab2e584633d19c6a3179f026b0de7c1d7bc3409ddf9a09f80630dc34326cd9cc\", 28391], \"tado.py\": [\"9feae320480f4625150219c32be8d1eb87f89beb7001c99f7ee786c9f091ee62\", 86359], \"tankcalc.mpy.html\": [\"29489222b9491b7f349e83a91885193a6ec80977c6172773539d0335ed019179\", 5443], \"tankcalc.py\": [\"a0b213d62f4d406aa2a49e76df45060ab0a9d6effd7a77e4d4cbecc5cfcdd2ff\", 18386], \"tlsres.mpy.html\": [\"e0dec4ca4ad07b7133235af55a1d98de693a534e31c0527cc0c09f4443ec45f9\", 3359], \"tlsres.py\": [\"505b327b72bef9aa30698a3fb77868f6db918e4d07f3661f4d0ffe6a01665af8\", 16830], \"ui.gz.html\": [\"d4fff3d6617393d93c7b35331e75319a542f5a874ef7938f669f45252243de45\", 53885], \"unset.mpy.html\": [\"d512e88a8f753bd6394b2da290140cc3592c385b79c913cf0c0abb4aec98c51a\", 973], \"unset.py\": [\"5d5e233bdcd238b5dd944a33dd0b8719dfd0e408612e5e6c1416a948608b0023\", 3389], \"updater.mpy.html\": [\"dc791036db022bc52d18cc72043ba48d16f2f44a90ca51a309392815971f0760\", 6830], \"updater.py\": [\"ea6e035ec11f379f869dab2961b850a11b695d137630e441c231817c839e38b6\", 17845], \"version.py\": [\"75be9c7a143d145ddf174f4953275028176bf88470f52953b9a0fce07b8bb0f3\", 20], \"weather.mpy.html\": [\"ff30cdb7b6ac5e9e684f9b581469a300fc735b29b70501f4a14f6e6d12f2b522\", 5865], \"weather.py\": [\"6c1f68bc4c6a32a342b22d467201732c18030f7303c398b4c406294f34b0c5f9\", 16975], \"webreq.mpy.html\": [\"93a78c7dce5e0742b7b18c5d4b9a24c9bc4fe6ef88a3d9b9450af7b3598c767e\", 18059], \"webreq.py\": [\"20c7497bc77c2a74184d9201c833bbdc7038d46125e9f1b3a0deb8f5ba5ec534\", 40859], \"widget.js.html\": [\"5056ae7e019faed1a8719f31d1b41b7b610633394addd9f6b9f63cdcb55d6b4d\", 7193]}, \"notes\": \"5.5 KB more memory free: Open-Meteo's certificate list cut to the three it uses, anything else checked against the main list\", \"ref\": \"v1.3.182\", \"version\": \"1.3.182\"}",
+  "sig": "8acf4c02a0e1cb4aac8349c8e462832b01ae28914c65b9a09d07308af3c36f0f20f4f2cdad9476d9509721f0e7c965aa3d0c4499ecddca9f40b249dfc597dfa5cfb9081994f4c4454df2ca77bd4f65027ddc1ecb89d4f3a9d4d24534aeb3fd6fcb2e9b824a1e6c13f0776d4af66011ae0abbe9cc344e7b9bc5b23a567dcf509457bab2ddd842db9d6f875494bce3e1cc9922d052c6f0e232fc6cab1836763150421ccf72a0977506fdf58172c38eaf62698d834d5cbe2dd0353692a15d4e349a28c1b430796cf527faab7c980457cdebf5bf51734dccacd24632b588541846ee5dfb8f2e083ee7d3c0be3bd7514231950b1cf0aa7527fa9780718bff44a0ede2"
  }
 }

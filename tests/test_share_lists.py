@@ -49,15 +49,19 @@ class Conn:
         pass
 
 
+waits = []
+
+
 class Sock:
     def __init__(self, *a):
         pass
 
     def settimeout(self, t):
-        pass
+        waits.append(t)
 
     def connect(self, a):
-        pass
+        clock[0] += plan.get('conn', 0) if plan.get('nconn', 0) <= 0 else 0
+        plan['nconn'] = plan.get('nconn', 0) - 1
 
     def close(self):
         pass
@@ -68,6 +72,8 @@ tlsres = types.ModuleType('tlsres')
 tlsres.ROOM = 1
 tlsres.ctx = lambda name, make: name
 tlsres.wrap = lambda ctx, s, host, room=0: Conn(ctx)
+_src = open(os.path.join(FW, 'tlsres.py')).read()
+exec(_src[_src.index('def refused(ex):'):_src.index('def _oom(ex):')], tlsres.__dict__)  # (the real one)
 sys.modules['tlsres'] = tlsres
 notify = types.ModuleType('notify')
 notify._ctx = lambda: 'ca.pem'
@@ -176,6 +182,42 @@ for slow in (61, 60):  # (60: refused exactly at the deadline: no time left eith
         ok(False, 'refused after %d s: raises' % slow)
     except OSError as ex:
         ok([c for c, _ in log] == ['ca_wx.pem'] and 'too long' in str(ex), 'refused after %d s of 60: not tried again: %r' % (slow, ex))
+
+# 9b. refused with 20 s of 60 used: the next connection's timeout is 15 (less than the 40 left); with 50 used, 10
+for slow, want in ((20, 15), (50, 10)):
+    plan.clear()
+    plan['ca_wx.pem'] = CERT
+    plan['slow'] = slow
+    del waits[:]
+    send()
+    ok(waits[0] == 15 and abs(waits[-1] - want) < 0.01, 'refused after %d s: the next connection waits %r s at most (%r)' % (slow, want, waits))
+
+# 9c. refused at 50 s, 9 s to connect again: its handshake gets the 1 s left; 11 s: stops before sending anything
+plan.clear()
+plan['ca_wx.pem'] = CERT
+plan['slow'] = 50
+plan['nconn'] = 1
+plan['conn'] = 9
+del waits[:]
+send()
+ok(abs(waits[-1] - 1) < 0.01, 'refused at 50 s, 9 s to connect again: its handshake gets the 1 s left (%r)' % waits)
+plan['conn'] = 11
+plan['nconn'] = 1
+try:
+    send()
+    ok(False, 'no time left after connecting: raises')
+except OSError as ex:
+    ok('too long' in str(ex) and not [b for c, b in log if b], 'no time left after connecting again: stops, the key never sent (%r)' % ex)
+
+# 9d. refused at 40 s (20 left: a 15 s timeout), 12 s to connect again: its handshake gets the 8 s left, not 15
+plan.clear()
+plan['ca_wx.pem'] = CERT
+plan['slow'] = 40
+plan['nconn'] = 1
+plan['conn'] = 12
+del waits[:]
+send()
+ok(waits[1] == 15 and abs(waits[-1] - 8) < 0.01, 'refused at 40 s, 12 s to connect again: its handshake gets the 8 s left (%r)' % waits)
 
 # 10. refusals no other list can mend (expired, wrong name): not tried again
 for msg in ('\nThe certificate validity has expired\n', '\nThe certificate Common Name (CN) does not match with the expected CN\n'):

@@ -141,14 +141,6 @@ def _lists(host):
     return out
 
 
-def _cert_err(ex):
-    # the certificate's chain not trusted by the list (mbedtls refuses it in the handshake, before a byte of the request
-    # has gone): MicroPython's words for it, or MBEDTLS_ERR_X509_CERT_VERIFY_FAILED. (An expired certificate or the
-    # wrong name is refused by every list alike: no point trying another. Memory too short to check a chain at all comes
-    # as OSError(12), tlsres.Conn._first: with_room makes room and the whole backup is tried again, this included.)
-    return 'not correctly signed by the trusted CA' in str(ex) or bool(getattr(ex, 'args', None)) and ex.args[0] == -0x2700
-
-
 class _Refused(Exception):
     # refused in the handshake, by the list: nothing has been sent
     pass
@@ -163,20 +155,29 @@ def _send(method, host, path, key, body_file=None, deadline=60, invite=None):
     lists = _lists(host)
     for k in range(len(lists)):
         last = k + 1 == len(lists)
-        if k and time.time() - t0 >= deadline:
+        left = deadline - (time.time() - t0)
+        if k and left <= 0:
             raise OSError('the backup server took too long')  # (the time already spent on the list that refused it)
         try:
-            return _send1(method, host, path, key, body_file, deadline, invite, notify, t0, n, ai, lists[k](), last)
+            return _send1(method, host, path, key, body_file, deadline, invite, notify, t0, n, ai, lists[k](), last,
+                          15 if not k else max(1, min(15, left)), bool(k))
         except _Refused:
             continue  # (refused in the handshake: nothing sent, so the next list is tried)
 
 
-def _send1(method, host, path, key, body_file, deadline, invite, notify, t0, n, ai, ctx, last=True):
-    # _send over one connection, checked against ctx (last: no other list to try after it)
+def _send1(method, host, path, key, body_file, deadline, invite, notify, t0, n, ai, ctx, last=True, wait=15, again=False):
+    # _send over one connection, checked against ctx (last: no other list to try after it; wait: its socket's timeout;
+    # again: another list's connection, after one refused: only the time that is left, for its connecting and again for
+    # its handshake)
     s = socket.socket(ai[0], socket.SOCK_STREAM, ai[2])
-    s.settimeout(15)
+    s.settimeout(wait)
     try:
         s.connect(ai[-1])
+        if again:  # (its handshake: only the time left after the connecting)
+            left = deadline - (time.time() - t0)
+            if left <= 0:
+                raise OSError('the backup server took too long')
+            s.settimeout(max(1, min(wait, left)))
         raw, s = s, tlsres.wrap(ctx, s, host, tlsres.ROOM)  # (the memory held for TLS used if it runs short)
         w = s.write if hasattr(s, 'write') else s.sendall
         head = ('%s %s HTTP/1.0\r\nHost: %s\r\nUser-Agent: hawki-pico\r\nX-Key: %s\r\nContent-Type: application/json\r\n'
@@ -185,7 +186,7 @@ def _send1(method, host, path, key, body_file, deadline, invite, notify, t0, n, 
         try:
             w(head)  # (the handshake happens here, first: a certificate not trusted stops it before any of this is sent)
         except Exception as ex:
-            if not last and _cert_err(ex):
+            if not last and tlsres.refused(ex):
                 raise _Refused()
             raise
         if body_file:

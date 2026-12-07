@@ -153,12 +153,15 @@ def _within(s, raw, t0, deadline, what, cap=15):
             pass
 
 
-CA_WX = 'ca_wx.pem'  # Open-Meteo's own, short list of roots (v1.3.114). Measured on the Pico: a secure connection to
-# Open-Meteo took 7.6-8.9 s against ca.pem (its chain: three 384-bit signatures up to ISRG Root X2), every page waiting
-# meanwhile, and 3.8 s against this file, which also trusts the certificates in between: Let's Encrypt's YE1-YE3 (one
-# of them signs Open-Meteo's own certificate: one signature to check, not three) and ISRG's Root YE above them, with
-# ISRG Root X2 and X1 as before for any other chain. All ISRG's, all already trusted through X2/X1: no new authority.
-# Each certificate in a list also costs ~0.17 s a connection (measured), so they aren't added to ca.pem for every host.
+CA_WX = 'ca_wx.pem'  # Open-Meteo's own, short list (v1.3.114). Measured on the Pico: a secure connection to Open-Meteo
+# took 7.6-8.9 s against ca.pem (its chain: three 384-bit signatures up to ISRG Root X2), every page waiting meanwhile,
+# and 3.8 s against this file, which trusts the certificates in between: Let's Encrypt's YE1-YE3 (one of them signs
+# Open-Meteo's own certificate: one signature to check, not three). Since v1.3.182 those three alone: ISRG's Root YE,
+# X2 and X1 were kept in it too, for any other chain, but X1 and X2 are in ca.pem as well, and the context kept for
+# this list held 11.8 KB of the heap for good with them, 6.3 without (measured on the Pico). A chain this list doesn't
+# hold (Let's Encrypt signing from another intermediate one day) is refused in the handshake, before anything is sent,
+# and checked against ca.pem instead (_open): slower until the list is brought up to date, never failing. All ISRG's,
+# all already trusted through X2: no new authority.
 
 
 def _ca(host=''):
@@ -197,17 +200,48 @@ def _make_ctx(name='ca.pem'):
     return ctx
 
 
-def get(host, path, deadline=25):
-    """HTTPS GET, checked against ca.pem (Open-Meteo is Let's Encrypt -> ISRG). Returns the body."""
-    t0 = time.time()
+def _lists(host):
+    # the CA lists a host's certificate is checked against, in turn: Open-Meteo's short one, then ca.pem; any other
+    # host (or an install without the short list) ca.pem alone
+    return (CA_WX, 'ca.pem') if _ca(host) == CA_WX else ('ca.pem',)
+
+
+def _open(host, req, t0, deadline):
+    """A connection to host with req sent over it, its certificate checked against _lists(host) in turn: the next list
+    only when one refuses the chain in the handshake (tlsres.refused: nothing sent yet) and there is time left.
+    -> (the plain socket, the TLS one)"""
     ai = socket.getaddrinfo(host, 443, 0, socket.SOCK_STREAM)[0]
-    s = socket.socket(ai[0], socket.SOCK_STREAM, ai[2])
-    s.settimeout(15)
+    names = _lists(host)
+    for k in range(len(names)):
+        name = names[k]
+        left = deadline - (time.time() - t0)
+        if k and left <= 0:
+            raise OSError(host + ' took too long')
+        s = raw = socket.socket(ai[0], socket.SOCK_STREAM, ai[2])
+        try:
+            s.settimeout(15 if not k else max(1, min(15, left)))  # (another list: only the time that is left)
+            s.connect(ai[-1])
+            if k:  # (and again for its handshake, after what the connecting took)
+                left = deadline - (time.time() - t0)
+                if left <= 0:
+                    raise OSError(host + ' took too long')
+                s.settimeout(max(1, min(15, left)))
+            ctx = tlsres.ctx(CA_WX, lambda: _make_ctx(CA_WX)) if name == CA_WX else tlsres.ctx('ca.pem', _make_ctx)
+            s = tlsres.wrap(ctx, s, host, 0 if name == CA_WX else tlsres.ROOM)  # (the memory held for TLS used if it runs short)
+            (s.write if hasattr(s, 'write') else s.sendall)(req)  # (the handshake happens here, first)
+            return raw, s
+        except Exception as ex:
+            s.close()
+            if k + 1 < len(names) and tlsres.refused(ex):
+                continue
+            raise
+
+
+def get(host, path, deadline=25):
+    """HTTPS GET, checked against _lists(host) (Open-Meteo is Let's Encrypt -> ISRG). Returns the body."""
+    t0 = time.time()
+    raw, s = _open(host, ('GET %s HTTP/1.0\r\nHost: %s\r\nUser-Agent: hawki-pico\r\nConnection: close\r\n\r\n' % (path, host)).encode(), t0, deadline)
     try:
-        s.connect(ai[-1])
-        raw, s = s, tlsres.wrap(_ctx(host), s, host, _need(host))  # (the memory held for TLS used if it runs short)
-        req = 'GET %s HTTP/1.0\r\nHost: %s\r\nUser-Agent: hawki-pico\r\nConnection: close\r\n\r\n' % (path, host)
-        (s.write if hasattr(s, 'write') else s.sendall)(req.encode())
         rd = s.read if hasattr(s, 'read') else s.recv
         parts, n = [], 0
         while True:
@@ -238,14 +272,8 @@ def get_json(host, path, deadline=25, keep=None, cap=60000):
     one piece; v1.3.71). Checked against ca.pem. -> the decoded value."""
     import jsonstream
     t0 = time.time()
-    ai = socket.getaddrinfo(host, 443, 0, socket.SOCK_STREAM)[0]
-    s = socket.socket(ai[0], socket.SOCK_STREAM, ai[2])
-    s.settimeout(15)
+    raw, s = _open(host, ('GET %s HTTP/1.0\r\nHost: %s\r\nUser-Agent: hawki-pico\r\nConnection: close\r\n\r\n' % (path, host)).encode(), t0, deadline)
     try:
-        s.connect(ai[-1])
-        raw, s = s, tlsres.wrap(_ctx(host), s, host, _need(host))  # (the memory held for TLS used if it runs short)
-        req = 'GET %s HTTP/1.0\r\nHost: %s\r\nUser-Agent: hawki-pico\r\nConnection: close\r\n\r\n' % (path, host)
-        (s.write if hasattr(s, 'write') else s.sendall)(req.encode())
         rd0 = s.read if hasattr(s, 'read') else s.recv
         got = [0]
 

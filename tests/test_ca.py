@@ -24,10 +24,10 @@ WANT = {'Let\'s Encrypt YE1': 'a2372d06431e9716365eeed47ec020351497d182fcc038e45
         'Let\'s Encrypt YE3': '82bcfc482cc19f71e6f98f4a027616ebda6d47096d408b336160d1c0ef8b995a',
         'ISRG Root YE': 'e14ffcad5b0025731006caa43a121a22d8e9700f4fb9cf852f02a708aa5d5666'}
 wx, ca = certs('ca_wx.pem'), certs('ca.pem')
-ok(len(wx) == 6 and len(set(wx)) == 6, "Open-Meteo's list: six certificates, none twice (each costs ~0.17 s a connection on the Pico)")
-ok(all(v in wx for v in WANT.values()), "it has Let's Encrypt's YE1-YE3 and ISRG's Root YE, by fingerprint (missing: %s)" % [k for k, v in WANT.items() if v not in wx])
-rest = [c for c in wx if c not in WANT.values()]
-ok(len(rest) == 2 and all(c in ca for c in rest), 'the other two are roots ca.pem already trusts (ISRG Root X2 and X1): any other chain still checks out')
+YE = [WANT["Let's Encrypt YE%d" % i] for i in (1, 2, 3)]
+ok(wx == YE, "Open-Meteo's list (v1.3.182): Let's Encrypt's YE1-YE3 alone, in order, by fingerprint (6.3 KB of heap kept, not 11.8)")
+X1, X2 = '96bcec06264976f37460779acf28c5a7cfe8a3c0aae11a8ffcee05c0bddf08c6', '69729b8e15a86efc177a57afb7171dfc64add28c2fca8cf1507e34453ccb1470'
+ok(X1 in ca and X2 in ca, 'ca.pem has ISRG Root X1 and X2: whatever the short list refuses is checked against them (weather._open)')
 ok(len(ca) == 5, 'ca.pem itself is as it was (five roots): nothing added for every host to pay for')
 # weather.py: Open-Meteo's hosts use it; every other host, and an install without the file, ca.pem
 import weather
@@ -41,7 +41,7 @@ ok(weather._ctx('www.cheapestoil.co.uk') == 'ca.pem' and weather._ctx('') == 'ca
 core = open(os.path.join(FW, 'core.py')).read()
 ok("weather._ctx('api.open-meteo.com')" in core, 'made at the start with the other TLS contexts, while memory is whole')
 src = open(os.path.join(FW, 'weather.py')).read()
-ok(src.count('tlsres.wrap(_ctx(host), s, host, _need(host))') == 2, 'both of its fetches choose by host')
+ok(src.count('raw, s = _open(host, ') == 2, 'both of its fetches go through _open (the lists in turn)')
 del asked[:]
 ok(weather._need('api.open-meteo.com') == 0 and weather._need('archive-api.open-meteo.com') == 0, "Open-Meteo's short ECDSA list: no room made for its handshake (v1.3.134)")
 ok(asked == [], '...worked out from the host alone: no certificate list read or context made to find out')

@@ -150,6 +150,14 @@ def _shut(conn=None):
     return shut
 
 
+def refused(ex):
+    """A certificate chain the list doesn't trust, refused in the handshake (so before a byte of the request has gone):
+    MicroPython's words for it, or MBEDTLS_ERR_X509_CERT_VERIFY_FAILED. Only this is worth trying another list for: an
+    expired certificate or the wrong name is refused by every list alike. (Memory too short to check a chain at all
+    comes as OSError(12): Conn._first.)"""
+    return 'not correctly signed by the trusted CA' in str(ex) or bool(getattr(ex, 'args', None)) and ex.args[0] == -0x2700
+
+
 def _oom(ex):
     return isinstance(ex, MemoryError) or isinstance(ex, OSError) and bool(ex.args) and ex.args[0] == 12  # (ENOMEM: mbedtls' MBEDTLS_ERR_SSL_ALLOC_FAILED)
 
