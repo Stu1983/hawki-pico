@@ -215,5 +215,25 @@ ok(a_.ready is None and a_.s is None and a_.extra == 1, 'a reply that is not JSO
 ok(not hasattr(T, '_feeder'), 'no pieces of a reply are kept any more: decoded as they arrive')
 src_h = open(os.path.join(os.path.dirname(__file__), '..', 'firmware', 'heat.py')).read()
 ok(src_h.count('rep = await tado_get_q(') == 3 and 'rep = tado_get(tado.API' not in src_h, "heat.py: the night's three day-report loops all fetch ahead")
+# v1.3.162: a plain JSON reply (a schedule, from hops) read as it comes, never joined in one piece; chunked or sized,
+# followed by another reply on the same connection, and broken JSON refused
+SCH = {'schedule': [{'dayType': 'MONDAY', 'start': '00:00', 'end': '07:00', 'setting': {'power': 'ON', 'temperature': {'value': 19.5}}}] * 40}
+sb = json.dumps(SCH).encode()
+socks.append(Sock(H1 + chunked(sb, 7) + (b'HTTP/1.1 200 \r\nContent-Length: %d\r\n\r\n' % len(sb)) + sb + H2 + b'[1,2]'))
+hs = T.Session(T.HOPS)
+r1 = hs.get('/homes/1/rooms/3/schedule', 'tok')
+r2 = hs.get('/homes/1/rooms/4/schedule', 'tok')
+r3 = hs.get('/api/v2/homes/1/zones', 'tok')
+ok(r1 == (200, SCH) and r2 == (200, SCH) and r3 == (200, [1, 2]) and T.sched_parse(r1[1])[0] == ['MONDAY', '00:00', '07:00', 19.5],
+   'a schedule read over a kept-open connection, chunked in small pieces and sized, the next reply after it intact')
+socks.append(Sock(b'HTTP/1.1 200 \r\nContent-Length: 9\r\n\r\n{"a": [1,'))
+try:
+    hs.get('/homes/1/rooms/5/schedule', 'tok')
+    ok(False, 'broken JSON refused')
+except Exception as ex:
+    ok(hs.s is None, 'broken JSON refused, the connection dropped (%r)' % ex)
+src_t = open(os.path.join(os.path.dirname(__file__), '..', 'firmware', 'tado.py')).read()
+g0 = src_t.split('    def get(self, path, token')[1].split('\nasync def ')[0]
+ok("b''.join" not in g0 and 'jsonstream' in g0, 'Session.get never joins a reply in one piece')
 print('\n%d failed' % fails if fails else '\nall passed')
 sys.exit(1 if fails else 0)

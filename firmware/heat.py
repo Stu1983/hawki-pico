@@ -153,6 +153,7 @@ def tado_view():
                   'days': tado.done_n(s), 'used': s['used'][1] if s['used'][0] == today else 0 if time.time() > 1.7e9 else None,  # (clock not set yet: not known)
                   'budget': tado.budget(s),
                   'quota': (s.get('quota') or [None])[0], 'now_every': now_every(s), 'sched_every': sched_every(s),
+                  'sched_err': s.get('sched_err'),
                   'filling': on and bool(tado.plan(dict(s, used=[today, 0]), today, len(s.get('names') or {}) or 1)[1:])}
         _tv[0] = key if tado.SGEN[0] == key[0] else None
     v = {'on': on, 'pending': p and {'code': p['code'], 'link': p['link'], 'until': p['until']},
@@ -497,29 +498,46 @@ def now_every(s):
 
 
 async def tado_sched(s, today):
-    # each room's schedule, every sched_every days (a request a room)
+    # each room's schedule, every sched_every days (a request a room), over one kept-open connection (v1.3.162: a new
+    # secure connection a room, at 2 am with the Pico's memory in pieces, failed after 4 rooms of 18, and the file was
+    # written with those 4 alone: 14 rooms lost their schedules till the next night). A room not read keeps the one
+    # it had; with a room not read, the file isn't touched if its old one can't be read.
     if today - (s.get('sched_at') or 0) < sched_every(s) or s.get('gen') != 'x':
         return
     if tado.budget(s) - (s['used'][1] if s['used'][0] == today else 0) < len(s['names']) + 10:
         return
-    out = {}
-    for rid in sorted(s['names'], key=int):
-        await web_quiet()
-        try:
-            out[rid] = tado.sched_parse(tado_get(tado.HOPS, '/homes/%d/rooms/%s/schedule' % (s['home'], rid), s, today))
-        except tado.Limit:
-            raise
-        except Exception as ex:
-            print('tado schedule', rid, repr(ex))
-        gc.collect()
-        await asyncio.sleep(1)  # (the pages answered between requests: 18 in a row held them up for half a minute)
+    out, bad = {}, []
+    sess = tado.Session(tado.HOPS)
+    try:
+        for rid in sorted(s['names'], key=int):
+            await web_quiet()
+            try:
+                out[rid] = tado.sched_parse(tado_get(tado.HOPS, '/homes/%d/rooms/%s/schedule' % (s['home'], rid), s, today, sess))
+            except tado.Limit:
+                raise
+            except Exception as ex:
+                print('tado schedule', rid, repr(ex))
+                bad.append('%s: %s' % (rid, (str(ex) or repr(ex))[:60]))
+            gc.collect()
+            await asyncio.sleep(1)  # (the pages answered between requests: 18 in a row held them up for half a minute)
+    finally:
+        sess.close()
+        tlsres.take()
+    s['sched_err'] = ('%d of %d rooms not read (%s)' % (len(bad), len(s['names']), bad[0])) if bad else None
     if out:
-        k = tado.sched_kinds()  # (each room's kind, read on its own: kept. Only that part of the file is built)
-        if k:
-            out['_kinds'] = k
-        with open(tado.SCHED + '.tmp', 'w') as f:
-            json.dump(out, f)
-        os.rename(tado.SCHED + '.tmp', tado.SCHED)
+        try:
+            old = tado.sched_pick(['_kinds'] + [r for r in s['names'] if r not in out])  # (as they were)
+        except MemoryError:
+            old = None
+        if old is None and not bad:
+            old = {}  # (the old file unreadable, but every room was read: nothing of it needed)
+        if old is not None:
+            for k, v in old.items():
+                if k not in out and (k != '_kinds' or (isinstance(v, dict) and v)):
+                    out[k] = v
+            with open(tado.SCHED + '.tmp', 'w') as f:
+                json.dump(out, f)
+            os.rename(tado.SCHED + '.tmp', tado.SCHED)
     s['sched_at'] = today  # (tried this week, whatever came of it: never a request a room every night)
     tado.save_state(s)
 

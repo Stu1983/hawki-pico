@@ -865,6 +865,23 @@ def sched_kinds(name=None):
     return k if isinstance(k, dict) and k else None
 
 
+def sched_pick(keys, name=None):
+    """Only these keys (room ids, '_kinds') out of the schedules' file, the rest passed over as read (jsonstream, as
+    sched_kinds). -> dict of those found; {} with no file; None if it is there but can't be read (or isn't a dict).
+    MemoryError is left to the caller."""
+    import jsonstream
+    try:
+        f = open(name or SCHED, 'rb')
+    except OSError as ex:
+        return {} if ex.args and ex.args[0] == 2 else None  # (ENOENT: none yet, nothing to keep; anything else: unread)
+    try:
+        with f:
+            v = jsonstream.load(f.read, b'', tuple((str(k),) for k in keys), (), True)
+    except (OSError, ValueError):
+        return None
+    return v if isinstance(v, dict) else None
+
+
 def kinds_file(d='.'):
     """KFILE made from the schedules' file once, where an older version left the kinds only there. -> True if it is there."""
     try:
@@ -1811,14 +1828,8 @@ class Session:
             if st == 200:
                 if keep_for(path):
                     out = load_report(body.read, b'', keep_for(path))
-                else:
-                    b = []
-                    while True:
-                        c = body.read(512)
-                        if not c:
-                            break
-                        b.append(c)
-                    out = json.loads(b''.join(b))
+                else:  # (read as it comes, never joined: a schedule's 5 KB in one piece was refused at night, v1.3.162)
+                    out = __import__('jsonstream').load(body.read, b'', None, (), True)
             while body.read(512):  # (the rest of this reply: the next one starts straight after)
                 pass
         except Exception:

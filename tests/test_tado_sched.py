@@ -191,6 +191,7 @@ async def _nosleep(x):
     await _sl(0)
 
 g2['asyncio'] = type('a', (), {'sleep': staticmethod(_nosleep)})
+g2['tlsres'] = type('t', (), {'take': staticmethod(lambda: None)})
 exec(compile(ast.Module(keep2, []), 'heat.py', 'exec'), g2)
 big = dict(('%d' % r, [[d, '00:00', '24:00', 15.0 + r] for d in TD.WEEK]) for r in (4, 9))
 big['_kinds'] = {'4': 'valves', '9': 'thermostat'}

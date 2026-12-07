@@ -81,7 +81,7 @@ def plain():  # (as it was before: everything from the file, every time)
     c = cfg.get('tado') or {}
     return {'on': bool(c.get('rt')), 'pending': None, 'err': st['err'], 'where': st.get('where'), 'at': st['at'], 'busy': st['busy'],
             'rooms': len(s.get('names') or {}), 'days': tado.done_n(s), 'used': s['used'][1] if s['used'][0] == day[0] else 0,
-            'budget': tado.budget(s), 'quota': (s.get('quota') or [None])[0], 'now_every': h['now_every'](s), 'sched_every': h['sched_every'](s),
+            'budget': tado.budget(s), 'quota': (s.get('quota') or [None])[0], 'now_every': h['now_every'](s), 'sched_every': h['sched_every'](s), 'sched_err': s.get('sched_err'),
             'filling': bool(c.get('rt')) and bool(tado.plan(dict(s, used=[day[0], 0]), day[0], len(s.get('names') or {}) or 1)[1:])}
 
 
