@@ -1,0 +1,62 @@
+/* node tests/test_sched_day.js [sched.json] - v1.3.183: the Rooms page's "Schedules side by side" (hist.html schedDay):
+   every room's tado schedule for one day, a block "on" at the chosen target or above, the rooms on at each minute, the
+   stretches with just one room on (the boiler heating that room alone), rows in evening/morning/name order. The page's
+   own function taken out of hist.html and run on made-up schedules; with a file (/api/tado?f=s), its answer printed
+   (rooms by number only). */
+const fs = require('fs'), path = require('path');
+const src = fs.readFileSync(path.join(__dirname, '..', 'firmware', 'hist.html'), 'utf8');
+let fails = 0;
+const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++ };
+const fn = name => { const a = src.indexOf('function ' + name + '('); let d = 0, i = src.indexOf('{', a); for (; i < src.length; i++) { if (src[i] === '{') d++; else if (src[i] === '}' && !--d) break } return src.slice(a, i + 1) };
+const schedDay = new Function(fn('schedDay') + '\nreturn schedDay')();
+const hm = m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+const wk = (...b) => b.map(x => ['MONDAY_TO_SUNDAY', ...x]);
+/* three rooms heated one after another in the evening (youngest first), a fourth on alone in the morning */
+const rs = {
+  _kinds: {1: 'VALVE'},
+  '1': wk(['00:00', '18:30', 15], ['18:30', '20:00', 20], ['20:00', '00:00', 15]),
+  '2': wk(['00:00', '19:00', 15], ['19:00', '20:30', 20], ['20:30', '24:00', 15]),
+  '3': wk(['00:00', '19:30', 15], ['19:30', '21:00', 20], ['21:00', '24:00', 15]),
+  '4': [['MONDAY_TO_FRIDAY', '00:00', '07:00', 15], ['MONDAY_TO_FRIDAY', '07:00', '08:00', 19], ['MONDAY_TO_FRIDAY', '08:00', '24:00', 15],
+        ['SATURDAY', '00:00', '24:00', 15], ['SUNDAY', '00:00', '09:00', 15], ['SUNDAY', '09:00', '10:00', 19], ['SUNDAY', '10:00', '24:00', 15]],
+  '5': wk(['00:00', '24:00', null])
+};
+const names = {1: 'C', 2: 'B', 3: 'A', 4: 'D'};
+let r = schedDay(rs, names, 0, 'eve', 17);
+ok(r.rows.length === 5 && !r.rows.some(x => x.id[0] === '_'), 'every room a row, the kinds left out');
+ok(r.rows.map(x => x.id).join() === '1,2,3,4,5', 'evening order: 18:30, 19:00, 19:30, then a morning-only room, then one never on (' + r.rows.map(x => x.id) + ')');
+ok(r.rows[0].bs.filter(b => b.up).length === 1 && r.rows[0].bs[2].e === 1440, 'only the 20° block is on at 17°+; an end of 00:00 is midnight');
+ok(r.cnt[18 * 60 + 45] === 1 && r.cnt[19 * 60 + 15] === 2 && r.cnt[19 * 60 + 45] === 3 && r.cnt[20 * 60 + 15] === 2 && r.cnt[21 * 60] === 0, 'rooms on at each minute');
+const al = r.alone.map(x => hm(x.a) + '-' + hm(x.e) + ' ' + x.id).join(' | ');
+ok(al === '07:00-08:00 4 | 18:30-19:00 1 | 20:30-21:00 3', 'one room on alone: the morning room and each end of the evening run (' + al + ')');
+ok(r.flat === 1 && r.rows[4].flat, 'a room never on that day: counted, at the bottom');
+r = schedDay(rs, names, 0, 'morn', 17);
+ok(r.rows[0].id === '4', 'morning order: the room on at 07:00 first');
+r = schedDay(rs, names, 0, 'name', 17);
+ok(r.rows.slice(0, 4).map(x => x.name).join('') === 'ABCD' && r.rows[4].name === 'Room 5', 'by name (a room without one: "Room <id>"), never-on rooms last');
+r = schedDay(rs, names, 5, 'eve', 17);
+ok(r.rows.find(x => x.id === '4').flat && r.alone.length === 2, 'Saturday: the weekday-only morning room is not on; its own day type read');
+r = schedDay(rs, names, 6, 'eve', 17);
+ok(r.alone.some(x => x.id === '4' && x.a === 540 && x.e === 600), 'Sunday: its own block, 09:00-10:00');
+r = schedDay(rs, names, 0, 'eve', 21);
+ok(r.cnt.every(c => c === 0) && r.flat === 5 && r.alone.length === 0, 'a higher line than any target: nothing on, nothing alone');
+r = schedDay(rs, names, 0, 'eve', 15);
+ok(r.cnt[3 * 60] === 4 && r.flat === 1, 'at 15°+ the set-backs of all four rooms count as on (the room with heating off still never is)');
+/* bad input: no schedules, odd blocks, reversed times */
+ok(schedDay(null, {}, 0, 'eve', 17).rows.length === 0 && schedDay({}, {}, 0, 'eve', 17).alone.length === 0, 'no schedules: no rows');
+r = schedDay({'9': [['MONDAY', '10:00', '09:00', 20], 'x', ['MONDAY', '25:00', '26:00', 20], ['MONDAY', '12:00', '13:00', 'hot'], ['MONDAY', '14:00', '15:00', 20]]}, {}, 0, 'eve', 17);
+ok(r.rows.length === 1 && r.rows[0].bs.length === 2 && r.cnt[14 * 60 + 30] === 1 && r.cnt[12 * 60 + 30] === 0, 'reversed, past-midnight and non-blocks left out; a target that is not a number is off');
+/* a room with weekday blocks and its own Monday (Codex): Monday's alone, the room counted once */
+r = schedDay({'1': [['MONDAY_TO_FRIDAY', '00:00', '24:00', 20], ['MONDAY', '00:00', '12:00', 21], ['MONDAY', '12:00', '24:00', 15]]}, {}, 0, 'eve', 17);
+ok(r.cnt[600] === 1 && r.cnt[720] === 0 && r.rows[0].bs.length === 2, "a day's own blocks over the weekdays': one set, counted once");
+r = schedDay({'1': [['MONDAY_TO_FRIDAY', '00:00', '24:00', 20], ['MONDAY', '00:00', '24:00', 21]]}, {}, 1, 'eve', 17);
+ok(r.cnt[720] === 1 && r.rows[0].bs[0].t === 20, 'Tuesday of that room: the weekdays\' blocks');
+r = schedDay({'1': wk(['00:00', '13:00', 20], ['12:00', '24:00', 20])}, {}, 0, 'eve', 17);
+ok(r.cnt[750] === 1, 'overlapping blocks of one room: counted once');
+/* with the real schedules: the answer printed (ids only) */
+if (process.argv[2]) {
+  const real = JSON.parse(fs.readFileSync(process.argv[2]));
+  for (const d of [0, 5]) { const x = schedDay(real, {}, d, 'eve', 17); console.log('day', d, 'rows', x.rows.length, 'never on', x.flat, 'most at once', Math.max(...x.cnt), 'alone:', x.alone.filter(a => a.e - a.a >= 5).map(a => hm(a.a) + '-' + hm(a.e) + ' ' + a.id).join(' | ')) }
+}
+if (fails) { console.log(fails + ' FAILED'); process.exit(1) }
+console.log('all passed');

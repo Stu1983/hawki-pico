@@ -43,7 +43,7 @@ svg text{font:11px system-ui,sans-serif;fill:var(--mut)}
 .rm{padding:8px 0;border-bottom:1px solid var(--line)}.rm:last-child{border:0}.rm .row{flex-wrap:nowrap}.rm b{font-weight:600;min-width:0;overflow-wrap:anywhere}.rm .r{white-space:nowrap;font-variant-numeric:tabular-nums}.rm .bar2{display:inline-block;height:8px;border-radius:2px;background:var(--s1);vertical-align:middle;margin-right:8px}
 .st{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:2px 0 10px}@media(max-width:560px){.st{grid-template-columns:repeat(2,1fr)}}.st>div{background:var(--bg);border-radius:10px;padding:8px 10px}.st .k{font-size:12px;color:var(--mut)}.st .v{font-size:20px;font-weight:700;line-height:1.2;font-variant-numeric:tabular-nums}.st .n{font-size:12px;color:var(--mut);min-height:15px}
 .stc{font-size:12px;color:var(--mut);margin:0 0 4px}.warnl{font-size:13px;color:var(--warn);min-height:0;margin:0 0 8px}
-.sch{display:grid;grid-template-columns:44px 1fr;gap:4px 8px;align-items:center;font-size:12px}.sch .bar3{position:relative;height:22px;border-radius:4px;background:var(--grid);overflow:hidden}.sch .blk{position:absolute;top:0;bottom:0;display:flex;align-items:center;justify-content:center;color:#fff;font-size:11px;white-space:nowrap;overflow:hidden;border-right:1px solid var(--card)}.sch .ax2{display:flex;justify-content:space-between;color:var(--mut);font-size:11px}
+.sch{display:grid;grid-template-columns:44px 1fr;gap:4px 8px;align-items:center;font-size:12px}.sch .bar3{position:relative;height:22px;border-radius:4px;background:var(--grid);overflow:hidden}.sch .blk{position:absolute;top:0;bottom:0;display:flex;align-items:center;justify-content:center;color:#fff;font-size:11px;white-space:nowrap;overflow:hidden;border-right:1px solid var(--card)}.asch{grid-template-columns:minmax(64px,118px) 1fr}.asch .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}.asch .nm:hover{color:var(--acc)}.asch .blk.lo{background:var(--line);color:var(--mut)}.asch .cnt .blk{border-right:0}.asch .now{position:absolute;top:0;bottom:0;width:2px;background:var(--fg);opacity:.55;pointer-events:none}.asch .hr{position:absolute;top:0;bottom:0;width:1px;background:var(--card);opacity:.6;pointer-events:none}.asch .blk{cursor:pointer}.sch .ax2{display:flex;justify-content:space-between;color:var(--mut);font-size:11px}
 .rm{cursor:pointer}.rm:hover b{color:var(--acc)}
 #tdRooms{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:10px;margin-top:8px}
 .rmt{border:1px solid var(--line);border-radius:10px;padding:9px 12px;cursor:pointer;background:var(--card);display:grid;grid-template-columns:5.6em 1fr;column-gap:16px;row-gap:4px}
@@ -178,6 +178,15 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);co
   <div><b>Bar</b>: time below target, against the room below longest.</div>
   <div><b>Calling for heat</b>: any call, 1 to 3 bars. Counted the same for valves and wall thermostats.</div>
  </div>
+</div>
+<h2>Schedules side by side</h2>
+<div class="card">
+ <details id="asD"><summary>Every room's schedule on one chart</summary>
+  <div id="asCtl"></div>
+  <div id="asBox" style="min-height:120px"></div>
+  <div id="asTip" style="min-height:1.4em;margin-top:6px;font-size:13px">&nbsp;</div>
+  <div class="mut" id="asN" style="margin-top:8px;min-height:2.8em"></div>
+ </details>
 </div>
 <h2>Oil by room</h2>
 <div class="card">
@@ -476,7 +485,7 @@ function roomOpen(id){ROOM=id==null?null:String(id);history.replaceState(null,''
 async function roomNow(){try{const j=await fetch('/api/tado?f=now').then(r=>r.ok?r.json():{});RN=j&&j.rooms?j:null}catch(e){RN=null}if(PG==='rooms')drawRooms()}
 function bd(o){return o.bn?o.b/o.bn:-1} /* (a room's time below target per MEASURED day: rooms measured on fewer days of the range rank fairly; one never measured goes last. Codex 2026-12-06) */
 function drawRooms(){if(!TD||PG!=='rooms')return;if(!drawRooms.asked){drawRooms.asked=1;roomNow();setInterval(roomNow,5*60000)}  /* (opened straight on a room too) */
- $('roomList').hidden=!!ROOM;$('roomOne').hidden=!ROOM;if(ROOM)return roomPage();
+ $('roomList').hidden=!!ROOM;$('roomOne').hidden=!ROOM;if(ROOM)return roomPage();allSched();  /* (open, it follows the list: a schedule changed on a room's page shows here on coming back) */
  const nd=+rangeRow('tdRooms',['1','7','14','30','90','365'],'7',drawRooms),t=$('tdRooms');
  if(TD.rFrom&&dayNow()-nd<TD.rFrom){t.innerHTML='<div class="empty">Reading the older days…</div>';  /* (a range past the days loaded: the rest fetched once, then drawn; never totals from too few days) */
   roomsAll().then(ok=>{if(PG!=='rooms'||ROOM)return;if(ok)return drawRooms();t.innerHTML='<div class="empty">Could not read the older days from the Pico. <button type="button">Try again</button></div>';t.querySelector('button').onclick=drawRooms});return}
@@ -681,7 +690,68 @@ async function roomPage(){const id=ROOM;$('r1Name').textContent=TD.n[id]||'Room 
    else for(const [d,rm,x,lw] of TD.r){if(String(rm)!==id)continue;const t=lm(d),dl=(lm(d+1)-t)/60;if(t<v0-DAY||t>v1)continue;if(dl>0)A.push([t,Math.min(1,(x+lw)/dl)])}  /* (the day's own length: 23 or 25 hours when the clocks change) */
    return{unit:'',ymax:1,noY:true,series:[{kind:'stack',color:'var(--s1)',pts:A,w:res==='q'?900:DAY}],empty:' '}},norow:true},sp));
  roomHeatShow(id);roomSched(id)}
-async function roomSched(id){if(!RS){RSP=RSP||fetch('/api/tado?f=s').then(r=>r.ok?r.json():{}).catch(()=>({}));let p;do{p=RSP;const v=await p;if(RSP===p){RS=v;RSP=null}}while(!RS&&RSP)}  /* (a change saved meanwhile chains onto the fetch: the newest one waited for) */  /* (one fetch however many ask at once: six went per room page, 24 KB each) */ if(!RS)return;if(ROOM!==id)return;const box=$('r1Sch'),bl=RS&&RS[id];box.textContent='';
+/* the schedules (RS), fetched once however many ask at once (six went per room page, 24 KB each); a change saved
+   meanwhile chains onto the fetch (the newest one waited for). A failed fetch is not kept: RS stays null and the next
+   ask fetches again (before v1.3.183 a failure was kept as {}, "No schedule read yet" until the page was reloaded) */
+async function rsLoad(){if(!RS){RSP=RSP||fetch('/api/tado?f=s').then(r=>r.ok?r.json():null).then(v=>v&&typeof v==='object'&&!Array.isArray(v)?v:null).catch(()=>null);let p;do{p=RSP;const v=await p;if(RSP===p){RS=v;RSP=null}}while(!RS&&RSP)}return RS}
+/* every room's schedule side by side (Stu, 2026-12-07: something the tado app can't show). One day, each room a row; a
+   block counts as "on" when its target is thr °C or more (a set-back of 15° all day is not the heating on; the buttons
+   move thr). Under them, the rooms on at each minute: amber where only one is, the boiler heating that room alone (its
+   start moved to overlap another's, the two would share the run). Rows in the order their evening "on" starts (rooms
+   heated one after another show as steps), or the morning's, or by name. -> {rows, cnt (1440 minutes), alone, flat} */
+function schedDay(rs,names,d,order,thr){const DAYS=['MONDAY','TUESDAY','WEDNESDAY','THURSDAY','FRIDAY','SATURDAY','SUNDAY'],day=DAYS[d],
+  mins=s=>{const p=String(s).split(':');return +p[0]*60+ +(p[1]||0)},rows=[],cnt=new Array(1440).fill(0);
+ for(const id of Object.keys(rs||{})){if(id[0]==='_')continue;const bl=rs[id];if(!Array.isArray(bl))continue;const bs=[];
+  const ty=[day,d<5?'MONDAY_TO_FRIDAY':null,'MONDAY_TO_SUNDAY'].find(t=>t&&bl.some(b=>Array.isArray(b)&&b[0]===t));  /* (the day's own blocks, else the weekdays', else every day's: one set, never two laid over each other) */
+  for(const b of bl){if(!Array.isArray(b)||b[0]!==ty)continue;const a=Math.max(0,mins(b[1])),e=Math.min(1440,mins(b[2])||1440);if(!(e>a))continue;const t=b[3]==null||!isFinite(+b[3])?null:+b[3];bs.push({a,e,t})}
+  if(!bs.length)continue;bs.sort((x,y)=>x.a-y.a);
+  const on=new Uint8Array(1440);for(const b of bs){b.up=b.t!=null&&b.t>=thr;if(b.up)on.fill(1,b.a,b.e)}for(let m=0;m<1440;m++)cnt[m]+=on[m];  /* (a room counted once a minute, overlapping blocks or not) */
+  const up=bs.filter(b=>b.up),ev=up.find(b=>b.a>=720),mo=up.find(b=>b.a<720);
+  rows.push({id,name:names[id]||'Room '+id,bs,eve:ev?ev.a:Infinity,morn:mo?mo.a:Infinity,flat:!up.length})}
+ const byName=(x,y)=>x.name.localeCompare(y.name);
+ rows.sort((x,y)=>(x.flat-y.flat)||(order==='name'?byName(x,y):order==='morn'?(x.morn-y.morn)||(x.eve-y.eve)||byName(x,y):(x.eve-y.eve)||(x.morn-y.morn)||byName(x,y)));
+ const alone=[];for(let m=0;m<1440;m++){if(cnt[m]!==1)continue;const r=rows.find(r=>r.bs.some(b=>b.up&&b.a<=m&&m<b.e)),l=alone[alone.length-1];if(l&&l.e===m&&l.id===r.id)l.e=m+1;else alone.push({id:r.id,name:r.name,a:m,e:m+1})}
+ return {rows,cnt,alone,flat:rows.filter(r=>r.flat).length}}
+let ASD=null,ASO=null,AST=null,ASW=null,ASTIP='';  /* (the tapped block's line: kept through the 5-minute redraw, gone with a new choice) */
+const ASWIN={day:[0,1440,6],morn:[240,720,2],eve:[900,1440,3]};  /* the hours shown: [from, to (minutes), hours between the axis's labels] */
+async function allSched(){const D=$('asD');if(!D||!D.open)return;const box=$('asBox'),ctl=$('asCtl'),note=$('asN'),tip=$('asTip');
+ if(!RS){box.innerHTML='<div class="empty">Reading the schedules…</div>';await rsLoad()}
+ if(!D.open)return;if(!RS){ctl.textContent='';box.innerHTML='<div class="empty">The schedules could not be read from the Pico just now: close this and open it again to try again.</div>';note.textContent='';tip.innerHTML='&nbsp;';return}
+ const ls=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch(e){}return null};
+ if(ASO==null){ASO=ls('hawkiAS');if(!['eve','morn','name'].includes(ASO))ASO='eve'}if(AST==null){AST=+ls('hawkiAST');if(![16,17,18,19].includes(AST))AST=17}if(ASW==null){ASW=ls('hawkiASW');if(!['day','morn','eve'].includes(ASW))ASW='day'}
+ const now=new Date(),today=(now.getDay()+6)%7;if(ASD==null)ASD=today;
+ const lab=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'],btns=(head,items,cur,set)=>{const r=document.createElement('div');r.className='rg';r.setAttribute('role','group');r.setAttribute('aria-label',head);
+  if(head){const s=document.createElement('span');s.className='mut';s.style.cssText='font-size:12px;align-self:center;min-width:3.6em';s.textContent=head;r.appendChild(s)}
+  for(const [k,t] of items){const b=document.createElement('button');b.type='button';b.textContent=t;b.setAttribute('aria-pressed',k===cur);b.onclick=()=>{set(k);ASTIP='';allSched()};r.appendChild(b)}return r};
+ ctl.textContent='';
+ {const r=btns('',lab.map((t,k)=>[k,k===today?'Today':t]),ASD,k=>{ASD=k});r.setAttribute('aria-label','Day');for(const b of r.children)b.style.padding='3px 6px';ctl.appendChild(r)}
+ ctl.appendChild(btns('Hours',[['day','All day'],['morn','04-12'],['eve','15-24']],ASW,k=>{ASW=k;ls('hawkiASW',k)}));
+ ctl.appendChild(btns('Order',[['eve','Evening'],['morn','Morning'],['name','Name']],ASO,k=>{ASO=k;ls('hawkiAS',k)}));
+ ctl.appendChild(btns('On at',[16,17,18,19].map(t=>[t,t+'°+']),AST,k=>{AST=k;ls('hawkiAST',k)}));
+ const sd=schedDay(RS,TD&&TD.n||{},ASD,ASO,AST);box.textContent='';if(ASTIP)tip.textContent=ASTIP;else tip.innerHTML='&nbsp;';
+ if(!sd.rows.length){box.innerHTML='<div class="empty">No schedules read yet (they come '+schEvery()+', at night, or from a room\'s page: Read from tado).</div>';note.textContent='';return}
+ const [w0,w1,step]=ASWIN[ASW],span=w1-w0,X=m=>((Math.max(w0,Math.min(w1,m))-w0)/span*100)+'%',W=(a,e)=>((Math.min(w1,e)-Math.max(w0,a))/span*100)+'%',wide=n=>n/span*(box.clientWidth||320)*.7,
+  hm=m=>String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0'),col=t=>'hsl('+Math.round(220-Math.max(0,Math.min(1,(t-10)/12))*215)+',65%,48%)',
+  nowM=ASD===today?now.getHours()*60+now.getMinutes():null,g=document.createElement('div');g.className='sch asch';
+ const blk=(B,a,e,cls,bg,txt,ti)=>{if(e<=w0||a>=w1)return;const s=document.createElement('div');s.className='blk'+cls;s.style.left=X(a);s.style.width=W(a,e);if(bg)s.style.background=bg;s.title=ti;
+  if(txt&&wide(Math.min(w1,e)-Math.max(w0,a))>=txt.length*7+6)s.textContent=txt;s.onclick=()=>{tip.textContent=ASTIP=ti};B.appendChild(s)};  /* (a tap shows a block's times under the chart: phones show no title) */
+ const marks=B=>{if(ASW!=='day')for(let m=w0+60;m<w1;m+=60){const n=document.createElement('div');n.className='hr';n.style.left=X(m);B.appendChild(n)}
+  if(nowM!=null&&nowM>=w0&&nowM<w1){const n=document.createElement('div');n.className='now';n.style.left=X(nowM);B.appendChild(n)}};
+ for(const r of sd.rows){const L=document.createElement('div');L.className='nm';L.textContent=r.name;L.title=r.name+': its page';L.tabIndex=0;L.setAttribute('role','link');L.onclick=()=>roomOpen(r.id);L.onkeydown=e=>{if(e.key==='Enter')roomOpen(r.id)};
+  const B=document.createElement('div');B.className='bar3';
+  for(const b of r.bs)blk(B,b.a,b.e,b.up?'':' lo',b.up?col(b.t):'',b.t==null?'off':b.t+'°',r.name+' · '+hm(b.a)+' to '+hm(b.e)+' · '+(b.t==null?'off':b.t+' °C'));
+  marks(B);g.appendChild(L);g.appendChild(B)}
+ const L=document.createElement('div');L.className='nm';L.style.cursor='default';L.textContent='Rooms on';const C=document.createElement('div');C.className='bar3 cnt';
+ for(let m=0;m<1440;){const c=sd.cnt[m];let e=m+1;while(e<1440&&sd.cnt[e]===c)e++;
+  if(c>0)blk(C,m,e,'',c===1?'var(--warn)':'hsl(213,68%,'+Math.max(30,66-4*c)+'%)',String(c),hm(m)+' to '+hm(e)+' · '+(c===1?'one room on, on its own':c+' rooms on'));m=e}
+ marks(C);g.appendChild(L);g.appendChild(C);
+ const ax=document.createElement('div');ax.className='ax2';for(let m=w0;m<=w1;m+=step*60){const s=document.createElement('span');s.textContent=String(m/60).padStart(2,'0');ax.appendChild(s)}
+ g.appendChild(document.createElement('div'));g.appendChild(ax);box.appendChild(g);
+ const al=sd.alone.filter(x=>x.e-x.a>=5),shown=al.slice(0,8).map(x=>hm(x.a)+' to '+hm(x.e)+' '+x.name);
+ note.textContent=(al.length?'On its own (amber): '+shown.join(' · ')+(al.length>8?' · and '+(al.length-8)+' more':'')+'. ':'No room is on on its own this day. ')+
+  'On: a target of '+AST+'° or more'+(sd.flat?'; '+(sd.flat===1?'1 room is':sd.flat+' rooms are')+' never on this day (at the bottom)':'')+'. Tap a block for its times, a room\'s name for its page.'}
+{const d=$('asD');if(d)d.addEventListener('toggle',allSched)}
+async function roomSched(id){if(!RS)await rsLoad();if(ROOM!==id)return;if(!RS){$('r1Sch').innerHTML='<div class="empty">The schedules could not be read from the Pico just now: open the room again to try again.</div>';return}const box=$('r1Sch'),bl=RS&&RS[id];box.textContent='';
  if(!bl||!bl.length){box.innerHTML='<div class="empty">No schedule read yet (it comes '+schEvery()+', at night, or read it now).</div>';$('r1SchN').textContent='';const E0=$('r1SchE');delete E0.dataset.open;schedBtns(id,true);return}  /* (read it now, but not changed: there is nothing known to start from) */
  const DAYS=['MONDAY','TUESDAY','WEDNESDAY','THURSDAY','FRIDAY','SATURDAY','SUNDAY'],lab=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'],of=dt=>dt==='MONDAY_TO_SUNDAY'?DAYS:dt==='MONDAY_TO_FRIDAY'?DAYS.slice(0,5):[dt];
  const mins=s=>{const p=String(s).split(':');return +p[0]*60+ +(p[1]||0)},col=t=>t==null?'var(--mut)':'hsl('+Math.round(220-Math.max(0,Math.min(1,(t-10)/12))*215)+',65%,48%)';
@@ -755,7 +825,7 @@ function schedEdit(id,day){if(!schedEdit.n)schedEdit.n=0;const E=$('r1SchE'),DAY
    if(B.length>12||B[0][0]!==0||B.some(b=>b[0]%15||b[1]<5||b[1]>25||b[1]*2!==Math.round(b[1]*2))){msg.textContent='Something here tado would not take: check the times and targets.';return}  /* (as the Pico checks: never sent to be refused) */
    sv.disabled=cn.disabled=true;msg.textContent='Sending to tado ('+days.length+' day'+(days.length>1?'s':'')+')…';
    try{const r=await authFetch('/api/tado/schedule',{method:'POST',body:JSON.stringify({room:id,days,blocks})}),j=await r.json().catch(()=>null);
-    const put=sc=>{const f=v=>{v=v||{};if(sc)v[id]=sc;else delete v[id];return v};if(RSP)RSP=RSP.then(f);else RS=f(RS)};  /* (a fetch of the file under way: the change goes onto what it brings, a room taken out stays out) */
+    const put=sc=>{const f=v=>{if(!v)return v;if(sc)v[id]=sc;else delete v[id];return v};if(RSP)RSP=RSP.then(f);else RS=f(RS)};  /* (a fetch of the file under way: the change goes onto what it brings, a room taken out stays out) */
     if(!r.ok){if(j&&typeof j==='object'&&'schedule' in j){put(j.schedule);if(mine()){delete E.dataset.open;roomSched(id);$('r1SchN').textContent='Not all saved: '+j.err}return}  /* (part-way: what tado has now is drawn, never the old copy) */
      if(mine()){msg.textContent='Not saved: '+(typeof j==='string'?j:'tado did not take it');sv.disabled=cn.disabled=false}return}
     put(j&&j.schedule);if(!mine())return;delete E.dataset.open;roomSched(id);

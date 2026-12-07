@@ -208,6 +208,7 @@ def main():
     subprocess.run(['node', os.path.join(ROOT, 'tests', 'tests_widget.js')], check=True)  # the phone widget (no packages needed)
     subprocess.run(['node', os.path.join(ROOT, 'tests', 'test_rs_fetch.js')], check=True)  # the Heating page's schedules fetch (no packages needed)
     subprocess.run(['node', os.path.join(ROOT, 'tests', 'test_room_reach.js')], check=True)  # a room reaching its raised target (no packages needed)
+    subprocess.run(['node', os.path.join(ROOT, 'tests', 'test_sched_day.js')], check=True)  # every room's schedule side by side (no packages needed)
     subprocess.run(['node', os.path.join(ROOT, 'tests', 'tests_estimates.js')], check=True)  # daily oil from three sources (no packages needed)
     subprocess.run(['node', os.path.join(ROOT, 'tests', 'tests_false_readings.js')], check=True)  # false readings left out (no packages needed)
     subprocess.run(['node', os.path.join(ROOT, 'tests', 'tests_roomheat.js')], check=True)  # rooms: the all-rooms answer, warming and losing heat (no packages needed)
