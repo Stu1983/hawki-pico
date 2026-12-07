@@ -101,7 +101,8 @@ ts = open(os.path.join(os.path.dirname(__file__), '..', 'firmware', 'tado.py')).
 body = ts.split('def sched_put(')[1].split('def kinds_file(')[0]
 ok('st = [c] if depth else []' in body and 'bytearray([c]) if depth' not in body, "no bytearray.pop (MicroPython's bytearray has none): the bracket stack is a list")
 hs = open(os.path.join(os.path.dirname(__file__), '..', 'firmware', 'heat.py')).read()
-ok('json.load(f)' not in hs.split('def _sched_keep')[1].split('\nDAY3')[0] and "tado.sched_put('_kinds', k)" in hs,
+se = open(os.path.join(os.path.dirname(__file__), '..', 'firmware', 'schededit.py')).read()  # (v1.3.188: the page's edits)
+ok('json.load(f)' not in se.split('def _sched_keep')[1].split('\nasync def _sched_set')[0] and "tado.sched_put('_kinds', k)" in hs,
    'heat.py: page edits, drops and the kinds use sched_put, never json.load of the whole file')
 print('all passed' if not fails else '%d failed' % fails)
 raise SystemExit(1 if fails else 0)

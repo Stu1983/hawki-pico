@@ -574,48 +574,6 @@ WEEK = ('MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUN
 SCHED_MIN, SCHED_MAX, SCHED_BLOCKS = 5.0, 25.0, 12  # (a target's range, tado's; blocks a day at most)
 
 
-def _hm(t):
-    # 'HH:MM' (quarter hours, '24:00' the day's end) -> minutes, else ValueError
-    if not isinstance(t, str) or len(t) != 5 or t[2] != ':' or not (t[:2] + t[3:]).isdigit():
-        raise ValueError('a time is HH:MM: %r' % (t,))
-    m = int(t[:2]) * 60 + int(t[3:])
-    if m > 1440 or int(t[3:]) > 59 or m % 15:
-        raise ValueError('times go in quarter hours: %s' % t)
-    return m
-
-
-def sched_day_body(day, blocks):
-    """One weekday's schedule as tado X takes it (POST hops /homes/<home>/rooms/<room>/schedule, one weekday a request:
-    checked on a real home 2026-12-05, an unchanged day written back answered 204 and read back the same).
-    blocks: [[start 'HH:MM', end 'HH:MM', target C]] covering the whole day in order, 00:00 to 24:00 with no gap, each
-    at least a quarter hour, targets 5-25 C in half degrees. Everything is checked before anything is sent: ValueError
-    says what's wrong. (No 'off' blocks: none seen in a schedule yet, so their form isn't known.)"""
-    if day not in WEEK:
-        raise ValueError('not a day: %r' % (day,))
-    if not isinstance(blocks, (list, tuple)) or not 1 <= len(blocks) <= SCHED_BLOCKS:
-        raise ValueError('a day has 1 to %d blocks' % SCHED_BLOCKS)
-    out, at = [], 0
-    for b in blocks:
-        if not isinstance(b, (list, tuple)) or len(b) != 3:
-            raise ValueError('a block is [start, end, target]')
-        a, e = _hm(b[0]), _hm(b[1])
-        if a != at:
-            raise ValueError('the blocks must run on from each other, from 00:00 (%s)' % b[0])
-        if e <= a:
-            raise ValueError('a block ends after it starts (%s to %s)' % (b[0], b[1]))
-        try:
-            t = float(b[2])
-        except (TypeError, ValueError):
-            raise ValueError('a target is a temperature: %r' % (b[2],))
-        if not SCHED_MIN <= t <= SCHED_MAX or t * 2 != int(t * 2):
-            raise ValueError('targets go from %g to %g C in half degrees: %g' % (SCHED_MIN, SCHED_MAX, t))
-        out.append({'dayType': day, 'start': b[0], 'end': b[1], 'setting': {'power': 'ON', 'temperature': {'value': t}}})
-        at = e
-    if at != 1440:
-        raise ValueError('the last block ends at 24:00')
-    return json.dumps({'dayType': day, 'daySchedule': out})
-
-
 def now_parse(rooms):
     """hops /rooms (one request, every room) -> {room: [temperature, target or None, heating %, humidity %]}."""
     out = {}

@@ -6,7 +6,7 @@ core.py calls bind(globals()) before using anything here: the few things this ne
 Wi-Fi, the "wait until no page is loading" helper...) are then the very same objects (core.py sets each once, at
 start, and never replaces them). Runs on MicroPython (the Pico) only.
 """
-import asyncio, gc, json, os, time
+import asyncio, gc, json, os, sys, time
 import boiler, tado, tlsres, weather
 
 cfg = save_cfg = wlan = web_quiet = make_room = is_oom = ph_on = ph_off = None  # (from core.py: bind)
@@ -648,39 +648,8 @@ async def tado_sched_retry(today):
     await tado_sched(s, today, s['sched_left'])
 
 
-def tado_post(host, path, body, s, today):
-    # one JSON POST to tado (a schedule): counted first, as tado_get does; the login renewed once if refused. Never sent
-    # again otherwise: a write tado may have taken. -> status (200/204), else Limit / OSError
-    tado.spend(s, today)
-    tado.save_state(s)
-    gc.collect()
-    st, b = tado_call(tado.req, host, 'POST', path, body, tado_token(), 25, 4000, 'application/json')
-    if st == 401:
-        tado_st['tok'] = None
-        tado.spend(s, today)
-        tado.save_state(s)
-        st, b = tado_call(tado.req, host, 'POST', path, body, tado_token(), 25, 4000, 'application/json')
-    if st == 429:
-        raise tado.Limit('tado says too many requests today: try again tomorrow')
-    if st not in (200, 204):
-        raise OSError('tado said %d%s' % (st, (': ' + b[:120].decode('utf-8', 'replace')) if b else ''))
-    return st
-
-
 _sedit = {0: 0}  # room -> the count (key 0) when its schedule was last written from the page: tado_sched never puts an
 #                 older read over it (a count, not the clock: the clock can be set back by NTP meanwhile)
-
-
-def _sched_keep(room, sc):
-    # one room's schedule into sched.json (the other rooms and the rooms' kinds as they were: tado.sched_put, a value
-    # at a time; never the whole file loaded, which ran out of memory once it held 18 rooms, v1.3.165)
-    _sedit[0] += 1
-    _sedit[room] = _sedit[0]
-    try:
-        tado.sched_put(room, sc)
-    except tado.BadFile:  # (the file itself broken beyond use: this room starts it again, as before)
-        os.remove(tado.SCHED)
-        tado.sched_put(room, sc)
 
 
 class SchedError(OSError):
@@ -688,19 +657,6 @@ class SchedError(OSError):
     def __init__(self, msg, schedule=None):
         super().__init__(msg)  # (MicroPython: OSError has no __init__ to call by name; checked on the Pico)
         self.schedule = schedule
-
-
-def _sched_drop(room):
-    _sedit[0] += 1
-    _sedit[room] = _sedit[0]
-    # one room's kept schedule forgotten: written but not read back, so the copy here may be stale (read again shows it)
-    try:
-        tado.sched_put(room, None)
-    except (OSError, ValueError):
-        pass
-
-
-DAY3 = {'MONDAY': 'Mon', 'TUESDAY': 'Tue', 'WEDNESDAY': 'Wed', 'THURSDAY': 'Thu', 'FRIDAY': 'Fri', 'SATURDAY': 'Sat', 'SUNDAY': 'Sun'}
 
 
 TURN_WAIT_S = 20
@@ -719,101 +675,33 @@ async def tado_turn():
     tado_st['busy'] = True
 
 
+def _sched_mod():
+    # schededit.py (v1.3.188): a schedule's change from the page, and the rooms' schedules read again now. Loaded only
+    # for those (tado's busy mark held: never two at once) and let go after (the callers' finally): 3.4 KB of the heap
+    # otherwise held for good. The names it needs from here are bound in, the very same objects.
+    import schededit
+    schededit.bind(globals())
+    return schededit
+
+
 async def tado_sched_set(room, days, blocks):
     # tado's turn first, then everything (the state loaded after it: one loaded before a wait would be saved back over
     # what the night's work counted meanwhile)
     await tado_turn()
     try:
-        return await _sched_set(room, days, blocks)
+        return await _sched_mod()._sched_set(room, days, blocks)
     finally:
+        sys.modules.pop('schededit', None)
         tado_st['busy'] = False
-
-
-async def _sched_set(room, days, blocks):
-    """Write one room's schedule for the days given (the same blocks each day), then read the room's schedule back and
-    keep it (sched.json), so the page shows what tado now has. Everything is checked before the first request. ->
-    {'schedule': the room's schedule as sched_parse gives it, or None if it couldn't be read back (the page then says
-    so, never "saved" over an old copy)}. A failure part-way says which days tado has (by the read back, where there is
-    one: a write whose answer was lost may have been taken) and which weren't sent."""
-    s = tado.load_state()
-    if not s.get('home') or s.get('gen') != 'x':
-        raise OSError('schedules can be changed here with tado X only')
-    room = str(room)
-    if room not in (s.get('names') or {}):
-        raise ValueError('no such room')
-    days = [d for d in tado.WEEK if d in (days or ())]  # (in week order, each once)
-    if not days:
-        raise ValueError('choose at least one day')
-    bodies = [(d, tado.sched_day_body(d, blocks)) for d in days]
-    want = [[b[0], b[1], float(b[2])] for b in blocks]
-    today = weather.day_of(time.time())
-    left = tado.budget(s) - (s['used'][1] if s['used'][0] == today else 0)
-    need = len(days) + 2  # (each day, the read back, and one more: a login renewed sends a request again)
-    if left < need:
-        raise OSError("tado's allowance for today is used up (%d left, %d needed): try again tomorrow" % (max(0, left), need))
-    path = '/homes/%d/rooms/%s/schedule' % (s['home'], room)
-    done, err, at = [], None, None
-    for d, body in bodies:
-        try:
-            tado_post(tado.HOPS, path, body, s, today)
-            done.append(d)
-        except Exception as ex:
-            err, at = ex, d
-            break
-        await asyncio.sleep(1)
-    sc = None
-    if err is not None:
-        await asyncio.sleep(1)  # (the failed write is a request too: the pages' turn before the read back)
-    try:  # (read back whatever happened: what tado has now)
-        sc = tado.sched_parse(tado_get(tado.HOPS, path, s, today))
-        _sched_keep(room, sc)
-    except Exception as ex:
-        print('tado schedule read back', repr(ex))
-        try:
-            _sched_drop(room)  # (the copy kept here may no longer be what tado has: never shown as current after a reload)
-        except Exception:
-            pass
-    if err is None:
-        return {'schedule': sc}
-    if sc is not None:  # (which days tado has as asked, by what it says now: a lost answer may hide a write it took)
-        has = [d for d in days if [[x[1], x[2], x[3]] for x in sc if x[0] == d] == want]
-        msg = '%s%s' % (str(err) or repr(err), ' (tado has it for: %s)' % ' '.join(DAY3[d] for d in has) if has else ' (nothing was changed)')
-    else:
-        w = ' '.join(DAY3[d] for d in done)
-        msg = '%s (%s; %s: not known, it may have been taken; the rest not sent)' % (str(err) or repr(err), 'written: ' + w if w else 'none written', DAY3[at])
-    raise SchedError(msg, sc)
 
 
 async def tado_sched_read(rooms):
     await tado_turn()  # (first, the state loaded after it: as tado_sched_set)
     try:
-        return await _sched_read(rooms)
+        return await _sched_mod()._sched_read(rooms)
     finally:
+        sys.modules.pop('schededit', None)
         tado_st['busy'] = False
-
-
-async def _sched_read(rooms):
-    """Read the schedules of the rooms asked for again now (a request each: the weekly read does them all), for a
-    schedule changed in the tado app, without waiting a week. Done as the night's read is (tado_sched): one kept-open
-    connection, each room written to the file as it comes, never every schedule held at once (v1.3.167: the page's
-    "All" kept all 18 in memory for the reply, which ran out from about the 7th room). -> {'read': [rooms saved],
-    'not': ['room: why']}; the page fetches the schedules' file again. Checked against the day's allowance first."""
-    s = tado.load_state()
-    if not s.get('home') or s.get('gen') != 'x':
-        raise OSError('schedules can be read here with tado X only')
-    names = s.get('names') or {}
-    rooms = [str(r) for r in (rooms or ()) if str(r) in names]
-    rooms = [r for i, r in enumerate(rooms) if r not in rooms[:i]]
-    if not rooms:
-        raise ValueError('choose at least one room')
-    today = weather.day_of(time.time())
-    left = tado.budget(s) - (s['used'][1] if s['used'][0] == today else 0)
-    if left < len(rooms) + 1:
-        raise OSError("tado's allowance for today is used up (%d left, %d needed): try again tomorrow" % (max(0, left), len(rooms) + 1))
-    saved, bad, why = await tado_sched(s, today, rooms, True)  # (tado's busy mark held by the caller)
-    if not saved:
-        raise OSError(why or (bad[0] if bad else 'nothing read'))
-    return {'read': saved, 'not': bad}
 
 
 async def tado_kinds(s, today):

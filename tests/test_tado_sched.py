@@ -4,6 +4,7 @@ kept, the day's allowance, a failure part-way), tado's answers stood in for."""
 import ast, asyncio, calendar, json, os, sys, tempfile
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'firmware'))
 import tado as TD
+import schededit as SE  # (v1.3.188: the page's schedule changes moved here, loaded only for those)
 fails = 0
 
 
@@ -15,14 +16,14 @@ def ok(c, m):
 
 def refused(day, blocks):
     try:
-        TD.sched_day_body(day, blocks)
+        SE.sched_day_body(day, blocks)
         return None
     except ValueError as ex:
         return str(ex)
 
 
 DAY = [['00:00', '06:30', 15], ['06:30', '07:30', 19.5], ['07:30', '24:00', 16]]
-b = json.loads(TD.sched_day_body('MONDAY', DAY))
+b = json.loads(SE.sched_day_body('MONDAY', DAY))
 ok(b == {'dayType': 'MONDAY', 'daySchedule': [
     {'dayType': 'MONDAY', 'start': '00:00', 'end': '06:30', 'setting': {'power': 'ON', 'temperature': {'value': 15.0}}},
     {'dayType': 'MONDAY', 'start': '06:30', 'end': '07:30', 'setting': {'power': 'ON', 'temperature': {'value': 19.5}}},
@@ -46,7 +47,9 @@ for why, day, bl in (('a day tado X has no single request for', 'MONDAY_TO_FRIDA
 
 # heat.tado_sched_set, its requests stood in for
 src = open(os.path.join(os.path.dirname(__file__), '..', 'firmware', 'heat.py')).read()
-keep = [x for x in ast.parse(src).body if isinstance(x, (ast.AsyncFunctionDef, ast.FunctionDef)) and x.name in ('tado_sched_set', '_sched_set', 'tado_turn', 'tado_sched_read', '_sched_read', '_sched_keep', '_sched_drop', 'tado_sched', 'sched_every') or isinstance(x, ast.Assign) and getattr(x.targets[0], 'id', '') in ('DAY3', '_sedit') or isinstance(x, ast.ClassDef) and x.name == 'SchedError']
+hsrc0 = src
+src += '\n' + open(os.path.join(os.path.dirname(__file__), '..', 'firmware', 'schededit.py')).read()  # (both: the wrappers stay in heat)
+keep = [x for x in ast.parse(src).body if isinstance(x, (ast.AsyncFunctionDef, ast.FunctionDef)) and x.name in ('tado_sched_set', '_sched_set', 'tado_turn', 'tado_sched_read', '_sched_read', '_sched_keep', '_sched_drop', 'tado_sched', 'sched_every', 'sched_day_body', '_hm') or isinstance(x, ast.Assign) and getattr(x.targets[0], 'id', '') in ('DAY3', '_sedit') or isinstance(x, ast.ClassDef) and x.name == 'SchedError']
 NOW = [calendar.timegm((2026, 12, 5, 12, 0, 0))]
 posted, fail_on = [], [None]
 HAVE = {'MONDAY': DAY}
@@ -89,7 +92,8 @@ import time as _rt
 g = {'tado': TD, 'time': type('t', (), {'time': staticmethod(lambda: NOW[0]), 'ticks_ms': staticmethod(lambda: int(_rt.monotonic() * 1000)),
                                        'ticks_diff': staticmethod(lambda a, b: a - b)}), 'TURN_WAIT_S': 0.3, 'weather': __import__('weather'),
      'tado_get': tado_get, 'tado_post': tado_post, 'asyncio': asyncio, 'json': json, 'os': os,
-     'tado_st': {'busy': False}, 'web_quiet': _q1, 'gc': __import__('gc'), 'tlsres': type('t', (), {'take': staticmethod(lambda: None)})}
+     'tado_st': {'busy': False}, 'web_quiet': _q1, 'gc': __import__('gc'), 'tlsres': type('t', (), {'take': staticmethod(lambda: None)}), 'sys': sys}
+g['_sched_mod'] = lambda: type('M', (), {'_sched_set': staticmethod(g['_sched_set']), '_sched_read': staticmethod(g['_sched_read'])})  # (the module: these very functions, the stand-ins around them)
 exec(compile(ast.Module(keep, []), 'heat.py', 'exec'), g)
 os.chdir(tempfile.mkdtemp())
 s = TD.load_state()
@@ -389,5 +393,32 @@ ok(TD.kinds_file('old') and json.load(open('old/' + TD.KFILE)) == big['_kinds'],
 os.mkdir('old2')
 json.dump({'4': []}, open('old2/' + TD.SCHED, 'w'))
 ok(not TD.kinds_file('old2') and not os.path.exists('old2/' + TD.KFILE), '...and none made where it has none')
+# v1.3.188: the real loading - heat._sched_mod imports schededit.py, binds heat's names into it, and the callers let it
+# go after (success or failure); every name the moved code uses is its own, an import, or one of NEEDS, all in heat
+import builtins
+hp = ast.parse(hsrc0)
+htop = {getattr(n, 'name', None) for n in hp.body} | {t.id for n in hp.body if isinstance(n, ast.Assign) for t in ast.walk(n.targets[0]) if isinstance(t, ast.Name)}
+ok(all(k in htop for k in SE.NEEDS), "every name schededit takes from heat is one of heat's own (%s)" % [k for k in SE.NEEDS if k not in htop])
+sp = ast.parse(open(os.path.join(os.path.dirname(__file__), '..', 'firmware', 'schededit.py')).read())
+stop = {getattr(n, 'name', None) for n in sp.body} | {t.id for n in sp.body if isinstance(n, ast.Assign) for tt in n.targets for t in ast.walk(tt) if isinstance(t, ast.Name)} | {a.asname or a.name for n in sp.body if isinstance(n, ast.Import) for a in n.names}
+unres = set()
+for n in sp.body:
+    if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        loc = {a.arg for x in ast.walk(n) if isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)) for a in x.args.args} | {x.id for x in ast.walk(n) if isinstance(x, ast.Name) and isinstance(x.ctx, ast.Store)} | {x.name for x in ast.walk(n) if isinstance(x, ast.ExceptHandler) and x.name}
+        unres |= {x.id for x in ast.walk(n) if isinstance(x, ast.Name) and isinstance(x.ctx, ast.Load) and x.id not in loc | stop and not hasattr(builtins, x.id)}
+ok(not unres, 'schededit.py: no name left unbound (%s)' % sorted(unres))
+km = [x for x in hp.body if isinstance(x, ast.FunctionDef) and x.name == '_sched_mod']
+exec(compile(ast.Module(km, []), 'heat.py', 'exec'), g)
+for k in SE.NEEDS:
+    g.setdefault(k, None)
+sys.modules.pop('schededit', None)
+g['tado_st']['busy'] = False
+r = asyncio.run(g['tado_sched_read'](['4']))
+ok(r['read'] == ['4'] and 'schededit' not in sys.modules and not g['tado_st']['busy'], 'a read through the real loading: done, schededit.py let go after (%s)' % r)
+try:
+    asyncio.run(g['tado_sched_set']('4', [], NEW))
+    ok(False, 'refused: no day')
+except ValueError:
+    ok('schededit' not in sys.modules and not g['tado_st']['busy'], "a change refused: schededit.py let go all the same, tado's mark given back")
 print('\n%d failed' % fails if fails else '\nall passed')
 sys.exit(1 if fails else 0)
