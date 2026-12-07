@@ -10,7 +10,7 @@ FW = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'firmware')
 sys.path.insert(0, FW)
 import tankcalc
 
-src = open(os.path.join(FW, 'core.py')).read()
+src = open(os.path.join(FW, 'core.py')).read() + '\n' + open(os.path.join(FW, 'tankset.py')).read()  # (v1.3.190: set_tank, restore and their helpers in tankset.py; its defs come after core's stubs, so they win)
 tree = ast.parse(src)
 names = ('MODES', 'MEASURED_KEYS', 'CFG_KEYS', 'isolated_since', 'num', 'check_shape', 'set_tank', 'mode_of', 'reserve_of', 'reorder_alert', 'cfg_view')
 fails = 0

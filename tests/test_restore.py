@@ -10,7 +10,7 @@ FW = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'firmware')
 sys.path.insert(0, FW)
 import tankcalc
 
-src = open(os.path.join(FW, 'core.py')).read()
+src = open(os.path.join(FW, 'core.py')).read() + '\n' + open(os.path.join(FW, 'tankset.py')).read()  # (v1.3.190: set_tank, restore and their helpers in tankset.py; its defs come after core's stubs, so they win)
 tree = ast.parse(src)
 names = ('MODES', 'MEASURED_KEYS', 'isolated_since', 'num', 'opt', 'check_shape', 'set_tank', 'clean_delivery', 'restore_deliveries', 'STAGE', 'restore', 'merge_hist')
 fails = 0
@@ -156,5 +156,33 @@ write('h.bin', [(NOW - 7200, 700)])
 write('h.up', [(NOW - 7200, 650)])
 n = g['merge_hist']('h.bin', 'h.up', True)
 ok(read('h.bin') == [(NOW - 7200, 650)] and n == 1, 'replace: the only reading corrected')
+# v1.3.190: the real loading - core.set_tank / restore import tankset.py, bind core's names into it (NEEDS, every one
+# of them core's own), and let it go after, done or refused
+import tankset as TS
+ctree = ast.parse(open(os.path.join(FW, 'core.py')).read())
+ctop = {getattr(n, 'name', None) for n in ctree.body} | {t.id for n in ctree.body if isinstance(n, ast.Assign) for tt in n.targets for t in ast.walk(tt) if isinstance(t, ast.Name)} | {a.asname or a.name for n in ctree.body if isinstance(n, ast.ImportFrom) for a in n.names}
+ok(all(k in ctop for k in TS.NEEDS), "every name tankset takes from core is core's own (%s)" % [k for k in TS.NEEDS if k not in ctop])
+sys.modules.pop('tankset', None)
+g2 = dict(g, sys=sys, MODES=g['MODES'], MEASURED_KEYS=g['MEASURED_KEYS'], STAGE=g['STAGE'], clean_delivery=g['clean_delivery'], num=g['num'])
+exec(compile(ast.Module([n for n in ctree.body if isinstance(n, ast.FunctionDef) and n.name in ('set_tank', 'restore', '_tankset')], []), 'core.py', 'exec'), g2)
+store['deliv'] = {}
+g2['cfg']['tanks'] = {A1: dict(T, name='Tank 1', capacity_l=1180)}
+n2 = g2['restore']({'tanks': {A2: dict(T, name='Tank 2')}, 'deliveries': {A2: [{'t': 1786000000, 'litres': 300}]}})
+ok(n2 == 1 and A2 in g2['cfg']['tanks'] and 'tankset' not in sys.modules, 'a restore through the real loading: done, tankset.py let go after')
+try:
+    g2['set_tank']({'mac': 'nonsense'})
+    ok(False, 'an unknown sensor: refused')
+except ValueError:
+    ok('tankset' not in sys.modules, 'a tank refused through the real loading: tankset.py let go all the same')
+g2['set_tank'](dict(g2['cfg']['tanks'][A1], mac=A1, name='Renamed'))
+ok(g2['cfg']['tanks'][A1]['name'] == 'Renamed' and 'tankset' not in sys.modules, "a tank's settings saved through the real loading, then let go")
+g3 = dict(g2)
+g3.pop('hawki')
+exec(compile(ast.Module([n for n in ctree.body if isinstance(n, ast.FunctionDef) and n.name in ('set_tank', 'restore', '_tankset')], []), 'core.py', 'exec'), g3)
+try:
+    g3['set_tank'](dict(g2['cfg']['tanks'][A1], mac=A1))
+    ok(False, 'a bind that fails raises')
+except KeyError:
+    ok('tankset' not in sys.modules, 'a bind that fails part-way: tankset.py let go all the same')
 print('all ok' if not fails else '%d FAILED' % fails)
 raise SystemExit(1 if fails else 0)
