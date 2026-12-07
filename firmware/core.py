@@ -115,7 +115,60 @@ class _Netcfg:
 
 netcfg = _Netcfg()
 sys.modules.pop('netcfg', None)  # (app.py, the front door, loads it for a fixed address before joining)
-import unset
+
+
+class _Unset:
+    # unset.py (readings kept aside while the clock is unset) loaded only while there are some: the recorder asks
+    # every 10 s, and they exist only after a start with the internet down. 1.1 KB of the heap otherwise (v1.3.176,
+    # measured on the Pico). Which tanks might have some: the u_*.bin files seen at the start, kept up to date here
+    # (a name too many heals itself: records() finding none drops it). Each use loads the module and lets it go.
+    def __init__(self):
+        self.have = None
+        self.look()
+
+    def look(self):
+        try:
+            self.have = {n for n in os.listdir() if n.startswith('u_') and n.endswith('.bin')}
+        except OSError:
+            self.have = None  # (not known: always look, and list the folder again next time)
+
+    @staticmethod
+    def name(mac):  # (as unset.name: the tests hold them the same)
+        return 'u_' + mac.replace(':', '')[-6:] + '.bin'
+
+    def maybe(self, mac):
+        if self.have is None:
+            self.look()
+        return self.have is None or self.name(mac) in self.have
+
+    def add(self, mac, *a, **k):
+        if self.have is not None:
+            self.have.add(self.name(mac))  # (first: one that fails part-way is still looked at)
+        return self.__getattr__('add')(mac, *a, **k)
+
+    def records(self, mac):
+        r = self.__getattr__('records')(mac)
+        if not r and self.have is not None:
+            try:
+                gone = os.stat(self.name(mac))[6] < 12  # (less than one record)
+            except OSError as ex:
+                gone = ex.args[0] == 2  # (no such file; a read that failed is tried again next time)
+            if gone:
+                self.have.discard(self.name(mac))
+        return r
+
+    def clear(self, mac):
+        self.__getattr__('clear')(mac)
+        if self.have is not None:
+            self.have.discard(self.name(mac))
+
+    def __getattr__(self, name):
+        import unset as m
+        sys.modules.pop('unset', None)
+        return getattr(m, name)
+
+
+unset = _Unset()
 import mqtt
 import drops
 import boiler
@@ -1649,6 +1702,8 @@ def unset_step(now):
     if now < 1700000000 or clock_set_at[0] is None:
         return
     for mac in list(cfg['tanks']):
+        if not unset.maybe(mac):  # (none kept aside: nothing loaded, nothing read)
+            continue
         recs = unset.records(mac)
         if not recs or hist_busy[0]:
             continue

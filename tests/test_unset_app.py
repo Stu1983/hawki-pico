@@ -22,6 +22,10 @@ M = 'c0:04:56:c4:0c:71'
 clk = {'mono': 0, 'ticks': 0, 'epoch': 1610000000}  # epoch: 2021 until the internet sets it
 T = types.SimpleNamespace(time=lambda: clk['epoch'], ticks_ms=lambda: clk['ticks'], ticks_diff=lambda a, b: a - b)
 os.chdir(tempfile.mkdtemp())
+real_unset = unset  # (v1.3.176: the recorder goes through core's _Unset, which loads unset.py only while needed)
+_g = {'os': os, 'sys': sys}
+exec(compile(ast.Module([n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == '_Unset'], []), 'core.py', 'exec'), _g)
+unset = _g['_Unset']()
 g = {'os': os, 'struct': struct, 'time': T, 'unset': unset, 'mono_s': lambda: clk['mono'], 'BOOT': 7,
      'cfg': {'tanks': {M: {}}}, 'hawki': {}, 'pending_unset': [], 'clock_set_at': [None], 'gap_from': {}, 'clock_mono': [None], 'anchor': {}, 'hist_busy': [False],
      'last_saved': {}, 'print': lambda *a: None,

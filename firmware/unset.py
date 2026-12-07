@@ -36,6 +36,15 @@ def add(mac, mono, sensor_ts, mm, boot):
     return True
 
 
+def maybe(mac):
+    # might this tank have readings kept aside? (core.py answers it from memory without loading this module)
+    try:
+        os.stat(name(mac))
+        return True
+    except OSError:
+        return False
+
+
 def records(mac):
     try:
         with open(name(mac), 'rb') as f:
