@@ -71,7 +71,6 @@ import netcfg
 import unset
 import mqtt
 import drops
-import share
 import boiler
 import tado
 for _mk in (notify._ctx, tado.tls_ctx, lambda: weather._ctx('api.open-meteo.com')):  # (the TLS contexts made now, while memory is whole, and kept: no CA file read
@@ -3437,6 +3436,7 @@ async def gatt_turn(mac, info, job):
     except Exception as ex:
         info[mac] = {'at': int(time.time()), 'err': str(ex) or repr(ex)}
     finally:  # (whatever happens, cancelled too: the hook off, the scan back on)
+        sys.modules.pop('pokeg', None)  # (its Bluetooth sessions, loaded for this one: 4.1 KB of the heap let go, v1.3.172)
         ph_off(1)
         hook[0] = None
         radio_busy[0] = False

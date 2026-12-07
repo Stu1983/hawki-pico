@@ -9,12 +9,12 @@ MicroPython (the Pico) only.
 """
 import asyncio, gc, json, os, struct, time
 
-VERSION = battlog = binascii = boiler = cfg = curve = free_bytes = hist_name = installing = mono_s = mqtt = num = ph_off = ph_on = phased = price = rm = save_cfg = share = state = tado = tank_view = wd_hold = weather = web_quiet = with_room = wlan = None  # (from core.py: bind)
+VERSION = battlog = binascii = boiler = cfg = curve = free_bytes = hist_name = installing = mono_s = mqtt = num = ph_off = ph_on = phased = price = rm = save_cfg = state = tado = tank_view = wd_hold = weather = web_quiet = with_room = wlan = None  # (from core.py: bind)
 share_step = None  # (bind: _share_step, marked as step 8)
 
 
 def bind(g):
-    for k in ('VERSION', 'battlog', 'binascii', 'boiler', 'cfg', 'curve', 'free_bytes', 'hist_name', 'installing', 'mono_s', 'mqtt', 'num', 'ph_off', 'ph_on', 'phased', 'price', 'rm', 'save_cfg', 'share', 'state', 'tado', 'tank_view', 'wd_hold', 'weather', 'web_quiet', 'with_room', 'wlan'):
+    for k in ('VERSION', 'battlog', 'binascii', 'boiler', 'cfg', 'curve', 'free_bytes', 'hist_name', 'installing', 'mono_s', 'mqtt', 'num', 'ph_off', 'ph_on', 'phased', 'price', 'rm', 'save_cfg', 'state', 'tado', 'tank_view', 'wd_hold', 'weather', 'web_quiet', 'with_room', 'wlan'):
         globals()[k] = g[k]
     globals()['share_step'] = g['phased'](8, True)(_share_step)  # (marked 'online backup' while it runs: a freeze then says so)
 
@@ -224,6 +224,28 @@ async def weather_task():
 # cfg['share'] = {'on', 'id', 'key', 'at' (last upload), 'inv' (the invite code, sent with each upload)};
 # cfg['share_del'] = [{'id', 'key', 'host'}]: uploads still to delete (turned off). A new ID each time it's turned on.
 # cfg['share_host']: another backup server (someone's own); else share.HOST.
+SHARE_HOST = 'hawki-share.northcoast.workers.dev'  # (share.HOST, kept here too: the state asks for it every poll)
+SHARE_FILE = 'share.up'  # (share.FILE: the clean-up after a backup never loads share.py just to name it)
+
+
+class _Share:
+    # share.py loaded only while it's used (a backup, 3 a day; turning it on): 4.1 KB of the heap otherwise (v1.3.172,
+    # measured on the Pico), dropped again after (share_done)
+    HOST, FILE = SHARE_HOST, SHARE_FILE
+
+    def __getattr__(self, name):
+        import share as m
+        return getattr(m, name)
+
+
+share = _Share()
+
+
+def share_done():
+    import sys
+    sys.modules.pop('share', None)
+
+
 share_state = {'err': None, 'derr': None, 'size': None, 'want': False, 'next': 0, 'gap': 1800, 'dnext': 0, 'dgap': 1800, 'busy': False}
 
 
@@ -261,6 +283,7 @@ def set_share(b):
     elif b.get('on') is True and not sh.get('on'):
         cfg['share'] = {'on': True, 'id': share.new_id(), 'key': share.new_key(), 'at': 0,
                         'inv': ''.join(c for c in str(b.get('invite') or '') if c.isalpha() or c.isdigit())[:64]}  # (as the server compares them)
+        share_done()
         share_state['want'] = True
     elif b.get('on') is False and sh.get('on'):
         cfg['share_del'] = share_dels() + [{'id': sh['id'], 'key': sh['key'], 'host': share_host()}]  # (deleted in the background)
@@ -323,7 +346,8 @@ def share_build(now):
             bl[m] = [[d, round(2 + 1.2 * b / 100, 2), c] for d, b, c in battlog.read(m)]
         except Exception:
             bl[m] = []
-    return share.build(cfg, state(), share_files(), curves, bl, VERSION, now)
+    build = with_room(lambda: share.build)  # (share.py loaded with room made for it if memory is short)
+    return build(cfg, state(), share_files(), curves, bl, VERSION, now)
 
 
 async def _share_step():  # (marked as step 8, 'online backup', by bind(): see there)
@@ -341,7 +365,8 @@ async def _share_step():  # (marked as step 8, 'online backup', by bind(): see t
     wd_hold[0] += 1
     try:
         if d:
-            with_room(share.delete, d.get('host') or share.HOST, d['id'], d['key'])
+            with_room(lambda *a: share.delete(*a), d.get('host') or share.HOST, d['id'], d['key'])  # (share.py loaded inside
+            # with_room: short of memory for it, room is made and it's tried again, as for the request itself)
             left = [x for x in share_dels() if x.get('id') != d['id']]
             if left:
                 cfg['share_del'] = left
@@ -352,7 +377,7 @@ async def _share_step():  # (marked as step 8, 'online backup', by bind(): see t
             if share_size_guess() + 60000 > free_bytes():
                 raise OSError('not enough room on the Pico to put the upload together')
             share_state['size'] = share_build(now)
-            with_room(share.upload, host, sh['id'], sh['key'], share.FILE, sh.get('inv'))
+            with_room(lambda *a: share.upload(*a), host, sh['id'], sh['key'], share.FILE, sh.get('inv'))
             sh['at'] = int(now)
             save_cfg(cfg)
             share_state['want'] = False
@@ -367,6 +392,7 @@ async def _share_step():  # (marked as step 8, 'online backup', by bind(): see t
         wd_hold[0] -= 1
         share_state['busy'] = False
         rm(share.FILE)
+        share_done()
 
 
 async def share_task():
