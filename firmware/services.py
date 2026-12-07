@@ -244,6 +244,7 @@ share = _Share()
 def share_done():
     import sys
     sys.modules.pop('share', None)
+    sys.modules.pop('notify', None)  # (share.py borrows notify's TLS context: let go with it, v1.3.173)
 
 
 share_state = {'err': None, 'derr': None, 'size': None, 'want': False, 'next': 0, 'gap': 1800, 'dnext': 0, 'dgap': 1800, 'busy': False}

@@ -237,7 +237,7 @@ j = src.index('asyncio.run(main())')
 ok('finally:' in src[j - 20:j + 200] and "wd_free[0] = True" in src[j:j + 200] and 'ph_planned()' in src[j:j + 300],
    'the app stopping frees the watchdog for the rescue server, and is no freeze')
 ok('hard=True' in src and 'period=1000, callback=wd_feed' in src and 'WD_HW_MS = 8000' in src, 'a hard timer every second, 8 s watchdog')
-for k, f in (('gap_scan(0', 0), ('updater.install(m, VERSION)', 12), ('notify.send(', 7)):
+for k, f in (('gap_scan(0', 0), ('updater.install(m, VERSION)', 12), ("res = send(cfg.get('notify')", 7)):
     hits = [m.start() for m in __import__('re').finditer(__import__('re').escape(k), src)]
     a = hits[-1] if k.startswith('updater.install') else hits[0]  # (the page's Install: in the request handler, webreq.py, read after core.py)
     ok('ph_on(%d)' % f in src[a - 200:a], 'step marked before %s' % k)

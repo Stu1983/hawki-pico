@@ -61,8 +61,35 @@ from tankcalc import reading, litres_many, link, restore_groups, SHAPES, below, 
 import histstore
 from version import VERSION
 from listen import Listener
-import notify
 import weather
+
+
+class _Notify:
+    # notify.py loaded only to send an alert or check its settings (rare): 3.4 KB of the heap otherwise (v1.3.173,
+    # measured on the Pico). Which channels are set up is asked on every state and reading: answered here (as
+    # notify.channels; the tests hold them the same). Let go after each use (notify_done).
+    @staticmethod
+    def channels(n):
+        n = n or {}
+        out = []
+        if n.get('po_user') and n.get('po_token'):
+            out.append('pushover')
+        if n.get('ntfy_topic'):
+            out.append('ntfy')
+        return out
+
+    def __getattr__(self, name):
+        import notify as m
+        return getattr(m, name)
+
+
+notify = _Notify()
+
+
+def notify_done():
+    sys.modules.pop('notify', None)
+
+
 import price
 import battlog
 import clocklog
@@ -73,12 +100,13 @@ import mqtt
 import drops
 import boiler
 import tado
-for _mk in (notify._ctx, tado.tls_ctx, lambda: weather._ctx('api.open-meteo.com')):  # (the TLS contexts made now, while memory is whole, and kept: no CA file read
+for _mk in (lambda: notify._ctx(), tado.tls_ctx, lambda: weather._ctx('api.open-meteo.com')):  # (the TLS contexts made now, while memory is whole, and kept: no CA file read
     try:                                 # or parsed per connection after; one that fails is made at its first use)
         _mk()
     except Exception:
         print('tls context not made at start')
 _mk = None
+notify_done()  # (its context is kept by tlsres: notify.py itself let go till an alert)
 
 # HAWKi service UUID 00001923-1322-ffdd-3533-886fdadce133, as it appears in the advert (LE)
 HAWKI_UUID = bytes(reversed(binascii.unhexlify('000019231322ffdd3533886fdadce133')))
@@ -2203,6 +2231,13 @@ def notify_view():
 
 
 def set_notify(b):
+    try:
+        _set_notify(b)
+    finally:
+        notify_done()  # (its checks done, the settings refused too: let go)
+
+
+def _set_notify(b):
     n = dict(cfg.get('notify') or {})
     if 'po_user' in b:
         n['po_user'] = notify.ok_key(b['po_user'], 'Pushover user key')
@@ -2238,6 +2273,7 @@ async def send_alert(title, msg, urgent=False, force=False, mark=None):
     try:
         return await _send_alert(title, msg, urgent, force, mark)
     finally:
+        notify_done()  # (sent or not, its out-of-memory mark read: notify.py let go)
         if key in sending:
             sending.remove(key)
 
@@ -2249,12 +2285,20 @@ async def _send_alert(title, msg, urgent, force, mark):
         return {'held': 'waiting after a failed send'}
     await asyncio.sleep(0)
     make_room()
-    ph_on(7)
     try:
-        res = notify.send(cfg.get('notify'), title, msg, urgent)  # blocks ~1-2 s per channel (TLS)
-    finally:
-        ph_off(7)
-        tlsres.take()  # (the block held for TLS, back after the alert's connections)
+        send = notify.send  # (notify.py loaded now, v1.3.173)
+    except MemoryError:
+        send = None
+    if send is None:  # (no room even to load it: as a channel that ran out of memory, so a restart and the replay
+        res, oom_hit = {'notify': 'out of memory loading the alert code'}, True  # after it still come)
+    else:
+        ph_on(7)
+        try:
+            res = send(cfg.get('notify'), title, msg, urgent)  # blocks ~1-2 s per channel (TLS)
+        finally:
+            ph_off(7)
+            tlsres.take()  # (the block held for TLS, back after the alert's connections)
+        oom_hit = notify.oom[0]
     print('notify', title, res)
     if 'ok' in res.values():
         alert_back[0] = alert_back[1] = 0
@@ -2262,7 +2306,7 @@ async def _send_alert(title, msg, urgent, force, mark):
     elif res:
         alert_back[1] = min(1800, max(300, alert_back[1] * 2))
         alert_back[0] = mono_s() + alert_back[1]
-        if notify.oom[0]:
+        if oom_hit:
             note_oom(True, None if force else {'title': title, 'msg': msg, 'urgent': urgent, 'mark': mark})
     return res
 
