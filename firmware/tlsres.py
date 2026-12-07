@@ -255,24 +255,25 @@ def wrap(ctx, sock, host, room=0):  # (room: the free memory the handshake will 
         except Exception as ex:
             if not _oom(ex) or not more():
                 if _oom(ex):
-                    _dump(host, room)  # (short even with the blocks let go: the heap as it is then, for a look)
+                    _dump(host, room, 'blocks let go')  # (short even with the blocks let go: the heap as it is then, for a look)
                 raise
     _shut()
     try:
         return setup()
     except Exception as ex:
         if _oom(ex):
-            _dump(host, room)
+            _dump(host, room, 'kept connection shut')
         raise
 
 
 _dumped = [False]
 
 
-def _dump(host='', room=0):
+def _dump(host='', room=0, step=''):
     """MicroPython's heap map (micropython.mem_info(1)) into tlsfail.txt, once per start: what the memory looked like
     when a connection couldn't be set up even with the blocks let go (read by maintenance; nothing private in it).
-    v1.3.159: headed by when and for which server (one was written at 22:40 on 2026-12-06 and nothing said whose)."""
+    v1.3.159: headed by when and for which server (one was written at 22:40 on 2026-12-06 and nothing said whose);
+    v1.3.160: and at which step it gave up, with the kept-open count and the blocks' counts."""
     if _dumped[0]:
         return
     _dumped[0] = True
@@ -299,7 +300,7 @@ def _dump(host='', room=0):
         with open('tlsfail.txt', 'wb') as f:
             try:  # (the map still comes if the heading can't be written)
                 import time
-                f.write(('at %d up %d s host %s room %d\n' % (time.time(), time.ticks_ms() // 1000, host, room or 0)).encode())
+                f.write(('at %d up %d s host %s room %d after %s; kept open %d; %r\n' % (time.time(), time.ticks_ms() // 1000, host, room or 0, step, _open[0], stats)).encode())
             except Exception:
                 pass
             old = os.dupterm(_Cap(f), 0)
