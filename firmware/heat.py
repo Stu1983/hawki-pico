@@ -683,7 +683,33 @@ def _sched_drop(room):
 DAY3 = {'MONDAY': 'Mon', 'TUESDAY': 'Tue', 'WEDNESDAY': 'Wed', 'THURSDAY': 'Thu', 'FRIDAY': 'Fri', 'SATURDAY': 'Sat', 'SUNDAY': 'Sun'}
 
 
+TURN_WAIT_S = 20
+
+
+async def tado_turn():
+    # tado's busy mark for a page's request (a schedule changed, rooms read again): never two of tado's secure
+    # connections at once (the night's read, the hours fill, the retry hold it; pending: a login being polled). Waits
+    # up to TURN_WAIT_S for it, then refuses; taken with no await between the look and the taking. Released by the
+    # caller (tado_st['busy'] = False in its finally).
+    t0 = time.ticks_ms()
+    while tado_st['busy'] or tado_st.get('pending'):
+        if time.ticks_diff(time.ticks_ms(), t0) >= TURN_WAIT_S * 1000:
+            raise OSError('the Pico is talking to tado just now: try again in a minute')
+        await asyncio.sleep(0.5)
+    tado_st['busy'] = True
+
+
 async def tado_sched_set(room, days, blocks):
+    # tado's turn first, then everything (the state loaded after it: one loaded before a wait would be saved back over
+    # what the night's work counted meanwhile)
+    await tado_turn()
+    try:
+        return await _sched_set(room, days, blocks)
+    finally:
+        tado_st['busy'] = False
+
+
+async def _sched_set(room, days, blocks):
     """Write one room's schedule for the days given (the same blocks each day), then read the room's schedule back and
     keep it (sched.json), so the page shows what tado now has. Everything is checked before the first request. ->
     {'schedule': the room's schedule as sched_parse gives it, or None if it couldn't be read back (the page then says
@@ -739,6 +765,14 @@ async def tado_sched_set(room, days, blocks):
 
 
 async def tado_sched_read(rooms):
+    await tado_turn()  # (first, the state loaded after it: as tado_sched_set)
+    try:
+        return await _sched_read(rooms)
+    finally:
+        tado_st['busy'] = False
+
+
+async def _sched_read(rooms):
     """Read the schedules of the rooms asked for again now (a request each: the weekly read does them all), for a
     schedule changed in the tado app, without waiting a week. Done as the night's read is (tado_sched): one kept-open
     connection, each room written to the file as it comes, never every schedule held at once (v1.3.167: the page's
@@ -756,14 +790,7 @@ async def tado_sched_read(rooms):
     left = tado.budget(s) - (s['used'][1] if s['used'][0] == today else 0)
     if left < len(rooms) + 1:
         raise OSError("tado's allowance for today is used up (%d left, %d needed): try again tomorrow" % (max(0, left), len(rooms) + 1))
-    if tado_st['busy'] or tado_st.get('pending'):  # (pending: a login being made, polled meanwhile)
-        raise OSError('the Pico is talking to tado just now: try again in a minute')
-    tado_st['busy'] = True  # (nothing else of tado's runs meanwhile: one secure connection at a time)
-    try:
-        r = await tado_sched(s, today, rooms, True)
-    finally:
-        tado_st['busy'] = False
-    saved, bad, why = r
+    saved, bad, why = await tado_sched(s, today, rooms, True)  # (tado's busy mark held by the caller)
     if not saved:
         raise OSError(why or (bad[0] if bad else 'nothing read'))
     return {'read': saved, 'not': bad}

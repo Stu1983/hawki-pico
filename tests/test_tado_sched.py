@@ -46,7 +46,7 @@ for why, day, bl in (('a day tado X has no single request for', 'MONDAY_TO_FRIDA
 
 # heat.tado_sched_set, its requests stood in for
 src = open(os.path.join(os.path.dirname(__file__), '..', 'firmware', 'heat.py')).read()
-keep = [x for x in ast.parse(src).body if isinstance(x, (ast.AsyncFunctionDef, ast.FunctionDef)) and x.name in ('tado_sched_set', 'tado_sched_read', '_sched_keep', '_sched_drop', 'tado_sched', 'sched_every') or isinstance(x, ast.Assign) and getattr(x.targets[0], 'id', '') in ('DAY3', '_sedit') or isinstance(x, ast.ClassDef) and x.name == 'SchedError']
+keep = [x for x in ast.parse(src).body if isinstance(x, (ast.AsyncFunctionDef, ast.FunctionDef)) and x.name in ('tado_sched_set', '_sched_set', 'tado_turn', 'tado_sched_read', '_sched_read', '_sched_keep', '_sched_drop', 'tado_sched', 'sched_every') or isinstance(x, ast.Assign) and getattr(x.targets[0], 'id', '') in ('DAY3', '_sedit') or isinstance(x, ast.ClassDef) and x.name == 'SchedError']
 NOW = [calendar.timegm((2026, 12, 5, 12, 0, 0))]
 posted, fail_on = [], [None]
 HAVE = {'MONDAY': DAY}
@@ -85,7 +85,9 @@ async def _q1():
     QUIET[0] += 1
 
 
-g = {'tado': TD, 'time': type('t', (), {'time': staticmethod(lambda: NOW[0])}), 'weather': __import__('weather'),
+import time as _rt
+g = {'tado': TD, 'time': type('t', (), {'time': staticmethod(lambda: NOW[0]), 'ticks_ms': staticmethod(lambda: int(_rt.monotonic() * 1000)),
+                                       'ticks_diff': staticmethod(lambda a, b: a - b)}), 'TURN_WAIT_S': 0.3, 'weather': __import__('weather'),
      'tado_get': tado_get, 'tado_post': tado_post, 'asyncio': asyncio, 'json': json, 'os': os,
      'tado_st': {'busy': False}, 'web_quiet': _q1, 'gc': __import__('gc'), 'tlsres': type('t', (), {'take': staticmethod(lambda: None)})}
 exec(compile(ast.Module(keep, []), 'heat.py', 'exec'), g)
@@ -102,6 +104,62 @@ ok(sc == kept['4'] and ['WEDNESDAY', '06:00', '08:00', 20.0] in sc and kept['9']
    "read back after and kept: the page shows what tado now has; the other rooms and the rooms' kinds left as they were")
 used = TD.load_state()['used'][1]
 ok(used == 3, 'three requests counted (two writes, one read back): %d' % used)
+ok(not g['tado_st']['busy'], "tado's busy mark given back after the change")
+# v1.3.168: a page's change takes tado's busy mark: waits for the night's work to finish, refused if it doesn't
+g['tado_st']['busy'] = True
+n0 = len(posted)
+try:
+    asyncio.run(g['tado_sched_set']('4', ['MONDAY'], NEW))
+    ok(False, 'busy throughout: refused')
+except OSError as ex:
+    ok('try again' in str(ex) and len(posted) == n0 and g['tado_st']['busy'], 'tado busy throughout: refused after the wait, nothing sent, the other holder keeps its mark (%s)' % ex)
+
+
+async def _free_soon():
+    await asyncio.sleep(0.1)
+    g['tado_st']['busy'] = False
+
+
+async def _both():
+    t = asyncio.create_task(_free_soon())
+    r = await g['tado_sched_set']('4', ['MONDAY'], NEW)
+    await t
+    return r
+
+
+r = asyncio.run(_both())
+ok(len(posted) == n0 + 1 and r['schedule'] and not g['tado_st']['busy'], 'tado busy for a moment: the change waits for it, then is sent, the mark given back')
+fail_on[0] = 'TUESDAY'
+try:
+    asyncio.run(g['tado_sched_set']('4', ['TUESDAY'], NEW))
+except Exception:
+    pass
+fail_on[0] = None
+ok(not g['tado_st']['busy'], "a change that fails: tado's busy mark given back all the same")
+# the state loaded only once tado's turn is had: what the night's work counted while the change waited is kept
+
+
+async def _count_then_free():
+    await asyncio.sleep(0.1)
+    st = TD.load_state()
+    st['used'] = [st['used'][0], st['used'][1] + 50]
+    TD.save_state(st)
+    g['tado_st']['busy'] = False
+
+
+async def _both2():
+    t = asyncio.create_task(_count_then_free())
+    await g['tado_sched_set']('4', ['MONDAY'], NEW)
+    await t
+
+
+u0 = TD.load_state()['used'][1]
+g['tado_st']['busy'] = True
+asyncio.run(_both2())
+ok(TD.load_state()['used'][1] == u0 + 50 + 2, "requests counted by tado's other work during the wait kept (%d -> %d), the change's own two added" % (u0, TD.load_state()['used'][1]))
+for nm in ('tado_sched_set', 'tado_sched_read'):
+    body = src.split('async def %s(' % nm)[1].split('\nasync def ')[0]
+    ok(body.index('await tado_turn()') < (body.index('load_state') if 'load_state' in body else 10 ** 9), nm + ': the turn taken before any state is loaded')
 # refused before any request: a bad block, an unknown room, no day, not tado X
 n0 = len(posted)
 for why, args, st in (('a gap', ('4', ['MONDAY'], [['00:00', '06:00', 15], ['07:00', '24:00', 15]]), None),
@@ -204,7 +262,7 @@ def tg_fail3(host, path, s, today, sess=None):
 
 
 g['tado_get'] = tg_fail3
-src_read = src.split('async def tado_sched_read(')[1].split('\nasync def ')[0]
+src_read = src.split('async def _sched_read(')[1].split('\nasync def ')[0]
 r = asyncio.run(g['tado_sched_read'](sorted(names18, key=int)))
 kept = json.load(open(TD.SCHED))
 st5 = TD.load_state()
