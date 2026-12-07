@@ -543,19 +543,39 @@ async def tado_sched(s, today, only=None, user=False):
             await asyncio.sleep(1)  # (the pages answered between requests: 18 in a row held them up for half a minute)
         if not user:
             s['sched_err'] = ('%d of %d rooms not read (%s)' % (len(bad), len(rooms), bad[0])) if bad else None
-        ok = bool(got) and not any(_sedit.get(r, 0) > t0 for r in got)  # (one changed from the page meanwhile: the
-        for r in [r for r in s['names'] if r not in got] + ['_kinds'] if ok else ():  # whole read dropped, below)
-            v = tado.sched_pick([r])  # (the others as they were, one at a time; out of memory: the read dropped)
-            if v is None and not all(x in got for x in s['names']):
-                ok = False  # (the old file unreadable and a room not read: nothing written)
-                why = 'the schedules kept here could not be read'
-                break
-            v = (v or {}).get(r)
-            if v is not None and (r != '_kinds' or (isinstance(v, dict) and v)):
-                f.write(',' + json.dumps(r) + ':')
-                json.dump(v, f)
-            v = None
-            await asyncio.sleep(0.01)  # (the pages get their turn between the old file's reads)
+        ok = bool(got) and not any(_sedit.get(r, 0) > t0 for r in got)  # (one changed from the page meanwhile: dropped)
+        if ok:  # (the rooms not read, and the kinds, copied from the old file in one pass as their text stands: v1.3.169;
+            try:  # a look-up a room scanned the 24 KB file each time, ~1 s apiece on the Pico: 25 s for one room read)
+                src = open(tado.SCHED, 'rb')
+            except OSError as ex:
+                src = None
+                if not (ex.args and ex.args[0] == 2) and not all(x in got for x in s['names']):
+                    ok = False  # (the old file unreadable and a room not read: nothing written)
+                    why = 'the schedules kept here could not be read'
+            if src is not None:
+                n = 0
+                with src:
+                    it = tado._top_items(src)
+                    while True:
+                        try:  # (only the old file's reading may fail here: a write to the new one goes to the
+                            k, raw = next(it)  # outer except, never a half-written file put in place)
+                        except StopIteration:
+                            break
+                        except (OSError, ValueError):
+                            if not all(x in got for x in s['names']):
+                                ok = False  # (the old file broken part-way and a room not read: nothing written)
+                                why = 'the schedules kept here could not be read'
+                            break
+                        if k in got or not (k in s['names'] or k == '_kinds'):
+                            continue  # (read now, or a room no longer there)
+                        if k == '_kinds' and not (raw[:1] == b'{' and raw.strip() != b'{}'):
+                            continue
+                        f.write(',' + json.dumps(k) + ':')
+                        f.write(raw.decode())
+                        raw = None
+                        n += 1
+                        if n % 4 == 0:
+                            await asyncio.sleep(0.01)  # (the pages get their turn as the old file is read)
         if ok and any(v > t0 for k, v in _sedit.items() if k != 0):
             ok = False  # (a room changed from the page at any point of the read: the page's version stays)
             why = 'a schedule was changed meanwhile'

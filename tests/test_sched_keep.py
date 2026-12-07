@@ -57,7 +57,19 @@ class Sess:
 
 
 tdm = types.SimpleNamespace(**{k: getattr(TD, k) for k in dir(TD) if not k.startswith('__')})
-tdm.Session, tdm.sched_pick = Sess, pick
+real_items = TD._top_items
+
+
+def items(fh):  # (v1.3.169: the old file copied in one pass through tado._top_items; out of memory faked there too)
+    if mem[0]:
+        raise MemoryError()
+    for kv in real_items(fh):
+        if mem[0]:
+            raise MemoryError()
+        yield kv
+
+
+tdm.Session, tdm.sched_pick, tdm._top_items = Sess, pick, items
 tl = types.SimpleNamespace(take=lambda: tl.n.append(1), n=[])
 g = {'tado': tdm, 'tado_get': tado_get, 'web_quiet': web_quiet, 'gc': types.SimpleNamespace(collect=lambda: None), 'json': json, 'os': os,
      'asyncio': types.SimpleNamespace(sleep=lambda n: web_quiet()), 'tlsres': tl, 'tado_st': {}, 'time': types.SimpleNamespace(time=lambda: CLK[0])}
@@ -233,24 +245,65 @@ except TD.Limit:
 g['tado_get'] = tado_get
 # Codex: a room not read this time, changed from the page while the others are copied over: the page's version stays
 g['_sedit'].clear(); g['_sedit'][0] = 0
-real_pick2 = tdm.sched_pick
-def pick_edit(keys, name=None):
-    if keys == ['5']:
-        g['_sedit'][0] += 1; g['_sedit']['5'] = g['_sedit'][0]
-        with open(TD.SCHED) as fh: d = json.load(fh)
-        d['5'] = [['MONDAY', '00:00', '24:00', 7.0]]
-        with open(TD.SCHED, 'w') as fh: json.dump(d, fh)
-    return real_pick2(keys, name)
-tdm.sched_pick = pick_edit
+real_items2 = tdm._top_items
+def items_edit(fh):
+    for k, raw in real_items2(fh):
+        if k == '5':  # (the page writes room 5 as the copy reaches it: to a new file put in place, as sched_put does)
+            g['_sedit'][0] += 1; g['_sedit']['5'] = g['_sedit'][0]
+            with open(TD.SCHED) as fh2: d = json.load(fh2)
+            d['5'] = [['MONDAY', '00:00', '24:00', 7.0]]
+            with open(TD.SCHED + '.tmp', 'w') as fh2: json.dump(d, fh2)
+            os.replace(TD.SCHED + '.tmp', TD.SCHED)
+        yield k, raw
+tdm._top_items = items_edit
 with open(TD.SCHED, 'w') as fh:
     json.dump(OLD, fh)
 fail[0] = {'5'}
 asyncio.run(g['tado_sched'](dict(s, sched_at=0), 107))
-tdm.sched_pick = real_pick2; fail[0] = set()
+tdm._top_items = real_items2; fail[0] = set()
 ok(json.load(open(TD.SCHED))['5'] == [['MONDAY', '00:00', '24:00', 7.0]], 'a room changed from the page while the others are copied: kept')
 g['_sedit'][0] = max(g['_sedit'][0], 1)
 ok(g['_sedit'][0] >= 1 and all(isinstance(v, int) and v < 1000 for v in g['_sedit'].values()), 'counted, not timed (%r)' % g['_sedit'])
 hs = open(os.path.join(os.path.dirname(__file__), '..', 'firmware', 'heat.py')).read()
 ok("'sched_err': s.get('sched_err')" in hs, "the tado view shows sched_err")
+# v1.3.169: one room read again copies the other 17 in one pass over the old file, never a look-up (a scan) each
+scans = [0]
+def items_count(fh):
+    scans[0] += 1
+    return real_items(fh)
+tdm._top_items = items_count
+picks = [0]
+tdm.sched_pick = lambda keys, name=None: picks.__setitem__(0, picks[0] + 1) or real_pick(keys, name)
+with open(TD.SCHED, 'w') as fh:
+    json.dump(OLD, fh)
+asyncio.run(g['tado_sched'](dict(s, sched_at=0), 108, ['7']))
+fnew = json.load(open(TD.SCHED))
+tdm._top_items, tdm.sched_pick = items, pick
+ok(scans[0] == 1 and picks[0] == 0 and fnew['7'][0][3] == 20.0 and all(fnew[r] == OLD[r] for r in ROOMS if r != '7') and fnew['_kinds'] == OLD['_kinds'],
+   'one room read: the other rooms and the kinds copied in one pass (%d scans, %d look-ups), exactly as they were' % (scans[0], picks[0]))
+with open(TD.SCHED, 'w') as fh:
+    json.dump(dict(OLD, **{'77': [['MONDAY', '00:00', '24:00', 3.0]], '_kinds': {}}), fh)
+asyncio.run(g['tado_sched'](dict(s, sched_at=0), 109, ['7']))
+fnew = json.load(open(TD.SCHED))
+ok('77' not in fnew and '_kinds' not in fnew and len([k for k in fnew if k != '_kinds']) == len(ROOMS), 'a room no longer there and empty kinds: not copied')
+# Codex: every room read, the copy's write of the kinds fails: an error, the old file kept (never a broken one put in)
+OLDK = dict(OLD)
+with open(TD.SCHED, 'w') as fh:
+    json.dump(OLDK, fh)
+ro3 = builtins.open
+class BadK:
+    def __init__(self, f): self.f = f
+    def write(self, b):
+        if 'VA' in b or '"_kinds"' in b:
+            raise OSError(28)
+        return self.f.write(b)
+    def close(self): self.f.close()
+builtins.open = lambda n, m='r', *a, **k: BadK(ro3(n, m, *a, **k)) if n.endswith('.new') else ro3(n, m, *a, **k)
+try:
+    st9 = dict(s, sched_at=0)
+    asyncio.run(g['tado_sched'](st9, 110))
+finally:
+    builtins.open = ro3
+ok(json.load(open(TD.SCHED)) == OLDK and 'not saved' in (st9.get('sched_err') or ''), 'every room read, writing the kinds fails: the old file kept, said so (%s)' % st9.get('sched_err'))
 print('all passed' if not fails else '%d failed' % fails)
 raise SystemExit(1 if fails else 0)
