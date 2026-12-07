@@ -121,22 +121,73 @@ def build(cfg, st, files, curves, battlog, fw, now, out=FILE):
     return os.stat(out)[6]
 
 
+def _lists(host):
+    """The CA lists the server's certificate is checked against, in turn (each a function giving its kept context). The
+    default server (Cloudflare: a Let's Encrypt ECDSA certificate) against Open-Meteo's short list first (weather.CA_WX:
+    Let's Encrypt's YE1-YE3 trusted, so one 384-bit signature to check instead of three up to ISRG Root X2; measured on
+    the Pico through this code, v1.3.181, the two taken in turn: a whole request 1.27-1.31 s instead of 2.15-2.19 s,
+    everything else waiting all the while), then ca.pem as before should that list ever not hold it (tried on the
+    Pico: refused by one list, the next one used); any other server ca.pem alone."""
+    import notify
+    out = []
+    if host == HOST:
+        import weather
+        try:
+            os.stat(weather.CA_WX)
+            out.append(lambda: tlsres.ctx(weather.CA_WX, lambda: weather._make_ctx(weather.CA_WX)))
+        except OSError:
+            pass  # (an install without it: ca.pem alone)
+    out.append(notify._ctx)
+    return out
+
+
+def _cert_err(ex):
+    # the certificate's chain not trusted by the list (mbedtls refuses it in the handshake, before a byte of the request
+    # has gone): MicroPython's words for it, or MBEDTLS_ERR_X509_CERT_VERIFY_FAILED. (An expired certificate or the
+    # wrong name is refused by every list alike: no point trying another. Memory too short to check a chain at all comes
+    # as OSError(12), tlsres.Conn._first: with_room makes room and the whole backup is tried again, this included.)
+    return 'not correctly signed by the trusted CA' in str(ex) or bool(getattr(ex, 'args', None)) and ex.args[0] == -0x2700
+
+
+class _Refused(Exception):
+    # refused in the handshake, by the list: nothing has been sent
+    pass
+
+
 def _send(method, host, path, key, body_file=None, deadline=60, invite=None):
     """One HTTPS request to the share server, the body streamed from a file. -> (status, first 300 bytes of the reply)."""
     import notify  # (its TLS context and per-read deadline)
     t0 = time.time()
     n = os.stat(body_file)[6] if body_file else 0
     ai = socket.getaddrinfo(host, 443, 0, socket.SOCK_STREAM)[0]
+    lists = _lists(host)
+    for k in range(len(lists)):
+        last = k + 1 == len(lists)
+        if k and time.time() - t0 >= deadline:
+            raise OSError('the backup server took too long')  # (the time already spent on the list that refused it)
+        try:
+            return _send1(method, host, path, key, body_file, deadline, invite, notify, t0, n, ai, lists[k](), last)
+        except _Refused:
+            continue  # (refused in the handshake: nothing sent, so the next list is tried)
+
+
+def _send1(method, host, path, key, body_file, deadline, invite, notify, t0, n, ai, ctx, last=True):
+    # _send over one connection, checked against ctx (last: no other list to try after it)
     s = socket.socket(ai[0], socket.SOCK_STREAM, ai[2])
     s.settimeout(15)
     try:
         s.connect(ai[-1])
-        ctx = notify._ctx()
         raw, s = s, tlsres.wrap(ctx, s, host, tlsres.ROOM)  # (the memory held for TLS used if it runs short)
         w = s.write if hasattr(s, 'write') else s.sendall
-        w(('%s %s HTTP/1.0\r\nHost: %s\r\nUser-Agent: hawki-pico\r\nX-Key: %s\r\nContent-Type: application/json\r\n'
-           '%sContent-Length: %d\r\nConnection: close\r\n\r\n'
-           % (method, path, host, key, 'X-Invite: %s\r\n' % invite if invite else '', n)).encode())
+        head = ('%s %s HTTP/1.0\r\nHost: %s\r\nUser-Agent: hawki-pico\r\nX-Key: %s\r\nContent-Type: application/json\r\n'
+                '%sContent-Length: %d\r\nConnection: close\r\n\r\n'
+                % (method, path, host, key, 'X-Invite: %s\r\n' % invite if invite else '', n)).encode()
+        try:
+            w(head)  # (the handshake happens here, first: a certificate not trusted stops it before any of this is sent)
+        except Exception as ex:
+            if not last and _cert_err(ex):
+                raise _Refused()
+            raise
         if body_file:
             with open(body_file, 'rb') as f:
                 while True:
