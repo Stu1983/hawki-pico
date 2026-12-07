@@ -92,7 +92,22 @@ def notify_done():
 
 import price
 import battlog
-import clocklog
+
+
+class _Lazy:
+    # a module loaded for each use and let go straight after (a function taken keeps what it needs), for code used
+    # seldom: clocklog.py (each saved reading's two clocks: an hourly write per tank, and the offsets read once after a
+    # start): 1.2 KB of the heap held otherwise (v1.3.177, measured on the Pico)
+    def __init__(self, name):
+        self._n = name
+
+    def __getattr__(self, a):
+        m = __import__(self._n)
+        sys.modules.pop(self._n, None)
+        return getattr(m, a)
+
+
+clocklog = _Lazy('clocklog')
 import poke
 
 
@@ -1618,7 +1633,11 @@ def save_clk():
         mac, at, heard, mts = pending_clk[0]
         if mac in cfg['tanks']:
             try:
-                clocklog.add(mac, at, heard, mts)
+                try:
+                    clocklog.add(mac, at, heard, mts)
+                except MemoryError:  # (clocklog.py is loaded for each use, v1.3.177: short of memory, collect and once more)
+                    gc.collect()
+                    clocklog.add(mac, at, heard, mts)
             except Exception as ex:
                 print('clocklog err', ex)
                 break  # keep it; try again next time
