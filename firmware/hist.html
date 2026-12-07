@@ -43,7 +43,7 @@ svg text{font:11px system-ui,sans-serif;fill:var(--mut)}
 .rm{padding:8px 0;border-bottom:1px solid var(--line)}.rm:last-child{border:0}.rm .row{flex-wrap:nowrap}.rm b{font-weight:600;min-width:0;overflow-wrap:anywhere}.rm .r{white-space:nowrap;font-variant-numeric:tabular-nums}.rm .bar2{display:inline-block;height:8px;border-radius:2px;background:var(--s1);vertical-align:middle;margin-right:8px}
 .st{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:2px 0 10px}@media(max-width:560px){.st{grid-template-columns:repeat(2,1fr)}}.st>div{background:var(--bg);border-radius:10px;padding:8px 10px}.st .k{font-size:12px;color:var(--mut)}.st .v{font-size:20px;font-weight:700;line-height:1.2;font-variant-numeric:tabular-nums}.st .n{font-size:12px;color:var(--mut);min-height:15px}
 .stc{font-size:12px;color:var(--mut);margin:0 0 4px}.warnl{font-size:13px;color:var(--warn);min-height:0;margin:0 0 8px}
-.sch{display:grid;grid-template-columns:44px 1fr;gap:4px 8px;align-items:center;font-size:12px}.sch .bar3{position:relative;height:22px;border-radius:4px;background:var(--grid);overflow:hidden}.sch .blk{position:absolute;top:0;bottom:0;display:flex;align-items:center;justify-content:center;color:#fff;font-size:11px;white-space:nowrap;overflow:hidden;border-right:1px solid var(--card)}.asch{grid-template-columns:minmax(64px,118px) 1fr}.asch .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}.asch .nm:hover{color:var(--acc)}.asch .blk.lo{background:var(--line);color:var(--mut)}.asch .cnt .blk{border-right:0}.asch .now{position:absolute;top:0;bottom:0;width:2px;background:var(--fg);opacity:.55;pointer-events:none}.asch .hr{position:absolute;top:0;bottom:0;width:1px;background:var(--card);opacity:.6;pointer-events:none}.asch .blk{cursor:pointer}.sch .ax2{display:flex;justify-content:space-between;color:var(--mut);font-size:11px}
+.sch{display:grid;grid-template-columns:44px 1fr;gap:4px 8px;align-items:center;font-size:12px}.sch .bar3{position:relative;height:22px;border-radius:4px;background:var(--grid);overflow:hidden}.sch .blk{position:absolute;top:0;bottom:0;display:flex;align-items:center;justify-content:center;color:#fff;font-size:11px;white-space:nowrap;overflow:hidden;border-right:1px solid var(--card)}.asch{grid-template-columns:minmax(64px,118px) 1fr}.asch .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}.asch .nm:hover{color:var(--acc)}.asch .blk.lo{background:var(--line);color:var(--mut)}.asch .cnt .blk{border-right:0}.asch .now{position:absolute;top:0;bottom:0;width:2px;background:var(--fg);opacity:.55;pointer-events:none}.asch .hr{position:absolute;top:0;bottom:0;width:1px;background:var(--card);opacity:.6;pointer-events:none}.asch .blk{cursor:pointer}.asch .gh{position:absolute;top:2px;bottom:2px;border:2px dashed var(--fg);border-radius:4px;opacity:.7;pointer-events:none}.sch .ax2{display:flex;justify-content:space-between;color:var(--mut);font-size:11px}
 .rm{cursor:pointer}.rm:hover b{color:var(--acc)}
 #tdRooms{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:10px;margin-top:8px}
 .rmt{border:1px solid var(--line);border-radius:10px;padding:9px 12px;cursor:pointer;background:var(--card);display:grid;grid-template-columns:5.6em 1fr;column-gap:16px;row-gap:4px}
@@ -707,11 +707,23 @@ function schedDay(rs,names,d,order,thr){const DAYS=['MONDAY','TUESDAY','WEDNESDA
   if(!bs.length)continue;bs.sort((x,y)=>x.a-y.a);
   const on=new Uint8Array(1440);for(const b of bs){b.up=b.t!=null&&b.t>=thr;if(b.up)on.fill(1,b.a,b.e)}for(let m=0;m<1440;m++)cnt[m]+=on[m];  /* (a room counted once a minute, overlapping blocks or not) */
   const up=bs.filter(b=>b.up),ev=up.find(b=>b.a>=720),mo=up.find(b=>b.a<720);
-  rows.push({id,name:names[id]||'Room '+id,bs,eve:ev?ev.a:Infinity,morn:mo?mo.a:Infinity,flat:!up.length})}
+  rows.push({id,name:names[id]||'Room '+id,bs,on,eve:ev?ev.a:Infinity,morn:mo?mo.a:Infinity,flat:!up.length})}
  const byName=(x,y)=>x.name.localeCompare(y.name);
  rows.sort((x,y)=>(x.flat-y.flat)||(order==='name'?byName(x,y):order==='morn'?(x.morn-y.morn)||(x.eve-y.eve)||byName(x,y):(x.eve-y.eve)||(x.morn-y.morn)||byName(x,y)));
  const alone=[];for(let m=0;m<1440;m++){if(cnt[m]!==1)continue;const r=rows.find(r=>r.bs.some(b=>b.up&&b.a<=m&&m<b.e)),l=alone[alone.length-1];if(l&&l.e===m&&l.id===r.id)l.e=m+1;else alone.push({id:r.id,name:r.name,a:m,e:m+1})}
- return {rows,cnt,alone,flat:rows.filter(r=>r.flat).length}}
+ /* a hint for each stretch alone (Stu: "if you knocked that schedule forward 15 mins then 2 rooms would be sharing"): the
+    room's whole run of "on" around it moved 15 to 60 minutes either way, everything else as it is; the move leaving the
+    fewest minutes in the day with one room on, counting any other room it would leave alone, if that is 15 or more
+    fewer. Never past another room's start: rooms heated in a chosen order (Stu: the youngest's first) keep it. Only a
+    hint: nothing is changed */
+ const solo=c=>{let n=0;for(let m=0;m<1440;m++)if(c[m]===1)n++;return n},now=solo(cnt),seen=new Set(),starts=[];
+ for(const r of rows)for(let m=0;m<1440;m++)if(r.on[m]&&(m===0||!r.on[m-1]))starts.push([r.id,m]);
+ for(const x of alone){const r=rows.find(r=>r.id===x.id);let ra=x.a,re=x.e;while(ra>0&&r.on[ra-1])ra--;while(re<1440&&r.on[re])re++;
+  const k=r.id+':'+ra;if(seen.has(k))continue;seen.add(k);let best=null;
+  for(const s of [-15,15,-30,30,-45,45,-60,60]){if(ra+s<0||re+s>1440||starts.some(([i,t])=>i!==r.id&&t>Math.min(ra,ra+s)&&t<Math.max(ra,ra+s)))continue;const no=r.on.slice();no.fill(0,ra,re);let lost=0;for(let m=ra;m<re;m++)if(r.on[m]){if(no[m+s])lost++;no[m+s]=1}if(lost)continue;const c=cnt.slice();for(let m=0;m<1440;m++)c[m]+=no[m]-r.on[m];  /* (the room's own day with the run moved; a move onto its own other heating would only shorten it: never hinted, Codex) */
+   const n=solo(c);if(n<=now-15&&(!best||n<best.n))best={s,n}}
+  if(best)x.hint={s:best.s,a:ra,e:re,was:now,n:best.n}}
+ return {rows,cnt,alone,solo:now,flat:rows.filter(r=>r.flat).length}}
 let ASD=null,ASO=null,AST=null,ASW=null,ASTIP='';  /* (the tapped block's line: kept through the 5-minute redraw, gone with a new choice) */
 const ASWIN={day:[0,1440,6],morn:[240,720,2],eve:[900,1440,3]};  /* the hours shown: [from, to (minutes), hours between the axis's labels] */
 async function allSched(){const D=$('asD');if(!D||!D.open)return;const box=$('asBox'),ctl=$('asCtl'),note=$('asN'),tip=$('asTip');
@@ -740,6 +752,7 @@ async function allSched(){const D=$('asD');if(!D||!D.open)return;const box=$('as
  for(const r of sd.rows){const L=document.createElement('div');L.className='nm';L.textContent=r.name;L.title=r.name+': its page';L.tabIndex=0;L.setAttribute('role','link');L.onclick=()=>roomOpen(r.id);L.onkeydown=e=>{if(e.key==='Enter')roomOpen(r.id)};
   const B=document.createElement('div');B.className='bar3';
   for(const b of r.bs)blk(B,b.a,b.e,b.up?'':' lo',b.up?col(b.t):'',b.t==null?'off':b.t+'°',r.name+' · '+hm(b.a)+' to '+hm(b.e)+' · '+(b.t==null?'off':b.t+' °C'));
+  for(const x of sd.alone)if(x.id===r.id&&x.hint){const a=x.hint.a+x.hint.s,e=x.hint.e+x.hint.s;if(e<=w0||a>=w1)continue;const gh=document.createElement('div');gh.className='gh';gh.style.left=X(a);gh.style.width=W(a,e);B.appendChild(gh)}  /* (the move hinted at: an outline only, nothing changed) */
   marks(B);g.appendChild(L);g.appendChild(B)}
  const L=document.createElement('div');L.className='nm';L.style.cursor='default';L.textContent='Rooms on';const C=document.createElement('div');C.className='bar3 cnt';
  for(let m=0;m<1440;){const c=sd.cnt[m];let e=m+1;while(e<1440&&sd.cnt[e]===c)e++;
@@ -747,9 +760,9 @@ async function allSched(){const D=$('asD');if(!D||!D.open)return;const box=$('as
  marks(C);g.appendChild(L);g.appendChild(C);
  const ax=document.createElement('div');ax.className='ax2';for(let m=w0;m<=w1;m+=step*60){const s=document.createElement('span');s.textContent=String(m/60).padStart(2,'0');ax.appendChild(s)}
  g.appendChild(document.createElement('div'));g.appendChild(ax);box.appendChild(g);
- const al=sd.alone.filter(x=>x.e-x.a>=5),shown=al.slice(0,8).map(x=>hm(x.a)+' to '+hm(x.e)+' '+x.name);
- note.textContent=(al.length?'On its own (amber): '+shown.join(' · ')+(al.length>8?' · and '+(al.length-8)+' more':'')+'. ':'No room is on on its own this day. ')+
-  'On: a target of '+AST+'° or more'+(sd.flat?'; '+(sd.flat===1?'1 room is':sd.flat+' rooms are')+' never on this day (at the bottom)':'')+'. Tap a block for its times, a room\'s name for its page.'}
+ const al=sd.alone.filter(x=>x.e-x.a>=5);note.textContent='';const line=(t,b)=>{const d=document.createElement('div');d.textContent=t;if(b)d.style.color='var(--fg)';note.appendChild(d)};
+ if(!al.length)line('No room is on on its own this day.',1);else{line('On its own (amber), '+sd.solo+' min this day:',1);for(const x of al.slice(0,8))line('· '+hm(x.a)+' to '+hm(x.e)+' '+x.name+(x.hint?': its '+hm(x.hint.a)+'-'+hm(x.hint.e)+' '+Math.abs(x.hint.s)+' min '+(x.hint.s<0?'earlier':'later')+' would cut the '+x.hint.was+' min to '+x.hint.n:''),1);if(al.length>8)line('· and '+(al.length-8)+' more',1)}
+ line((al.some(x=>x.hint)?'Dashed: where that move would put it, each move on its own, the order rooms start in kept (nothing is changed). ':'')+'On: a target of '+AST+'° or more'+(sd.flat?'; '+(sd.flat===1?'1 room is':sd.flat+' rooms are')+' never on this day (at the bottom)':'')+'. Tap a block for its times, a room\'s name for its page.')}
 {const d=$('asD');if(d)d.addEventListener('toggle',allSched)}
 async function roomSched(id){if(!RS)await rsLoad();if(ROOM!==id)return;if(!RS){$('r1Sch').innerHTML='<div class="empty">The schedules could not be read from the Pico just now: open the room again to try again.</div>';return}const box=$('r1Sch'),bl=RS&&RS[id];box.textContent='';
  if(!bl||!bl.length){box.innerHTML='<div class="empty">No schedule read yet (it comes '+schEvery()+', at night, or read it now).</div>';$('r1SchN').textContent='';const E0=$('r1SchE');delete E0.dataset.open;schedBtns(id,true);return}  /* (read it now, but not changed: there is nothing known to start from) */

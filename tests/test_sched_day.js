@@ -46,6 +46,19 @@ ok(r.cnt[3 * 60] === 4 && r.flat === 1, 'at 15°+ the set-backs of all four room
 ok(schedDay(null, {}, 0, 'eve', 17).rows.length === 0 && schedDay({}, {}, 0, 'eve', 17).alone.length === 0, 'no schedules: no rows');
 r = schedDay({'9': [['MONDAY', '10:00', '09:00', 20], 'x', ['MONDAY', '25:00', '26:00', 20], ['MONDAY', '12:00', '13:00', 'hot'], ['MONDAY', '14:00', '15:00', 20]]}, {}, 0, 'eve', 17);
 ok(r.rows.length === 1 && r.rows[0].bs.length === 2 && r.cnt[14 * 60 + 30] === 1 && r.cnt[12 * 60 + 30] === 0, 'reversed, past-midnight and non-blocks left out; a target that is not a number is off');
+/* the move hints (Stu: "knocked forward 15 mins, 2 rooms would be sharing"), whole-day minutes with one room on */
+r = schedDay(rs, names, 0, 'eve', 17);
+const hint = id => (r.alone.find(x => x.id === id && x.hint) || {}).hint;
+ok(r.solo === 120, 'minutes with one room on this day: 60 + 30 + 30 (' + r.solo + ')');
+ok(JSON.stringify(hint('1')) === JSON.stringify({s: 30, a: 1110, e: 1200, was: 120, n: 90}), "the first evening room 30 min later: starts with the second, 90 not 120 (" + JSON.stringify(hint('1')) + ')');
+ok(hint('3') && hint('3').s === -30 && hint('3').n === 90, 'the last one 30 min earlier: 90');
+ok(!hint('4'), 'the morning room alone with nothing to share: no hint');
+/* never past another room's start (rooms heated in a chosen order keep it) */
+r = schedDay({'X': wk(['18:00', '19:00', 20]), 'Y': wk(['18:30', '18:35', 20]), 'W': wk(['19:30', '20:30', 20])}, {}, 0, 'eve', 17);
+ok(!r.alone.some(x => x.id === 'X' && x.hint), 'moving the first room 45 or 60 min would save most, but takes it past the second start: no hint');
+ok(r.alone.every(x => !x.hint || Math.abs(x.hint.s) <= 60) && r.alone.every(x => !x.hint || x.hint.n <= x.hint.was - 15), 'hints: 60 min at most, 15 min saved at least');
+r = schedDay({'1': wk(['10:00', '11:00', 20], ['11:15', '12:15', 20])}, {}, 0, 'eve', 17);
+ok(r.solo === 120 && r.alone.every(x => !x.hint), "one room alone: moving a run onto its own other run shares nothing, no hint (Codex)");
 /* a room with weekday blocks and its own Monday (Codex): Monday's alone, the room counted once */
 r = schedDay({'1': [['MONDAY_TO_FRIDAY', '00:00', '24:00', 20], ['MONDAY', '00:00', '12:00', 21], ['MONDAY', '12:00', '24:00', 15]]}, {}, 0, 'eve', 17);
 ok(r.cnt[600] === 1 && r.cnt[720] === 0 && r.rows[0].bs.length === 2, "a day's own blocks over the weekdays': one set, counted once");
