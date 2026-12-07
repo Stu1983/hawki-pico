@@ -3,6 +3,7 @@
 import os, sys, json, asyncio, base64, hashlib, random, tempfile, calendar
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'firmware'))
 import boiler as B
+import boilfill as BF  # (v1.3.189: the back-fill from the hourly averages, loaded only while there are hours to fill)
 fails = 0
 
 
@@ -121,7 +122,7 @@ ok(r[T0 // 3600 + 1][3] == 3600 - 700, 'an hour with "unavailable" readings says
 r1, on1 = B.hours([(T0, 280.0)], lv, T0 // 3600, T0 // 3600 + 1)
 r2, _ = B.hours([(T0 + 3600, 280.0), (T0 + 3700, 70.0)], lv, T0 // 3600 + 1, T0 // 3600 + 2, on1)
 ok(r1[T0 // 3600][2] == 1 and r2[T0 // 3600 + 1][2] == 0, 'a burn across two reads is one start')
-ok(B.calibrate([], lv) == [lv[0], round(lv[2] - lv[0], 1)], 'no hours known both ways: idle, and firing minus idle')
+ok(BF.calibrate([], lv) == [lv[0], round(lv[2] - lv[0], 1)], 'no hours known both ways: idle, and firing minus idle')
 
 # ---------- a fake Home Assistant ----------
 TOKEN = 'tok-123'
@@ -276,6 +277,12 @@ async def scenario():
     worst = max(abs(dt(est, h, h + 24) - dt(truth, h, h + 24)) / 60 for h in range(T0 // 3600, h1 - 11 * 24, 24))
     ok(worst < 12, 'estimated days within 12 minutes of the truth (worst %.1f)' % worst)
     ok(await B.backfill(c, s) == 0, 'filled once only')
+    sys.modules.pop('boilfill', None)
+    ok(await B.backfill(c, s) == 0 and 'boilfill' not in sys.modules, '...and with nothing to fill, boilfill.py not loaded at all')
+    s_bf = dict(s, bf=[s['bf'][0], s['bf'][0] + 3]) if s['bf'][0] is not None else None
+    if s_bf:
+        await B.backfill(c, s_bf)
+        ok('boilfill' not in sys.modules, 'boilfill.py let go after a fill')
     # a state from before v1.3.85 (no 'm'): the last 10 days counted again over the pump's line, the older hours estimated again
     s.pop('m', None)
     calls = ha.hist_calls
@@ -370,7 +377,7 @@ async def scenario():
     # a websocket refused part-way: closed, not left open
     closed = []
     srv6 = await asyncio.start_server(FakeHA(ev, now).serve, '127.0.0.1', 0)
-    st = B.Stats(dict(c, token='wrong', port=srv6.sockets[0].getsockname()[1]))
+    st = BF.Stats(dict(c, token='wrong', port=srv6.sockets[0].getsockname()[1]))
     orig = st.__aexit__
 
     async def spy(*a):
@@ -406,7 +413,7 @@ async def scenario():
     body = json.dumps({'x': 'a' * (B.CAP - 12)}).encode()
     fr = bytes([0x01, 126]) + (len(body) - 1).to_bytes(2, 'big') + body[:-1] + bytes([0x89, 2]) + b'hi' + bytes([0x80, 1]) + body[-1:]
     try:
-        got7 = await B._ws_recv(R(fr), Wr())
+        got7 = await BF._ws_recv(R(fr), Wr())
         ok(len(got7['x']) == B.CAP - 12, 'a ping inside a message as big as allowed: answered, message read')
     except B.TooBig:
         ok(False, 'a ping inside a message as big as allowed: answered, message read')
@@ -600,9 +607,9 @@ gy = B.grid([(t, 25.0 if t < 3600 else 90.0 if t < 3840 else 91.0 if t < 4080 el
 ry, _ = B.hours(gy, [2.0, 92.0, 272.0], 0, 2, step=180.0)
 ok(sum(r[0] for r in ry.values()) < 1, '...four minutes at 90 W then four at 91 W: still the pump (%.0f s; Codex\'s case)' % sum(r[0] for r in ry.values()))
 # an hour at the boiler's standby power fired none (the calibration's line starts near 0 W, so standby read as ~33 s)
-ok(B.estimate(2.5, [-0.4, 317.4], 2.5) == 0 and B.estimate(2.5, [-0.4, 317.4]) == 33 and B.estimate(3.94, [2.5, 300.0]) > 15,
+ok(BF.estimate(2.5, [-0.4, 317.4], 2.5) == 0 and BF.estimate(2.5, [-0.4, 317.4]) == 33 and BF.estimate(3.94, [2.5, 300.0]) > 15,
    'an hour at standby: no firing (it was 33 s); an hour with a short burn still counts it')
-kc = B.calibrate([(2.5, 0)] * 50 + [(2.5 + 300 * f, f * 3600) for f in (0.05, 0.1, 0.2, 0.3, 0.5) for _ in range(6)], [2.5, 90.0, 270.0])
+kc = BF.calibrate([(2.5, 0)] * 50 + [(2.5 + 300 * f, f * 3600) for f in (0.05, 0.1, 0.2, 0.3, 0.5) for _ in range(6)], [2.5, 90.0, 270.0])
 ok(kc == [2.5, 300.0], 'the calibration starts at standby and adds up to the firing: %s' % kc)
 # grid: a value a minute, each reading holding until the next
 gg = B.grid([(100, 5.0), (250, None), (300, 7.0)], 60, 420)
