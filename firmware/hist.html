@@ -52,7 +52,7 @@ svg text{font:11px system-ui,sans-serif;fill:var(--mut)}
 .sed{border-top:1px solid var(--line);margin-top:10px;padding-top:8px}.sedd{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}.sedd button{min-width:3.2em}.sedd button.on{background:var(--acc);color:#fff;border-color:var(--acc)}.sedd label{font-size:14px;white-space:nowrap}
 .sedr{display:grid;grid-template-columns:6em 5em 1fr auto;gap:8px;align-items:center;margin:4px 0}.sedr select{font:inherit;font-size:16px;padding:6px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);max-width:8em}
 .sedd input{width:auto;margin:0 2px 0 0;vertical-align:middle}.sed .bar3{position:relative;height:22px;border-radius:4px;background:var(--grid);overflow:hidden}.sed .blk{position:absolute;top:0;bottom:0;display:flex;align-items:center;justify-content:center;color:#fff;font-size:11px;white-space:nowrap;overflow:hidden;border-right:1px solid var(--card)}
-.srl{display:grid;grid-template-columns:repeat(auto-fill,minmax(11em,1fr));gap:4px 12px;margin:10px 0;max-height:50vh;overflow:auto}.srl label{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.srl input{width:auto;margin:0 4px 0 0;vertical-align:middle}
+.srl{display:grid;grid-template-columns:repeat(auto-fill,minmax(11em,1fr));gap:4px 12px;margin:10px 0;max-height:50vh;overflow:auto}.srl label{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.srl input{width:auto;margin:0 4px 0 0;vertical-align:middle} .bstr{display:grid;grid-template-columns:1fr auto;column-gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}.bstr:first-child{border-top:0}.bstr .mut{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.bstr>div:first-child{min-width:0}.bstr .bb{display:flex;gap:6px}.bstr .bb button{padding:6px 12px}.bstr .go{font-size:13px;margin-left:8px;cursor:pointer;color:var(--s1)}.bsg{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}.bsg label{display:flex;flex-direction:column;gap:4px}.bsg select{width:100%;font:inherit;font-size:16px;border:1px solid var(--line);background:var(--card);color:var(--fg);border-radius:8px;padding:6px 8px}
 .lsr{display:grid;grid-template-columns:minmax(7em,11em) 1fr auto;column-gap:10px;align-items:center;padding:5px 0;cursor:pointer;font-size:14px}.lsr:hover span:first-child{color:var(--acc)}
 .lsr span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.lsv{font-size:12px;color:var(--mut);white-space:nowrap;font-variant-numeric:tabular-nums;min-width:9.5em;text-align:right}
 .rmt:hover,.rmt:focus{border-color:var(--acc);outline:none}.rmt:hover .go,.rmt:focus .go{color:var(--acc)}
@@ -168,6 +168,13 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);co
 </div>
 <div class="pg pg_rooms">
 <div id="roomList">
+<h2>Boost</h2>
+<div class="card">
+ <div class="stc">Warm a group of rooms for a while. The rest of the house stays on its schedule.</div>
+ <div id="bstL" style="min-height:3.2em"><div class="empty">Loading…</div></div>
+ <div class="mut" id="bstN" style="height:1.4em;margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">&nbsp;</div>
+ <div class="acts" style="justify-content:flex-start;margin-top:8px"><button id="bstNew" onclick="bstEdit(-1)">New group</button></div>
+</div>
 <h2>Rooms</h2>
 <div class="card">
  <div class="stc">Rooms by time below their own target temperature. Most first. Tap a room for its day and schedule.</div>
@@ -482,9 +489,9 @@ function drawTado(){if(!TD)return;const st=S&&S.tado||{},has=Object.keys(TD.h).l
 /* each room over the days chosen (from each room's day: tado.py's tador.bin) */
 let ROOM=null,RQ={},RS=null,RN=null,RSP=null;  /* the room open (its page), each room's 15 minutes as fetched (by room), the schedules, each room now */
 function roomOpen(id){ROOM=id==null?null:String(id);history.replaceState(null,'',location.pathname+location.search+(ROOM?'#rooms/'+ROOM:'#rooms'));drawRooms();scrollTo(0,0)}
-async function roomNow(){try{const j=await fetch('/api/tado?f=now').then(r=>r.ok?r.json():{});RN=j&&j.rooms?j:null}catch(e){RN=null}if(PG==='rooms')drawRooms()}
+async function roomNow(){try{const j=await fetch('/api/tado?f=now').then(r=>r.ok?r.json():{});RN=j&&j.rooms?j:null}catch(e){RN=null}if(PG==='rooms'){drawRooms();bstDraw()}}
 function bd(o){return o.bn?o.b/o.bn:-1} /* (a room's time below target per MEASURED day: rooms measured on fewer days of the range rank fairly; one never measured goes last. Codex 2026-12-06) */
-function drawRooms(){if(!TD||PG!=='rooms')return;if(!drawRooms.asked){drawRooms.asked=1;roomNow();setInterval(roomNow,5*60000)}  /* (opened straight on a room too) */
+function drawRooms(){if(!TD||PG!=='rooms')return;if(!drawRooms.asked){drawRooms.asked=1;roomNow();bstLoad();setInterval(roomNow,5*60000)}  /* (opened straight on a room too) */
  $('roomList').hidden=!!ROOM;$('roomOne').hidden=!ROOM;if(ROOM)return roomPage();allSched();  /* (open, it follows the list: a schedule changed on a room's page shows here on coming back) */
  const nd=+rangeRow('tdRooms',['1','7','14','30','90','365'],'7',drawRooms),t=$('tdRooms');
  if(TD.rFrom&&dayNow()-nd<TD.rFrom){t.innerHTML='<div class="empty">Reading the older days…</div>';  /* (a range past the days loaded: the rest fetched once, then drawn; never totals from too few days) */
@@ -508,7 +515,7 @@ function drawRooms(){if(!TD||PG!=='rooms')return;if(!drawRooms.asked){drawRooms.
   const h=mk('div','rmh',null,d);const hn=mk('div','',null,h);mk('b','',name,hn);if(anyK)mk('div','rmkd',KT[KN[rm]]||'\u00a0',hn);mk('span','go','Details ›',h);
   /* now (left) and the days chosen (right), side by side; the rest of the days' figures under both */
   const z1=mk('div','',null,d);mk('div','rmk','Now',z1);const n=mk('div','rmn',null,z1);
-  mk('span','big',nw&&nw[0]!=null?nw[0].toFixed(1)+'°':'–',n);if(nw)mk('span','mut',(nw[1]!=null?'set to '+nw[1]+'°':'heating off')+(nw[2]?' · '+nw[2]+'%':''),n);
+  mk('span','big',nw&&nw[0]!=null?nw[0].toFixed(1)+'°':'–',n);if(nw)mk('span','mut',(nw[1]!=null?'set to '+nw[1]+'°':'heating off')+(nw[4]!=null?' '+bstTill(nw[4]):'')+(nw[2]?' · '+nw[2]+'%':''),n);
   const z2=mk('div','rmz2',null,d);mk('div','rmk',per+(o.n<nd&&o.n?' ('+o.n+' read)':''),z2);const tr=mk('div','rmtr',null,z2);
   mk('div','',o.bn?'Below its target '+hm2(o.b/3600):'Below its target: not measured',z2);z2.appendChild(tr);mk('i','',null,tr).style.width=(100*Math.max(0,bd(o))/mx).toFixed(1)+'%';
   /* the days' other figures, a fact a line (Stu, 2026-12-05: one long wrapped sentence broke mid-fact on a phone; 2026-12-06: no "Heating on" total, no average temperature against an average of the targets, which is a temperature the room was never set to). Always the same two lines, so every tile is the same height */
@@ -673,7 +680,7 @@ async function roomPage(){const id=ROOM;$('r1Name').textContent=TD.n[id]||'Room 
  const per=(nd===1?'yesterday':nd===365?'last year':'last '+nd+' days')+(TD.rFrom&&dayNow()-nd<TD.rFrom?'\n(last '+RDAYS+' days only)':'');  /* (the older days couldn't be read: said on its own line) */
  let a=0,l=0,b=0,bn=0,dn=0,tt=[],gg=[];for(const [d,rm,x,lw,tp,tg,bl] of TD.r){if(String(rm)!==id||d<d1-nd||d>=d1)continue;dn++;a+=x/60;l+=lw/60;if(bl!=null){b+=bl/60;bn++}if(tp!=null)tt.push(tp);if(tg!=null)gg.push(tg)}
  const avg=L=>L.length?L.reduce((s,v)=>s+v,0)/L.length:null;
- tiles2('r1S',[...(nw&&nw[0]!=null?[['Now',nw[0].toFixed(1)+' °C',(nw[1]!=null?'set to '+nw[1]+' °C':'off')+(nw[2]?'\nheating '+nw[2]+'%':'')+(RN.at?'\nas tado said at '+new Date(RN.at*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):'')]]:[]),['Below its target',bn?hmS(b):'–',bn?per+(bn<dn?'\nmeasured on '+bn+' of '+dn+' days':''):'not measured'],['Calling for heat',hmS(a+l),per+'\nany call, 1 to 3 bars'],['Temperature',avg(tt)!=null?avg(tt).toFixed(1)+' °C':'–','average'+(avg(gg)!=null?', set '+avg(gg).toFixed(1)+' °C':'')+'\n'+per]]);  /* (each note a fact a line: \n, shown by .st .n's pre-line) */
+ tiles2('r1S',[...(nw&&nw[0]!=null?[['Now',nw[0].toFixed(1)+' °C',(nw[1]!=null?'set to '+nw[1]+' °C':'off')+(nw[4]!=null?' '+bstTill(nw[4]):'')+(nw[2]?'\nheating '+nw[2]+'%':'')+(RN.at?'\nas tado said at '+new Date(RN.at*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):'')]]:[]),['Below its target',bn?hmS(b):'–',bn?per+(bn<dn?'\nmeasured on '+bn+' of '+dn+' days':''):'not measured'],['Calling for heat',hmS(a+l),per+'\nany call, 1 to 3 bars'],['Temperature',avg(tt)!=null?avg(tt).toFixed(1)+' °C':'–','average'+(avg(gg)!=null?', set '+avg(gg).toFixed(1)+' °C':'')+'\n'+per]]);  /* (each note a fact a line: \n, shown by .st .n's pre-line) */
  const lm=d=>{const x=new Date((946684800+d*86400)*1000);return new Date(x.getUTCFullYear(),x.getUTCMonth(),x.getUTCDate())/1000};  /* (the day's local midnight: what midnight() snaps to, summer time too) */
  const first15=q.T.length?q.T[0][0]:now,daily=TD.r.filter(r=>String(r[1])===id).map(r=>[lm(r[0]),r[4],r[5]]).sort((x,y)=>x[0]-y[0]);
  const first=Math.min(first15,daily.length?daily[0][0]:now),fine=span=>span<=32*DAY;
@@ -831,6 +838,57 @@ function schedRead(id){const dl=document.createElement('dialog'),ids=Object.keys
    const rd=j&&Array.isArray(j.read)?j.read:[],no=j&&Array.isArray(j.not)?j.not:[];RS=null;RSP=null;dl.close();dl.remove();if(ROOM)await roomSched(ROOM);    $('r1SchN').textContent='Read again from tado: '+rd.map(k=>TD.n[k]||k).join(', ')+'.'+(no.length?' Not read: '+no.map(x=>{const i=String(x).indexOf(': ');return i>0?(TD.n[String(x).slice(0,i)]||String(x).slice(0,i))+' ('+String(x).slice(i+2)+')':String(x)}).join(', ')+'.':'')}
   catch(e){N.textContent='Not read: the Pico did not answer.';go.disabled=false}});
  mk('Cancel',()=>{dl.close();dl.remove()});cnt();document.body.appendChild(dl);dl.showModal()}
+/* boost groups (v1.3.193): rooms put together under a name, boosted together for a while (each held at a temperature
+   by tado, the rest of the house left on its schedule) and handed back together; the last temperature and time used
+   for a group are its next start. /api/tado/boost (boost.py); the PIN asked for as for any change */
+let BG=null,BSTB=false;
+async function bstLoad(){try{const j=await fetch('/api/tado/boost').then(r=>r.ok?r.json():null);BG=j&&Array.isArray(j.groups)?j.groups:(BG||[])}catch(e){BG=BG||[]}bstDraw()}
+function bstT(e){return new Date(e*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}
+function bstTill(e){return e>0?'till '+bstT(e):'(held)'}
+function bstMin(m){return m<60?m+' min':(m%60?(m/60).toFixed(1).replace('.0',''):m/60)+' h'}
+function bstDraw(){const L=$('bstL');if(!L)return;$('bstNew').disabled=BSTB||!TD||!Object.keys(TD.n||{}).length||(BG&&BG.length>=8);
+ if(!BG){L.innerHTML='<div class="empty">Loading…</div>';return}
+ if(!BG.length){L.innerHTML='<div class="empty">No groups yet. Make one: a name and its rooms, such as the bedrooms.</div>';return}
+ L.textContent='';const rn=RN&&RN.rooms||{};
+ BG.forEach((g,i)=>{const d=document.createElement('div');d.className='bstr';const a=document.createElement('div'),b=document.createElement('b');b.textContent=g.n;a.appendChild(b);
+  const ed=document.createElement('a');ed.className='go';ed.href='#rooms';ed.textContent='Edit';ed.setAttribute('aria-label','Edit '+g.n);ed.onclick=e=>{e.preventDefault();if(!BSTB)bstEdit(i)};a.appendChild(ed);
+  const on=g.r.filter(r=>rn[r]&&rn[r][4]!=null),ends=on.map(r=>rn[r][4]),s=document.createElement('div');s.className='mut';
+  const names=g.r.map(r=>TD.n[r]||'Room '+r).join(', ');
+  if(on.length){const e=ends.includes(0)?0:Math.max(...ends),tg=on.map(r=>rn[r][1]).filter(v=>v!=null);s.textContent=(tg.length?Math.max(...tg)+'° ':'Boosted ')+bstTill(e)+(on.length<g.r.length?' ('+on.length+' of '+g.r.length+')':'');s.style.color='var(--s1)'}
+  else s.textContent=names+(g.t!=null?' · last '+g.t+'° for '+bstMin(g.m):'');
+  s.title=names;a.appendChild(s);d.appendChild(a);
+  const bb=document.createElement('div');bb.className='bb';const mk=(t,f,dis)=>{const x=document.createElement('button');x.textContent=t;x.onclick=f;x.disabled=BSTB||dis;bb.appendChild(x);return x};
+  mk('Boost',()=>bstGo(i),false).className='pri';mk('Stop',()=>bstStop(i),!on.length);d.appendChild(bb);L.appendChild(d)})}
+async function bstPost(b){const r=await authFetch('/api/tado/boost',{method:'POST',body:JSON.stringify(b)}),j=await r.json().catch(()=>null);if(!r.ok)throw new Error(typeof j==='string'?j:'the Pico did not answer');return j}
+function bstNo(j){const bad=j&&j.bad||{};return Object.keys(bad).map(r=>(TD.n[r]||'Room '+r)+' ('+bad[r]+')')}
+function bstSaid(j,did){const ok=j&&j.ok||[],no=bstNo(j),n=ok.length+no.length;  /* (one line under the groups, kept that height: nothing below moves; what wasn't done in full in the dialog, or a line of its own) */
+ return ok.length?did+' '+(no.length?ok.length+' of '+n:ok.length)+' room'+(n>1?'s':'')+(j.until?' till '+bstT(j.until):'')+(no.length?'. Not done: '+no.join(', '):'')+'.':'Nothing done: '+no.join(', ')+'.'}
+function bstGo(i){const g=BG[i];if(!g)return;const dl=document.createElement('dialog');
+ dl.innerHTML='<h3 style="margin-top:0"></h3><div class="mut bsh"></div><div class="bsg"><label>Temperature<select class="bst"></select></label><label>For<select class="bsm"></select></label></div><div class="mut bsn" style="min-height:1.4em"></div><div class="acts"></div>';
+ dl.querySelector('h3').textContent='Boost '+g.n;factLines(dl.querySelector('.bsh'),[g.r.map(r=>TD.n[r]||'Room '+r).join(', '),'Each room is one request to tado'+(tdLeft()!=null?' ('+tdLeftTxt()+')':''),'Then back on its own schedule']);
+ const T=dl.querySelector('.bst'),M=dl.querySelector('.bsm'),N=dl.querySelector('.bsn'),A=dl.querySelector('.acts'),opt=(s,v,t)=>{const o=document.createElement('option');o.value=v;o.textContent=t;s.appendChild(o)};
+ opt(T,'','Choose');for(let v=25;v>=5;v-=0.5)opt(T,String(v),v+'°');opt(M,'','Choose');for(const m of [15,30,45,60,90,120,180,240,360,480,720])opt(M,String(m),bstMin(m));
+ if(g.t!=null){T.value=String(g.t);M.value=String(g.m)}
+ const mk=(t,f)=>{const b=document.createElement('button');b.textContent=t;b.onclick=f;A.appendChild(b);return b};
+ const go=mk('Boost',async()=>{if(!T.value||!M.value){N.textContent='Choose a temperature and how long.';return}go.disabled=true;BSTB=true;bstDraw();N.textContent='Sending to tado ('+g.r.length+' room'+(g.r.length>1?'s':'')+')…';
+  try{const j=await bstPost({op:'go',i,n:g.n,r:g.r,t:+T.value,m:+M.value});if(Array.isArray(j.groups))BG=j.groups;$('bstN').textContent=bstSaid(j,'Boosted');$('bstN').title=$('bstN').textContent;roomNow();
+   const no=bstNo(j);if(!no.length){dl.close();dl.remove()}else{N.textContent=bstSaid(j,'Boosted');go.remove();A.lastChild.textContent='Close'}}
+  catch(e){N.textContent='Not boosted: '+e.message;go.disabled=false}finally{BSTB=false;bstDraw()}});go.className='pri';
+ mk('Cancel',()=>{dl.close();dl.remove()});document.body.appendChild(dl);dl.showModal()}
+async function bstStop(i){const g=BG[i];if(!g||BSTB)return;BSTB=true;bstDraw();$('bstN').textContent='Handing '+g.n+' back to the schedule…';
+ try{const j=await bstPost({op:'stop',i,n:g.n,r:g.r});$('bstN').textContent=bstSaid(j,'Back on the schedule:');$('bstN').title=$('bstN').textContent;roomNow()}catch(e){$('bstN').textContent='Not stopped: '+e.message}finally{BSTB=false;bstDraw()}}
+function bstEdit(i){const g=i>=0?BG[i]:{n:'',r:[]},dl=document.createElement('dialog'),ids=Object.keys(TD.n).sort((a,b)=>(TD.n[a]||'').localeCompare(TD.n[b]||'')),pick=new Set(g.r);
+ dl.innerHTML='<h3 style="margin-top:0"></h3><label>Name<input class="bsnm" maxlength="24" placeholder="e.g. Bedrooms"></label><div class="srl"></div><div class="mut bsn" style="min-height:1.4em"></div><div class="acts"></div>';
+ dl.querySelector('h3').textContent=i>=0?'Edit '+g.n:'New boost group';const nm=dl.querySelector('.bsnm');nm.value=g.n;
+ const L=dl.querySelector('.srl'),N=dl.querySelector('.bsn'),A=dl.querySelector('.acts');
+ for(const k of ids){const l=document.createElement('label'),c=document.createElement('input');c.type='checkbox';c.checked=pick.has(k);c.onchange=()=>{c.checked?pick.add(k):pick.delete(k)};l.appendChild(c);l.appendChild(document.createTextNode(' '+TD.n[k]));L.appendChild(l)}
+ const mk=(t,f)=>{const b=document.createElement('button');b.textContent=t;b.onclick=f;A.appendChild(b);return b};
+ const save=async gs=>{N.textContent='Saving…';try{const j=await bstPost({groups:gs});BG=j.groups;dl.close();dl.remove();bstDraw();return true}catch(e){N.textContent='Not saved: '+e.message;return false}};
+ if(i>=0){const del=mk('Delete',()=>save(BG.filter((x,k)=>k!==i)));del.className='del'}
+ const sp=document.createElement('span');sp.style.flex='1';A.appendChild(sp);mk('Cancel',()=>{dl.close();dl.remove()});
+ mk('Save',()=>{const n=nm.value.trim();if(!n){N.textContent='Give the group a name.';return}if(!pick.size){N.textContent='Choose at least one room.';return}
+  const keep=ids.filter(k=>pick.has(k)),gs=BG.map(x=>Object.assign({},x)),ng={n,r:keep,t:g.t==null?null:g.t,m:g.m==null?null:g.m};if(i>=0)gs[i]=ng;else gs.push(ng);save(gs)}).className='pri';
+ document.body.appendChild(dl);dl.showModal()}
 /* a room's schedule changed here (v1.3.93): one day's blocks edited (start time and target each; a block ends where the
    next starts), copied to the days ticked, sent to tado a request a day (POST /api/tado/schedule, the PIN asked for as
    for any change), and the room's schedule read back from tado and drawn. Checked as the Pico checks it before sending:

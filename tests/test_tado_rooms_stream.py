@@ -30,6 +30,8 @@ def room(i):
 
 rooms = [room(i) for i in (1, 2, 4, 5, 29, 30, 32, 36, 49)]
 rooms[3]['sensorDataPoints'] = {}  # (a room without readings)
+rooms[1]['manualControlTermination'] = {'type': 'TIMER', 'remainingTimeInSeconds': 117, 'projectedExpiry': '2026-12-07T23:09:15Z'}  # (boosted: v1.3.193)
+rooms[2]['manualControlTermination'] = {'type': 'MANUAL', 'remainingTimeInSeconds': None, 'projectedExpiry': None}  # (until changed)
 raw = json.dumps(rooms, indent=1).encode()
 for size in (1, 7, 512):
     pos = [0]
@@ -41,7 +43,9 @@ for size in (1, 7, 512):
     got = T.load_report(rd, b'', T.RKEEP)
     ok(T.now_parse(got) == T.now_parse(rooms), "the 'now' figures as from the whole reply (read %d bytes at a time)" % size)
     ok([(r['id'], r['name']) for r in got] == [(r['id'], r['name']) for r in rooms], '...the room names and ids too')
-    ok(all(set(r) <= {'id', 'name', 'sensorDataPoints', 'setting', 'heatingPower'} for r in got), '...and nothing else kept')
+    ok(all(set(r) <= {'id', 'name', 'sensorDataPoints', 'setting', 'heatingPower', 'manualControlTermination'} for r in got), '...and nothing else kept')
+    np = T.now_parse(got)
+    ok(np['2'][4] == 1796684955 and np['4'][4] == 0 and np['1'][4] is None, "...a boost's end kept: when, 0 for until changed, None on its schedule (%s)" % [np[k][4] for k in ('1', '2', '4')])
 ok(T.keep_for('/homes/7/rooms') == T.RKEEP and T.keep_for('/api/v2/homes/7/zones/2/dayReport?date=2026-12-04') == T.KEEP
    and T.keep_for('/homes/7/rooms/2/schedule') is None and T.keep_for('/api/v2/me') is None, 'which replies are read as they arrive')
 raw = b'[{"id": 1, "name": "Bedroom \\ud83d\\udecf", "x": [1e2, -0.5, null]}, {"id": 2, "name": "\\u00e9"}]'

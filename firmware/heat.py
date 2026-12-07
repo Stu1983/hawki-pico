@@ -736,6 +736,32 @@ async def tado_sched_read(rooms):
         tado_st['busy'] = False
 
 
+def _boost_mod():
+    # boost.py (v1.3.193): boost groups - kept, boosted, handed back to their schedules. Loaded only for those and let go
+    # after (the callers' finally), as schededit; the names it needs from here bound in, the very same objects.
+    import boost
+    boost.bind(globals())
+    return boost
+
+
+async def tado_boost(op, i, t=None, m=None, n=None, r=None):
+    await tado_turn()  # (tado's turn first, the state loaded after it: as tado_sched_set)
+    try:
+        return await _boost_mod().run(op, i, t, m, n, r)
+    finally:
+        sys.modules.pop('boost', None)
+        tado_st['busy'] = False
+
+
+def boost_groups(gs=None):
+    # the boost groups (None), or the page's groups checked and kept -> the groups kept. No request to tado.
+    try:
+        b = _boost_mod()
+        return b.load() if gs is None else b.save(gs)
+    finally:
+        sys.modules.pop('boost', None)
+
+
 async def tado_kinds(s, today):
     # what each room is run by (wall thermostat, free-standing sensor, radiator valves), once a week: one request; kept
     # in the schedules' file as '_kinds' for the Rooms page (a room's calls read differently by its kind)

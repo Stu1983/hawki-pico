@@ -110,7 +110,7 @@ ok(all(d in qd for d in range(t2 - 10, t2)), "each day read in the last month: i
 ok(TD.room_range(2, t2 - 5, t2 - 1) and len(TD.room_range(11, ADDED - 2, ADDED - 1)) == 0, "...a room's 15 minutes there; none for a room's stand-in days")
 ok(json.load(open(TD.SCHED)).get('_kinds') == {'2': 'wall', '9': 'valves'}, 'each room\'s kind kept beside the schedules (read once a week)')
 ok(json.load(open(TD.SCHED))['2'] == [['MONDAY_TO_SUNDAY', '00:00', '06:30', 15.0], ['MONDAY_TO_SUNDAY', '06:30', '24:00', None]], 'each room\'s weekly schedule kept')
-ok(g['tado_st']['now'][1]['2'] == [19.5, 20, 30, None], 'each room now, from the room list the night\'s run reads anyway')
+ok(g['tado_st']['now'][1]['2'] == [19.5, 20, 30, None, None], 'each room now, from the room list the night\'s run reads anyway (the 5th: no boost, v1.3.193)')
 # a day read before (no 15-minute file): read again for that alone, while the budget lasts
 os.remove('tq_%d.bin' % (t2 - 3))
 n0 = len(asked)

@@ -577,17 +577,40 @@ SCHED_MIN, SCHED_MAX, SCHED_BLOCKS = 5.0, 25.0, 12  # (a target's range, tado's;
 
 
 def now_parse(rooms):
-    """hops /rooms (one request, every room) -> {room: [temperature, target or None, heating %, humidity %]}."""
+    """hops /rooms (one request, every room) -> {room: [temperature, target or None, heating %, humidity %, manual]}:
+    manual None on its schedule, else when tado hands it back to its schedule (unix seconds), 0 for "when changed"
+    (a boost from the page or the tado app: v1.3.193)."""
     out = {}
     for r in rooms or ():
         try:
             sd = r.get('sensorDataPoints') or {}
             st = r.get('setting') or {}
+            mc = r.get('manualControlTermination')
+            if isinstance(mc, dict):
+                try:
+                    mc = utc(mc.get('projectedExpiry')) or 0
+                except (TypeError, ValueError, IndexError):
+                    mc = 0
+            else:
+                mc = None
             out[str(r['id'])] = [(sd.get('insideTemperature') or {}).get('value'), (st.get('temperature') or {}).get('value') if st.get('power') == 'ON' else None,
-                                 (r.get('heatingPower') or {}).get('percentage'), (sd.get('humidity') or {}).get('percentage')]
+                                 (r.get('heatingPower') or {}).get('percentage'), (sd.get('humidity') or {}).get('percentage'), mc]
         except (KeyError, TypeError, AttributeError):
             continue
     return out
+
+
+def utc(s):
+    """'2026-12-07T23:09:15Z' (tado's times, UTC) -> unix seconds; None for None."""
+    if s is None:
+        return None
+    y, mo, d = int(s[0:4]), int(s[5:7]), int(s[8:10])
+    y -= mo <= 2  # (days from 1970-01-01, the civil-calendar way: March-based years)
+    era = y // 400
+    yoe = y - era * 400
+    doy = (153 * (mo + (-3 if mo > 2 else 9)) + 2) // 5 + d - 1
+    days = era * 146097 + yoe * 365 + yoe // 4 - yoe // 100 + doy - 719468
+    return days * 86400 + int(s[11:13]) * 3600 + int(s[14:16]) * 60 + int(s[17:19])
 
 
 def save_day(day, rooms, house_calls, house_any, a, b, d='.'):
@@ -1404,7 +1427,8 @@ KEEP = (('interval',), ('hoursInDay',), ('callForHeat', 'dataIntervals'), ('sett
 
 
 RKEEP = (('id',), ('name',), ('sensorDataPoints', 'insideTemperature', 'value'), ('sensorDataPoints', 'humidity', 'percentage'),
-         ('setting', 'power'), ('setting', 'temperature', 'value'), ('heatingPower', 'percentage'))  # (hops /rooms: what
+         ('setting', 'power'), ('setting', 'temperature', 'value'), ('heatingPower', 'percentage'),
+         ('manualControlTermination', 'type'), ('manualControlTermination', 'projectedExpiry'))  # (hops /rooms: what
 # now_parse and the room names use, of a 9 KB reply for 18 rooms read every 15 minutes: never joined whole nor decoded)
 
 

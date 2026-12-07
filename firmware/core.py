@@ -1955,7 +1955,7 @@ def rm(name):
 
 
 MUTATING = ('/api/tank', '/api/tank/delete', '/api/tank/offset', '/api/wifi', '/api/delivery', '/api/restore', '/api/hist',
-            '/api/update/install', '/api/restart', '/api/maint', '/api/primary', '/api/hostname', '/api/notify', '/api/notify/test', '/api/location', '/api/price', '/api/year', '/api/net', '/api/mqtt', '/api/boiler', '/api/boiler/sensors', '/api/tado', '/api/tado/connect', '/api/tado/schedule', '/api/tado/schedule/read',
+            '/api/update/install', '/api/restart', '/api/maint', '/api/primary', '/api/hostname', '/api/notify', '/api/notify/test', '/api/location', '/api/price', '/api/year', '/api/net', '/api/mqtt', '/api/boiler', '/api/boiler/sensors', '/api/tado', '/api/tado/connect', '/api/tado/schedule', '/api/tado/schedule/read', '/api/tado/boost',
             '/api/wifi/try', '/api/setup/done', '/api/share')
 
 
@@ -3499,7 +3499,7 @@ async def handle(r, w):
 # ---------- the house's heating: the boiler (boiler.py) and tado (tado.py), in heat.py ----------
 import heat
 heat.bind(globals())
-from heat import boiler_err, boiler_sensors, boiler_task, boiler_view, set_boiler, SchedError, tado_call, tado_sched_read, tado_sched_set, tado_st, tado_task, tado_view  # noqa: E402
+from heat import boiler_err, boiler_sensors, boiler_task, boiler_view, boost_groups, set_boiler, SchedError, tado_boost, tado_call, tado_sched_read, tado_sched_set, tado_st, tado_task, tado_view  # noqa: E402
 
 
 radio_busy = [False]  # a monitor connected over Bluetooth (poke_task): /run waits

@@ -10,7 +10,7 @@ import asyncio, binascii, gc, json, os, struct, sys, time
 
 NAMES = ('BOOT', 'BadRequest', 'CACHE_V', 'HOSTNAME', 'ICON_PATHS', 'KA_IDLE_MS', 'KA_MOST', 'LOADS', 'MUTATING',
          'SchedError', 'TOKEN', 'VERSION', 'WEB_MANIFEST', '_sha', 'answers', 'ap_hold', 'authed', 'battlog',
-         'ble', 'boiler', 'boiler_err', 'boiler_sensors', 'boiler_view', 'captive_to', 'cfg', 'clock_info',
+         'ble', 'boiler', 'boiler_err', 'boiler_sensors', 'boiler_view', 'boost_groups', 'captive_to', 'cfg', 'clock_info',
          'clock_st', 'conns', 'curve_json', 'discover', 'free_bytes', 'hawki_json', 'hist_busy', 'hist_name', 'hook',
          'installing', 'is_oom', 'jb', 'join', 'join_view', 'joining', 'last_saved', 'leave_note', 'make_room',
          'manifest', 'manifest_fresh', 'may_set_first_pin', 'may_setup', 'merge_hist', 'moff_info', 'moff_seen',
@@ -20,7 +20,7 @@ NAMES = ('BOOT', 'BadRequest', 'CACHE_V', 'HOSTNAME', 'ICON_PATHS', 'KA_IDLE_MS'
          'read_body_to', 'restart', 'restore', 'rm', 'save_cfg', 'scan_on', 'seen', 'send', 'send_alert',
          'send_file', 'send_page', 'send_parts', 'send_state', 'send_stream', 'set_boiler', 'set_delivery',
          'set_forecast', 'set_location', 'set_mqtt', 'set_notify', 'set_pin', 'set_price', 'set_share', 'set_tank',
-         'start_scan', 'state', 'tado', 'tado_call', 'tado_sched_read', 'tado_sched_set', 'tado_st', 'tado_view',
+         'start_scan', 'state', 'tado', 'tado_boost', 'tado_call', 'tado_sched_read', 'tado_sched_set', 'tado_st', 'tado_view',
          'takes_gzip', 'try_login', 'unset', 'update_check', 'update_info', 'updater_done', 'wd_hold', 'weather', 'with_room',
          'wlan', 'wx_view')
 
@@ -394,6 +394,16 @@ async def serve1(r, w, me, buf, again):
             return await send(w, 200, json.dumps({'room': str(bb.get('room')), 'schedule': r['schedule']}))
         except SchedError as ex:  # (part-way: what tado has now goes with the error, or null for "not known")
             return await send(w, 400, json.dumps({'err': str(ex), 'room': str(bb.get('room')), 'schedule': ex.schedule}))
+        except Exception as ex:
+            return await send(w, 400, json.dumps(str(ex) or repr(ex)))
+    if path == '/api/tado/boost':  # boost groups (boost.py): GET the groups; POST {groups} kept, or {op: go|stop, i, t, m}
+        try:
+            if method != 'POST':
+                return await send(w, 200, json.dumps({'groups': boost_groups()}))
+            bb = jb(body)
+            if 'groups' in bb:
+                return await send(w, 200, json.dumps({'groups': boost_groups(bb['groups'])}))
+            return await send(w, 200, json.dumps(await tado_boost(bb.get('op'), bb.get('i'), bb.get('t'), bb.get('m'), bb.get('n'), bb.get('r'))))
         except Exception as ex:
             return await send(w, 400, json.dumps(str(ex) or repr(ex)))
     if path == '/api/tado/schedule/read' and method == 'POST':  # the rooms asked for read again now: {rooms: [id]} (heat.tado_sched_read)
