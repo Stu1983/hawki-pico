@@ -97,6 +97,9 @@ try:
     ok(False, 'a value that cannot be written refused')
 except (ValueError, RuntimeError, RecursionError) as ex:
     ok(read() == {'1': [1], '2': [2]} and not isinstance(ex, TD.BadFile), 'a value that cannot be written: refused first, the file untouched, not called a bad file')
+ts = open(os.path.join(os.path.dirname(__file__), '..', 'firmware', 'tado.py')).read()
+body = ts.split('def sched_put(')[1].split('def kinds_file(')[0]
+ok('st = [c] if depth else []' in body and 'bytearray([c]) if depth' not in body, "no bytearray.pop (MicroPython's bytearray has none): the bracket stack is a list")
 hs = open(os.path.join(os.path.dirname(__file__), '..', 'firmware', 'heat.py')).read()
 ok('json.load(f)' not in hs.split('def _sched_keep')[1].split('\nDAY3')[0] and "tado.sched_put('_kinds', k)" in hs,
    'heat.py: page edits, drops and the kinds use sched_put, never json.load of the whole file')

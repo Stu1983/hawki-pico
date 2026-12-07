@@ -991,7 +991,8 @@ def _top_items(f):
         v = bytearray([c])
         depth = 1 if c in (91, 123) else 0
         ins, esc, end = c == 34, False, False
-        st = bytearray([c]) if depth else bytearray()  # (the open brackets: each must close with its own kind)
+        st = [c] if depth else []  # (the open brackets: each must close with its own kind. A list: MicroPython's
+        #                             bytearray has no pop(), v1.3.165 failed on the Pico with it)
         if depth == 0 and not ins:  # (a plain value: number, true, false, null; short)
             while True:
                 if i >= len(buf):
