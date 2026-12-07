@@ -94,7 +94,27 @@ import price
 import battlog
 import clocklog
 import poke
-import netcfg
+
+
+class _Netcfg:
+    # netcfg.py (fixed-address settings: checking, the one-boot trial) loaded only for what is rare: the trial read
+    # at the start, an address being set. 2.0 KB of the heap otherwise (v1.3.175, measured on the Pico). Each use
+    # loads it and lets it go straight after (a function taken keeps what it needs). Its names and tup (every Wi-Fi
+    # join) are answered here; the tests hold them the same as netcfg's.
+    TRY, TRIAL_SECS = 'net.try', 180
+
+    @staticmethod
+    def tup(n):
+        return (n['ip'], n['mask'], n['gw'], n['dns'])
+
+    def __getattr__(self, name):
+        import netcfg as m
+        sys.modules.pop('netcfg', None)
+        return getattr(m, name)
+
+
+netcfg = _Netcfg()
+sys.modules.pop('netcfg', None)  # (app.py, the front door, loads it for a fixed address before joining)
 import unset
 import mqtt
 import drops
@@ -723,7 +743,18 @@ ap = network.WLAN(network.AP_IF)
 # cfg['net'] = {ip, mask, gw, dns} once proven; a new one is tried for one boot only (netcfg.py).
 # Applied with wlan.ifconfig((..)) before joining: tested on the Pico 2 W to survive Wi-Fi drops and rejoins.
 # (wifi_keeper is the ONLY thing that calls wlan.connect: a second connect on top of it knocked the Pico offline.)
-net_trial = [netcfg.take_try()]   # settings on trial this boot (with their key 'k'), else None
+def _take_try():
+    try:
+        return netcfg.take_try()
+    except MemoryError:  # (no room even to load netcfg.py: start on the saved settings; the trial is dropped)
+        try:
+            os.remove(netcfg.TRY)
+        except OSError:
+            pass
+        return None
+
+
+net_trial = [_take_try()]         # settings on trial this boot (with their key 'k'), else None
 net_ok_s = [None]                 # mono_s() of the last proof the network works: a request served over Wi-Fi (not
                                   # the setup network), the clock set from the internet, or the router answering
 net_kept = [None]                 # key of the trial kept on this boot (so asking twice still says yes)
