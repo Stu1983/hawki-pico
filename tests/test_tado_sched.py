@@ -46,7 +46,7 @@ for why, day, bl in (('a day tado X has no single request for', 'MONDAY_TO_FRIDA
 
 # heat.tado_sched_set, its requests stood in for
 src = open(os.path.join(os.path.dirname(__file__), '..', 'firmware', 'heat.py')).read()
-keep = [x for x in ast.parse(src).body if isinstance(x, (ast.AsyncFunctionDef, ast.FunctionDef)) and x.name in ('tado_sched_set', 'tado_sched_read', '_sched_keep', '_sched_drop') or isinstance(x, ast.Assign) and getattr(x.targets[0], 'id', '') in ('DAY3', '_sedit') or isinstance(x, ast.ClassDef) and x.name == 'SchedError']
+keep = [x for x in ast.parse(src).body if isinstance(x, (ast.AsyncFunctionDef, ast.FunctionDef)) and x.name in ('tado_sched_set', 'tado_sched_read', '_sched_keep', '_sched_drop', 'tado_sched', 'sched_every') or isinstance(x, ast.Assign) and getattr(x.targets[0], 'id', '') in ('DAY3', '_sedit') or isinstance(x, ast.ClassDef) and x.name == 'SchedError']
 NOW = [calendar.timegm((2026, 12, 5, 12, 0, 0))]
 posted, fail_on = [], [None]
 HAVE = {'MONDAY': DAY}
@@ -78,8 +78,16 @@ def tado_get(host, path, s, today, sess=None):
     return {'schedule': [{'dayType': d, 'start': a, 'end': e, 'setting': {'power': 'ON', 'temperature': {'value': t}}} for d in TD.WEEK if d in HAVE for a, e, t in HAVE[d]]}
 
 
+QUIET = [0]
+
+
+async def _q1():
+    QUIET[0] += 1
+
+
 g = {'tado': TD, 'time': type('t', (), {'time': staticmethod(lambda: NOW[0])}), 'weather': __import__('weather'),
-     'tado_get': tado_get, 'tado_post': tado_post, 'asyncio': asyncio, 'json': json, 'os': os}
+     'tado_get': tado_get, 'tado_post': tado_post, 'asyncio': asyncio, 'json': json, 'os': os,
+     'tado_st': {'busy': False}, 'web_quiet': _q1, 'gc': __import__('gc'), 'tlsres': type('t', (), {'take': staticmethod(lambda: None)})}
 exec(compile(ast.Module(keep, []), 'heat.py', 'exec'), g)
 os.chdir(tempfile.mkdtemp())
 s = TD.load_state()
@@ -166,7 +174,7 @@ HAVE.clear()
 HAVE['MONDAY'] = [['00:00', '24:00', 12.5]]
 got = asyncio.run(g['tado_sched_read'](['9', '9', '99', 4]))
 kept = json.load(open(TD.SCHED))
-ok(sorted(got) == ['4', '9'] and kept['9'] == [['MONDAY', '00:00', '24:00', 12.5]] and kept['_kinds'] == {'4': 'valves'} and TD.load_state()['used'][1] == 2,
+ok(got == {'read': ['4', '9'], 'not': []} and QUIET[0] == 0 and not g['tado_st']['busy'] and kept['9'] == [['MONDAY', '00:00', '24:00', 12.5]] and kept['_kinds'] == {'4': 'valves'} and TD.load_state()['used'][1] == 2,
    'rooms read again: only those asked for that exist, each once (2 requests), kept beside the rest')
 for why, arg in (('no rooms', []), ('rooms it does not have', ['77'])):
     try:
@@ -174,6 +182,111 @@ for why, arg in (('no rooms', []), ('rooms it does not have', ['77'])):
         ok(False, why)
     except ValueError:
         ok(TD.load_state()['used'][1] == 2, 'refused with nothing sent: ' + why)
+# v1.3.167: "All" from the page: every room read as the night's read does (one connection, written as each comes,
+# never every schedule held for the reply), a room that fails reported, the night's own record kept
+names18 = dict(('%d' % r, 'Room') for r in range(1, 19))
+s5 = TD.load_state()
+s5.update(used=[0, 0], names=names18, sched_left=['3', '17', '40'], sched_err='3 of 18 rooms not read (x)')
+TD.save_state(s5)
+json.dump({'_kinds': {'1': 'valves'}, '17': [['MONDAY', '00:00', '24:00', 9.0]]}, open(TD.SCHED, 'w'))
+HAVE.clear()
+HAVE['FRIDAY'] = [['00:00', '24:00', 13.0]]
+sessions, _S = [], TD.Session
+TD.Session = lambda h: sessions.append(h) or type('S', (), {'close': lambda self: None})()
+_tg = g['tado_get']
+
+
+def tg_fail3(host, path, s, today, sess=None):
+    if '/rooms/17/' in path:
+        TD.spend(s, today)
+        raise OSError('no reply')
+    return _tg(host, path, s, today, sess)
+
+
+g['tado_get'] = tg_fail3
+src_read = src.split('async def tado_sched_read(')[1].split('\nasync def ')[0]
+r = asyncio.run(g['tado_sched_read'](sorted(names18, key=int)))
+kept = json.load(open(TD.SCHED))
+st5 = TD.load_state()
+ok(r['read'] == [k for k in sorted(names18, key=int) if k != '17'] and r['not'] and r['not'][0].startswith('17: '),
+   'All: 17 of 18 read, the one that failed reported by room (%s)' % r['not'])
+ok(len(sessions) == 1 and QUIET[0] == 0, 'one kept-open connection for them all, no waiting for the pages to go quiet (inside the page request)')
+ok(kept['5'] == [['FRIDAY', '00:00', '24:00', 13.0]] and kept['17'] == [['MONDAY', '00:00', '24:00', 9.0]] and kept['_kinds'] == {'1': 'valves'},
+   "each read room saved; the one that failed keeps the schedule it had; the kinds kept")
+ok(st5.get('sched_left') == ['17'] and st5.get('sched_err') == '3 of 18 rooms not read (x)',
+   "the night's rooms left for its retry: those saved here taken off, 17 still there, 40 (no such room now) dropped (%s)" % st5.get('sched_left'))
+ok('out[r] = sc' not in src_read and 'tado_sched(s, today, rooms, True)' in src_read, 'the reply holds room ids only, never the schedules')
+g['tado_get'] = _tg
+r = asyncio.run(g['tado_sched_read'](['17']))
+st5 = TD.load_state()
+ok(r == {'read': ['17'], 'not': []} and 'sched_left' not in st5 and st5.get('sched_err') is None, "the last room left read from the page: the night's error cleared")
+g['tado_st']['busy'] = True
+try:
+    asyncio.run(g['tado_sched_read'](['5']))
+    ok(False, 'busy: refused')
+except OSError as ex:
+    ok('try again' in str(ex) and g['tado_st']['busy'], 'refused while the Pico is talking to tado already (%s), its busy mark left alone' % ex)
+g['tado_st']['busy'] = False
+g['tado_st']['pending'] = {'device': 'x'}
+try:
+    asyncio.run(g['tado_sched_read'](['5']))
+    ok(False, 'a login under way: refused')
+except OSError as ex:
+    ok('try again' in str(ex) and not g['tado_st']['busy'], 'refused while a tado login is being made (polled meanwhile)')
+g['tado_st']['pending'] = None
+GET_FAIL[0] = True
+try:
+    asyncio.run(g['tado_sched_read'](['5', '6']))
+    ok(False, 'none read: an error')
+except OSError as ex:
+    ok(str(ex).startswith('5: ') and not g['tado_st']['busy'], 'none read: an error naming the first room and why (%s), busy cleared' % ex)
+GET_FAIL[0] = False
+
+
+def tg_edit(host, path, s, today, sess=None):
+    if '/rooms/6/' in path:
+        g['_sedit'][0] += 1
+        g['_sedit']['6'] = g['_sedit'][0]
+    return _tg(host, path, s, today, sess)
+
+
+g['tado_get'] = tg_edit
+before = open(TD.SCHED).read()
+try:
+    asyncio.run(g['tado_sched_read'](['5', '6']))
+    ok(False, 'changed meanwhile: an error')
+except OSError as ex:
+    ok('changed meanwhile' in str(ex) and open(TD.SCHED).read() == before, 'a schedule changed from the page during the read: nothing replaced, said so (%s)' % ex)
+g['tado_get'] = _tg
+TD.Session = _S
+ok(asyncio.run(g['tado_sched'](TD.load_state(), 20800, None, True)) is None, 'from the page with no rooms: nothing (never the whole read, never sched_at moved)')
+_ss = TD.save_state
+
+
+def _bad_save(st):
+    raise OSError('flash full')
+
+
+g['tado'] = type('TDw', (), dict((k, getattr(TD, k)) for k in dir(TD) if not k.startswith('__')))
+g['tado'].save_state = staticmethod(_bad_save)
+g['tado'].Session = staticmethod(lambda h: type('S', (), {'close': lambda self: None})())
+try:
+    r = asyncio.run(g['tado_sched_read'](['5']))
+    ok(r['read'] == ['5'], 'the state not saved after the schedules were: still told read (%s)' % r)
+except OSError as ex:
+    ok(False, 'the state not saved after the schedules were: still told read (%s)' % ex)
+g['tado'] = TD
+hsrc = src.split('async def tado_task(')[1]
+night = hsrc[hsrc.index("tado_st['ran'] != today") - 200:hsrc.index("tado_st['ran'] != today")]
+ok("not tado_st['busy']" in night, "the night's read never starts while a page read has tado (busy)")
+fill = hsrc[hsrc.index("if tado_st['hours_left']"):hsrc.index("fill_hour(now)", hsrc.index("if tado_st['hours_left']"))]
+ok("not tado_st['busy']" in fill, "the hours fill looks at busy again just before it starts (tado_now's wait came between)")
+nsrc = src.split('async def tado_now(')[1].split('\nasync def ')[0]
+ok(nsrc.index("if tado_st['busy']") > nsrc.index('await web_quiet()') and nsrc.index("if tado_st['busy']") < nsrc.index('tado_rooms('),
+   "tado_now: busy looked at after its wait for quiet, before its request; its try not counted then")
+s5 = TD.load_state()
+s5.update(names={'4': 'A room', '9': 'Another'})
+TD.save_state(s5)
 # v1.3.136: the night's read of every schedule keeps the rooms' kinds without loading the old file whole (on the Pico
 # that ran out of memory with the new schedules in hand: heat.py's json.load, 43 KB free)
 keep2 = [x for x in ast.parse(src).body if isinstance(x, (ast.AsyncFunctionDef, ast.FunctionDef)) and x.name in ('tado_sched', 'sched_every') or isinstance(x, ast.Assign) and getattr(x.targets[0], 'id', '') == '_sedit']

@@ -500,18 +500,21 @@ def now_every(s):
 SCHED_RETRY_S, SCHED_TRIES = 1200, 6  # (rooms whose schedule wasn't read: tried again every 20 minutes, 6 times a day)
 
 
-async def tado_sched(s, today, only=None):
+async def tado_sched(s, today, only=None, user=False):
     # each room's schedule, every sched_every days (a request a room), over one kept-open connection (v1.3.162: a new
     # secure connection a room, at 2 am with the Pico's memory in pieces, failed after 4 rooms of 18, and the file was
     # written with those 4 alone: 14 rooms lost their schedules till the next night). A room not read keeps the one
     # it had; with a room not read, the file isn't touched if its old one can't be read.
     # only: just these rooms, again (the ones not read last time: tado_sched_retry), sched_at left as it is.
-    if s.get('gen') != 'x' or only is None and today - (s.get('sched_at') or 0) < sched_every(s):
-        return
+    # user: asked for from the page (tado_sched_read, inside its request): no waiting for the pages to go quiet, the
+    # allowance checked by the caller, and the night's own record (sched_err, the rooms left for its retry) only cleared
+    # of the rooms read here. -> (rooms saved, ['room: why' not read], why nothing was saved or None); None if not run.
+    if s.get('gen') != 'x' or only is None and (user or today - (s.get('sched_at') or 0) < sched_every(s)):
+        return  # (from the page: always a list of rooms)
     rooms = sorted((r for r in (only if only is not None else s['names']) if r in s['names']), key=int)
-    if not rooms or tado.budget(s) - (s['used'][1] if s['used'][0] == today else 0) < len(rooms) + 10:
+    if not rooms or not user and tado.budget(s) - (s['used'][1] if s['used'][0] == today else 0) < len(rooms) + 10:
         return
-    got, bad, left, t0 = [], [], [], _sedit[0]
+    got, bad, left, t0, why = [], [], [], _sedit[0], None
     tmp = tado.SCHED + '.new'  # (each room written here as it comes, never all of them held at once: v1.3.164, 18
     f = sess = None             # parsed schedules in memory ran it out from about the 7th room, at any hour)
     ok = False
@@ -520,7 +523,8 @@ async def tado_sched(s, today, only=None):
         f.write('{')
         sess = tado.Session(tado.HOPS)
         for rid in rooms:
-            await web_quiet()
+            if not user:
+                await web_quiet()
             try:
                 sc = tado.sched_parse(tado_get(tado.HOPS, '/homes/%d/rooms/%s/schedule' % (s['home'], rid), s, today, sess))
             except tado.Limit:
@@ -537,12 +541,14 @@ async def tado_sched(s, today, only=None):
                 got.append(rid)
             gc.collect()
             await asyncio.sleep(1)  # (the pages answered between requests: 18 in a row held them up for half a minute)
-        s['sched_err'] = ('%d of %d rooms not read (%s)' % (len(bad), len(rooms), bad[0])) if bad else None
+        if not user:
+            s['sched_err'] = ('%d of %d rooms not read (%s)' % (len(bad), len(rooms), bad[0])) if bad else None
         ok = bool(got) and not any(_sedit.get(r, 0) > t0 for r in got)  # (one changed from the page meanwhile: the
         for r in [r for r in s['names'] if r not in got] + ['_kinds'] if ok else ():  # whole read dropped, below)
             v = tado.sched_pick([r])  # (the others as they were, one at a time; out of memory: the read dropped)
             if v is None and not all(x in got for x in s['names']):
                 ok = False  # (the old file unreadable and a room not read: nothing written)
+                why = 'the schedules kept here could not be read'
                 break
             v = (v or {}).get(r)
             if v is not None and (r != '_kinds' or (isinstance(v, dict) and v)):
@@ -552,6 +558,9 @@ async def tado_sched(s, today, only=None):
             await asyncio.sleep(0.01)  # (the pages get their turn between the old file's reads)
         if ok and any(v > t0 for k, v in _sedit.items() if k != 0):
             ok = False  # (a room changed from the page at any point of the read: the page's version stays)
+            why = 'a schedule was changed meanwhile'
+        if got and not ok and why is None:
+            why = 'a schedule was changed meanwhile'  # (the room-by-room check above)
         if ok:
             f.write('}')
             f.close()
@@ -560,7 +569,9 @@ async def tado_sched(s, today, only=None):
         raise
     except Exception as ex:  # (writing the new file, or reading the old one, failed: nothing replaced)
         print('tado schedules not saved', repr(ex))
-        s['sched_err'] = 'not saved: %s' % ((str(ex) or repr(ex))[:60])
+        why = 'not saved: %s' % ((str(ex) or repr(ex))[:60])
+        if not user:
+            s['sched_err'] = why
         ok, left = False, rooms
     finally:
         for c in (f, sess):
@@ -576,13 +587,24 @@ async def tado_sched(s, today, only=None):
             pass
     if not ok and got:
         left = rooms  # (read but not saved: all of them again later)
+    saved = got if ok else []
+    if user:  # (the page's read: the night's record keeps its own rooms left, less any saved here)
+        left = [r for r in (s.get('sched_left') or ()) if r not in saved and r in s['names']]  # (and any room gone)
+        if not left and saved:
+            s['sched_err'] = None
     if left:
         s['sched_left'] = left  # (tried again later: tado_sched_retry)
     else:
         s.pop('sched_left', None)
     if only is None:
         s['sched_at'] = today  # (tried this week, whatever came of it: never a request a room every night)
-    tado.save_state(s)
+    try:
+        tado.save_state(s)
+    except Exception as ex:
+        if not user:
+            raise
+        print('tado state not saved', repr(ex))  # (the schedules are saved: the page is told so, not "not read")
+    return saved, bad, why
 
 
 async def tado_sched_retry(today):
@@ -717,9 +739,11 @@ async def tado_sched_set(room, days, blocks):
 
 
 async def tado_sched_read(rooms):
-    """Read the schedules of the rooms asked for again now (a request each; the weekly read does them all): for a
-    schedule changed in the tado app, without waiting a week. -> {room: schedule}; checked against the day's allowance
-    before the first request."""
+    """Read the schedules of the rooms asked for again now (a request each: the weekly read does them all), for a
+    schedule changed in the tado app, without waiting a week. Done as the night's read is (tado_sched): one kept-open
+    connection, each room written to the file as it comes, never every schedule held at once (v1.3.167: the page's
+    "All" kept all 18 in memory for the reply, which ran out from about the 7th room). -> {'read': [rooms saved],
+    'not': ['room: why']}; the page fetches the schedules' file again. Checked against the day's allowance first."""
     s = tado.load_state()
     if not s.get('home') or s.get('gen') != 'x':
         raise OSError('schedules can be read here with tado X only')
@@ -732,13 +756,17 @@ async def tado_sched_read(rooms):
     left = tado.budget(s) - (s['used'][1] if s['used'][0] == today else 0)
     if left < len(rooms) + 1:
         raise OSError("tado's allowance for today is used up (%d left, %d needed): try again tomorrow" % (max(0, left), len(rooms) + 1))
-    out = {}
-    for r in rooms:
-        sc = tado.sched_parse(tado_get(tado.HOPS, '/homes/%d/rooms/%s/schedule' % (s['home'], r), s, today))
-        _sched_keep(r, sc)
-        out[r] = sc
-        await asyncio.sleep(1)
-    return out
+    if tado_st['busy'] or tado_st.get('pending'):  # (pending: a login being made, polled meanwhile)
+        raise OSError('the Pico is talking to tado just now: try again in a minute')
+    tado_st['busy'] = True  # (nothing else of tado's runs meanwhile: one secure connection at a time)
+    try:
+        r = await tado_sched(s, today, rooms, True)
+    finally:
+        tado_st['busy'] = False
+    saved, bad, why = r
+    if not saved:
+        raise OSError(why or (bad[0] if bad else 'nothing read'))
+    return {'read': saved, 'not': bad}
 
 
 async def tado_kinds(s, today):
@@ -779,8 +807,11 @@ async def tado_now():
         return
     if tado.budget(s) - (s['used'][1] if s['used'][0] == today else 0) < 5:
         return
-    tado_st['now_try'] = int(time.time())  # (the attempt counts: one that fails waits a whole period, as one that works;
-    await web_quiet()                      # the readings keep the time tado gave them)
+    tried, tado_st['now_try'] = tado_st.get('now_try'), int(time.time())  # (the attempt counts: one that fails waits a whole
+    await web_quiet()                      # period, as one that works; the readings keep the time tado gave them)
+    if tado_st['busy']:  # (a page's schedule read began meanwhile: its turn; this one again at the next look)
+        tado_st['now_try'] = tried
+        return
     rooms = await tado_rooms(s, today)
     now_keep((int(time.time()), tado.now_parse(rooms)))
 
@@ -834,7 +865,8 @@ async def tado_task():
                     print('tado now', repr(ex))
                 if tado_st.get('hours_day') != today:
                     tado_st['hours_day'], tado_st['hours_left'] = today, True  # (a new day: a new budget, look again)
-                if tado_st['hours_left'] and fill_hour(now) and now - (tado_st.get('hours_at') or 0) >= HOURS_FILL_EVERY:
+                if tado_st['hours_left'] and not tado_st['busy'] and fill_hour(now) and now - (tado_st.get('hours_at') or 0) >= HOURS_FILL_EVERY:  # (busy again: a page's read may have
+                    # started while tado_now waited for the pages to go quiet; never two of tado's at once, never its busy mark cleared under it)
                     tado_st['hours_at'] = now  # (each room's hours for older days, a few at a time while any are left)
                     hs = tado.load_state()
                     if hs.get('home') and hs.get('gen') and tado.budget(hs) >= 1000:  # (V3+ homes too: the same day reports)
@@ -860,7 +892,7 @@ async def tado_task():
                     print('tado schedule again', repr(ex))
                 finally:
                     tado_st['busy'] = False
-            if (c.get('rt') and not tado_st['pending'] and wlan.isconnected() and now > 1.7e9 and tado_st['ran'] != today
+            if (c.get('rt') and not tado_st['pending'] and not tado_st['busy'] and wlan.isconnected() and now > 1.7e9 and tado_st['ran'] != today
                     and (time.gmtime(now)[3] >= 2 or tado_st['ran'] is None or tado_st.get('again'))
                     and now >= (tado_st.get('again') or 0)):
                 tado_st['ran'] = today  # (once a day, from 2 am; and straight after connecting)
