@@ -171,6 +171,20 @@ if (JSDOM && fs.existsSync(process.argv[2] || '')) {  // (the pages need a real 
   ok(JSON.stringify(got) === JSON.stringify({tanks: [{mac: 'x', name: 'Stus btank/b', level: 'svg onload=x()', n: 5}]}), 'what the pages are handed is plain text: ' + JSON.stringify(got.tanks[0])); }
 globalThis.fetch = realFetch;
 
+// ---- the Heating link shown in the view when the upload holds heating data (the uploaded state never says tado is on)
+{ const {heatData, inject, api} = await import('./src/share.js');
+  const b = x => Buffer.from(x).toString('base64'), st = {tanks: []}, page = '<html><head><title>x</title></head><body></body></html>';
+  ok(!heatData({files: {}}) && !heatData({}), 'no heating files: no Heating link');
+  ok(!heatData({files: {tadoh: b('HKT1'), boil: b('HKB1'), boilh: b('HKE1')}}), 'files with only their header: no link');
+  ok(heatData({files: {tadoh: b('HKT1' + 'x'.repeat(48))}}) && heatData({files: {boilh: b('HKE1xx')}}), "tado's or the boiler's hours: the link");
+  ok(heatData({files: {boilh: b('abcdef')}}), 'a file from before v1.3.59 (no header, one 6-byte record): the link');
+  ok(!heatData({files: {tadoh: '%%not base64%%'}}), 'a file that is not base 64: no link, no error');
+  const yes = inject(page, SID, {at: 1, state: st, files: {tadoh: b('HKT1' + 'x'.repeat(48))}}, {}), no = inject(page, SID, {at: 1, state: st, files: {}}, {});
+  ok(yes.includes('#navHeat[hidden],#nHeat[hidden]{display:inline-block!important}') && !no.includes('#nHeat[hidden]'), 'the page gets the rule only when there is heating data');
+  const s1 = await api({state: st, files: {tadoh: b('HKT1' + 'x'.repeat(48))}}, '/api/state', new URLSearchParams()).json();
+  ok(JSON.stringify(s1) === JSON.stringify(st), '...and the state stays as uploaded (nothing says tado is connected)');
+}
+
 // ---- the page's own answers (the bundle) match the server's
 { const {bundle} = await import('./src/share.js'); const B = bundle(U, 'AAEC');
   const m0 = mac.toLowerCase(), hb64 = B['/api/hist?mac=' + m0][1], all = Buffer.from(hb64, 'base64');

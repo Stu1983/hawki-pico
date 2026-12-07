@@ -229,6 +229,18 @@ addEventListener('keydown',e=>{const t=e.target;if(e.key==='Enter'&&t&&(t.readOn
 addEventListener('click',e=>{const a=e.target&&e.target.closest&&e.target.closest('a[onclick]');if(a&&!look(a))stop(e)},true);
 addEventListener('DOMContentLoaded',()=>{const st=document.createElement('style');st.textContent='button:disabled{opacity:.35!important;cursor:not-allowed!important;filter:grayscale(1)}input[readonly],textarea[readonly]{background:transparent!important;border-style:dashed!important}select:disabled{opacity:1!important;color:inherit!important;background:transparent!important;border-style:dashed!important}';document.head.append(st);ro();new MutationObserver(again).observe(document.documentElement,{subtree:true,childList:true,attributes:true,attributeFilter:['disabled','readonly']})})})()`;
 
+// Whether the upload holds any heating data: tado's house hours or the boiler's (a file of more than its 4-byte header;
+// files from before v1.3.59 have no header, and their records are 6 or 12 bytes). The view then shows the pages'
+// Heating link whatever the uploaded state says: a Pico's clean_state keeps only the tanks' part, so the pages took tado
+// and the boiler for not connected and hid it (2026-12-07: a week of tado's house hours in a backup, drawn only on
+// /heating typed in by hand). Only the link: the state stays as uploaded, so nothing claims tado or the boiler is
+// connected now, and nothing starts asking for their live readings.
+export function heatData(u) {
+  const f = u.files || {};
+  return ['tadoh', 'boil', 'boilh'].some(k => { try { return unb64(String(f[k] || '').replace(/\s+/g, '')).length > 4; } catch (e) { return false; } });
+}
+const HEAT_LINK = '<style>#navHeat[hidden],#nHeat[hidden]{display:inline-block!important}</style>';  // (ui.html's, hist.html's)
+
 export function inject(html, id, u, B) {
   const at = Math.max(0, Math.floor(+u.at || 0)), when = new Date(at * 1000).toISOString().slice(0, 16).replace('T', ' ');
   const area = u.area && u.area.pc ? ' · ' + u.area.pc : '';
@@ -239,7 +251,7 @@ addEventListener('DOMContentLoaded',()=>{const b=document.createElement('div');b
 b.style.cssText='position:sticky;top:0;z-index:99;background:#7a4a00;color:#fff;font:600 13px system-ui;padding:6px 10px;text-align:center';document.body.prepend(b)});
 const V=V0,keep=e=>{const a=e.target&&e.target.closest&&e.target.closest('a[href]'),h=a&&a.getAttribute('href');if(h&&h[0]==='/'&&(h==='/'||'#?'.indexOf(h[1])>=0||(h.indexOf('/history')===0||h.indexOf('/heating')===0)))a.setAttribute('href',V+h)};
 ['click','auxclick','contextmenu','touchstart','mousedown','focusin'].forEach(k=>addEventListener(k,keep,true))})();${RO}</script>`;
-  return html.replace(/<head[^>]*>/i, m => m + s);
+  return html.replace(/<head[^>]*>/i, m => m + s + (heatData(u) ? HEAT_LINK : ''));
 }
 
 async function page(name, fw) {
