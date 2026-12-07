@@ -6,7 +6,7 @@ src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'firmw
 tree = ast.parse(src)
 names = ('wifi_keeper', 'WIFI_SLOW_MS', 'WIFI_SLOW_RST', 'wifi_slow_n', 'wifi_slow', 'wifi_keeper_run', 'wifi_err', 'wifi_restart_check', 'wifi_broke', 'wifi_stuck_due', 'wifi_stuck_check', 'WIFI_STUCK_S', 'WIFI_FILE', 'WIFI_RST_TRIES', 'WIFI_QUIET_S', 'req_s', 'wifi_dbg', 'wifi_up_once', 'wifi_rst_prev', 'wifi_kept', 'wifi_fail', 'wifi_keep', 'wifi_said',
          'wifi_restart_due', 'wifi_try', 'wifi_joined', 'wifi_rst_blocked', 'wifi_rst_n', 'wifi_rst_next', 'note_seen', 'wifi_seen', 'SEEN_S', 'aps_of', 'best_ap', 'STICK_DB', 'pick_ap', 'keep_ap',
-         'keeper_hit', 'join_wifi', 'joining', 'join', 'ap_hold', 'ap_channel', 'ap_on', 'boot_grace_over', 'leave_note', 'AP_NAME', 'AP_PASSWORD', 'setup_restart_ok')
+         'keeper_hit', 'join_wifi', 'joining', 'join', 'ap_hold', 'ap_channel', 'ap_on', 'boot_grace_over', 'leave_note', 'AP_NAME', 'AP_PASSWORD', 'setup_restart_ok', 'wifi_round', 'wifi_round_check', 'wifi_round_due', 'WIFI_ROUND_S')
 
 
 async def nocheck():

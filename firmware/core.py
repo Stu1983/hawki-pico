@@ -1342,6 +1342,28 @@ WIFI_STUCK_S = 1200
 WIFI_SLOW_MS = 20000  # (in one try, the 20 looks at the radio, whether it is on and the light, take a few ms together)
 WIFI_SLOW_RST = 3  # (restarts in a row for it at most: after that the slower rules, WIFI_RST_TRIES and WIFI_STUCK_S)
 wifi_slow_n = [0]  # tries in a row that took over WIFI_SLOW_S
+WIFI_ROUND_S = 60  # (seconds inside the radio's calls in one try: scan ~2 s, the rest a few ms)
+wifi_round = [None]  # ms spent inside the radio's calls in the try under way (no awaits in them: another task holding
+                     # the loop up is never counted); None between tries
+
+
+def wifi_round_due(ms, idle):
+    """A keeper's try that has spent WIFI_ROUND_S or more inside the radio's calls. 2026-12-07 boot 506 (v1.3.178, test
+    restart 47 of 50): the first scan heard the network, the first join ended status -1, then the second try sat for 20
+    minutes in the radio (each call back soon enough to keep every watchdog fed) and never reached the looks that
+    wifi_slow times; only the 20-minute stuck rule restarted it. Asked by the main loop each minute (what the try's calls
+    have taken so far) and by the keeper at the end of each try (a long call blocks the main loop too)."""
+    return ms is not None and ms >= WIFI_ROUND_S * 1000 and not (idle is not None and 0 <= idle < WIFI_QUIET_S)
+
+
+def wifi_round_check():
+    # (the main loop each minute, and the keeper after each try): a restart, the radio_off() in it included: on an ill
+    # radio that hangs and the watchdog resets it a minute later, which came up well both times it happened (12-06, 12-07)
+    if (wifi_round_due(wifi_round[0], None if req_s[0] is None else mono_s() - req_s[0])
+            and wifi_rst_n() < WIFI_SLOW_RST and not wifi_rst_blocked() and not joining()):
+        if leave_note('wifi.rst', {'boot': BOOT, 'tries': wifi_try[0], 'n': wifi_rst_n() + 1}):
+            wifi_keep('slow try')
+            restart()
 
 
 def wifi_slow():
@@ -1410,6 +1432,7 @@ async def wifi_keeper():
             await wifi_keeper_run()
         except Exception as ex:
             print('wifi keeper', repr(ex))
+            wifi_round[0] = None  # (that try is over: wifi_broke counts it)
             wifi_broke(ex)
         await asyncio.sleep(10)
 
@@ -1425,6 +1448,8 @@ async def wifi_keeper_run():
         if cfg.get('ssid') and not wlan.isconnected():
             heard, ours = -1, 0
             ms = 0  # (the time the looks at the radio themselves take, this try)
+            wifi_round[0] = 0  # (a try under way: the time inside the radio's calls counted, wifi_round_check)
+            t_c = time.ticks_ms()
             try:
                 wlan.disconnect()  # (a connect still under way from the last try: never a second on top)
                 net_apply()
@@ -1448,13 +1473,18 @@ async def wifi_keeper_run():
                     join_wifi(cfg['ssid'], cfg.get('pw', ''), keeper_hit[0])
             except Exception as ex:
                 print('wifi err', ex)
+            wifi_round[0] += time.ticks_diff(time.ticks_ms(), t_c)  # (disconnect, scan, join: no await among them)
             for _ in range(20):
                 if joining():
                     break  # (the setup screen's network goes first; try_join drops this attempt)
                 t_r = time.ticks_ms()
                 on = wlan.isconnected()
-                ms += time.ticks_diff(time.ticks_ms(), t_r)
+                d_r = time.ticks_diff(time.ticks_ms(), t_r)
+                ms += d_r
+                if wifi_round[0] is not None:
+                    wifi_round[0] += d_r
                 if on:
+                    wifi_round[0] = None  # (on the Wi-Fi: the try is over, whatever the clock's fetch takes)
                     print('wifi ok', wlan.ifconfig())
                     wifi_joined()  # (the count is of failed tries in a row; and it has been on the Wi-Fi this start)
                     ntp_wait[0] = ntp_wait[1] = 0  # (a fresh join: try straight away)
@@ -1464,7 +1494,10 @@ async def wifi_keeper_run():
                     break  # (each call into the radio taking seconds: no point in the rest of them)
                 t_r = time.ticks_ms()
                 led.toggle()
-                ms += time.ticks_diff(time.ticks_ms(), t_r)
+                d_r = time.ticks_diff(time.ticks_ms(), t_r)
+                ms += d_r
+                if wifi_round[0] is not None:
+                    wifi_round[0] += d_r
                 await asyncio.sleep(0.5)
             if not wlan.isconnected() and not joining():
                 wifi_fail(heard, ours, keeper_hit[0])
@@ -1476,6 +1509,7 @@ async def wifi_keeper_run():
         if join[0] and join[0]['state'] == 'ok' and (not wlan.isconnected() or mono_s() >= ap_hold[0]):
             join[0] = None  # (that setup is over: never shown again as "connected" later)
         if wlan.isconnected():
+            wifi_round[0] = None
             led.value(1)
             wifi_joined()  # (however late the join came: it worked)
             if keeper_hit[1]:
@@ -1496,7 +1530,13 @@ async def wifi_keeper_run():
         else:
             led.value(0)
             if not cfg.get('ssid') or boot_grace_over():
-                ap_on()
+                t_c = time.ticks_ms()
+                ap_on()  # (it scans too, for a channel: counted with the try)
+                if wifi_round[0] is not None:
+                    wifi_round[0] += time.ticks_diff(time.ticks_ms(), t_c)
+            if wifi_round[0] is not None:
+                wifi_round_check()  # (here too: the main loop can't look while a call holds everything up)
+            wifi_round[0] = None  # (the try and what follows it done: the wait before the next is no try)
         for _ in range(20):
             if joining():
                 break
@@ -3872,6 +3912,10 @@ async def main():
             wifi_stuck_check()
         except Exception as ex:
             print('wifi stuck check', repr(ex))
+        try:
+            wifi_round_check()
+        except Exception as ex:
+            print('wifi round check', repr(ex))
 
 
 if wd_prev:
