@@ -183,7 +183,7 @@ async def _quiet():
     return None
 
 loads = [0]
-g2 = dict(g, web_quiet=_quiet, gc=__import__('gc'), json=type('j', (), {'dump': staticmethod(json.dump), 'load': staticmethod(lambda f: loads.__setitem__(0, loads[0] + 1) or json.load(f))}))
+g2 = dict(g, web_quiet=_quiet, gc=__import__('gc'), json=type('j', (), {'dump': staticmethod(json.dump), 'dumps': staticmethod(json.dumps), 'load': staticmethod(lambda f: loads.__setitem__(0, loads[0] + 1) or json.load(f))}))
 _sl = asyncio.sleep
 
 

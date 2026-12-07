@@ -511,43 +511,71 @@ async def tado_sched(s, today, only=None):
     rooms = sorted((r for r in (only if only is not None else s['names']) if r in s['names']), key=int)
     if not rooms or tado.budget(s) - (s['used'][1] if s['used'][0] == today else 0) < len(rooms) + 10:
         return
-    out, bad, left, t0 = {}, [], [], _sedit[0]
-    sess = tado.Session(tado.HOPS)
+    got, bad, left, t0 = [], [], [], _sedit[0]
+    tmp = tado.SCHED + '.new'  # (each room written here as it comes, never all of them held at once: v1.3.164, 18
+    f = sess = None             # parsed schedules in memory ran it out from about the 7th room, at any hour)
+    ok = False
     try:
+        f = open(tmp, 'w')
+        f.write('{')
+        sess = tado.Session(tado.HOPS)
         for rid in rooms:
             await web_quiet()
             try:
-                out[rid] = tado.sched_parse(tado_get(tado.HOPS, '/homes/%d/rooms/%s/schedule' % (s['home'], rid), s, today, sess))
+                sc = tado.sched_parse(tado_get(tado.HOPS, '/homes/%d/rooms/%s/schedule' % (s['home'], rid), s, today, sess))
             except tado.Limit:
                 raise
             except Exception as ex:
                 print('tado schedule', rid, repr(ex))
                 bad.append('%s: %s' % (rid, (str(ex) or repr(ex))[:60]))
                 left.append(rid)
+                sc = None
+            if sc is not None:  # (a write that fails is not a room not read: it ends the whole read, below)
+                f.write((',' if got else '') + json.dumps(rid) + ':')
+                json.dump(sc, f)
+                sc = None
+                got.append(rid)
             gc.collect()
             await asyncio.sleep(1)  # (the pages answered between requests: 18 in a row held them up for half a minute)
+        s['sched_err'] = ('%d of %d rooms not read (%s)' % (len(bad), len(rooms), bad[0])) if bad else None
+        ok = bool(got) and not any(_sedit.get(r, 0) > t0 for r in got)  # (one changed from the page meanwhile: the
+        for r in [r for r in s['names'] if r not in got] + ['_kinds'] if ok else ():  # whole read dropped, below)
+            v = tado.sched_pick([r])  # (the others as they were, one at a time; out of memory: the read dropped)
+            if v is None and not all(x in got for x in s['names']):
+                ok = False  # (the old file unreadable and a room not read: nothing written)
+                break
+            v = (v or {}).get(r)
+            if v is not None and (r != '_kinds' or (isinstance(v, dict) and v)):
+                f.write(',' + json.dumps(r) + ':')
+                json.dump(v, f)
+            v = None
+            await asyncio.sleep(0.01)  # (the pages get their turn between the old file's reads)
+        if ok and any(v > t0 for k, v in _sedit.items() if k != 0):
+            ok = False  # (a room changed from the page at any point of the read: the page's version stays)
+        if ok:
+            f.write('}')
+            f.close()
+            os.rename(tmp, tado.SCHED)
+    except tado.Limit:
+        raise
+    except Exception as ex:  # (writing the new file, or reading the old one, failed: nothing replaced)
+        print('tado schedules not saved', repr(ex))
+        s['sched_err'] = 'not saved: %s' % ((str(ex) or repr(ex))[:60])
+        ok, left = False, rooms
     finally:
-        sess.close()
+        for c in (f, sess):
+            try:
+                if c:
+                    c.close()
+            except Exception:
+                pass
         tlsres.take()
-    s['sched_err'] = ('%d of %d rooms not read (%s)' % (len(bad), len(rooms), bad[0])) if bad else None
-    for r in [r for r in out if _sedit.get(r, 0) > t0]:
-        del out[r]  # (changed from the page meanwhile: what it wrote stays, not this older read)
-    if out:
         try:
-            old = tado.sched_pick(['_kinds'] + [r for r in s['names'] if r not in out])  # (as they were)
-        except MemoryError:
-            old = None
-        if old is None and all(r in out for r in s['names']):
-            old = {}  # (the old file unreadable, but every room was read: nothing of it needed)
-        if old is None:
-            left = rooms  # (nothing saved: all of them again later)
-        else:
-            for k, v in old.items():
-                if k not in out and (k != '_kinds' or (isinstance(v, dict) and v)):
-                    out[k] = v
-            with open(tado.SCHED + '.tmp', 'w') as f:
-                json.dump(out, f)
-            os.rename(tado.SCHED + '.tmp', tado.SCHED)
+            os.remove(tmp)  # (not renamed in: never left on the flash)
+        except OSError:
+            pass
+    if not ok and got:
+        left = rooms  # (read but not saved: all of them again later)
     if left:
         s['sched_left'] = left  # (tried again later: tado_sched_retry)
     else:

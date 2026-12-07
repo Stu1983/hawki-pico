@@ -187,9 +187,69 @@ with open(TD.SCHED, 'w') as fh:
 s = {'names': dict((r, 'Room ' + r) for r in ROOMS), 'gen': 'x', 'home': 1, 'used': [100, 0], 'sched_at': 0}
 asyncio.run(g['tado_sched'](s, 103))
 f = json.load(open(TD.SCHED))
-ok(f['1'] == OLD2['1'] and f['2'][0][3] == 20.0, 'a room written from the page during the read keeps what the page wrote')
+ok(f == OLD2 and st_file['s']['sched_left'] == ROOMS, 'a room written from the page during the read: what the page wrote stays (the read dropped, all again later)')
+ok(not os.path.exists(TD.SCHED + '.new'), 'no half-written file left on the flash')
+# Codex: a write failing part-way through a room: never renamed in, nothing left over
+import builtins
+ro2 = builtins.open
+class BadF:
+    def __init__(self, f): self.f, self.n = f, 0
+    def write(self, b):
+        self.n += 1
+        if self.n == 6:
+            self.f.write(b[:2]); raise OSError(28)
+        return self.f.write(b)
+    def close(self): self.f.close()
+builtins.open = lambda n, m='r', *a, **k: BadF(ro2(n, m, *a, **k)) if n.endswith('.new') else ro2(n, m, *a, **k)
+with open(TD.SCHED, 'w') as fh:
+    json.dump(OLD, fh)
+try:
+    s = {'names': dict((r, 'Room ' + r) for r in ROOMS), 'gen': 'x', 'home': 1, 'used': [100, 0], 'sched_at': 0}
+    asyncio.run(g['tado_sched'](s, 105))
+finally:
+    builtins.open = ro2
+ok(json.load(open(TD.SCHED)) == OLD and not os.path.exists(TD.SCHED + '.new') and st_file['s']['sched_left'] == ROOMS and 'not saved' in st_file['s']['sched_err'],
+   'a write failing part-way: old file kept, nothing left over, all again later (%s)' % st_file['s'].get('sched_err'))
+# all rooms read, the old file's kinds can't be read for memory: nothing replaced (the kinds not lost)
+mem[0] = True
+with open(TD.SCHED, 'w') as fh:
+    json.dump(OLD, fh)
+asyncio.run(g['tado_sched'](dict(s, sched_at=0), 106))
+mem[0] = False
+ok(json.load(open(TD.SCHED)) == OLD, 'every room read but the kinds unreadable for memory: nothing replaced')
+# tado says too many requests part-way: nothing written, no file left over
+def tg3(host, path, s, today, sess=None):
+    if path.split('/')[4] == '3':
+        raise TD.Limit('too many')
+    return tado_get(host, path, s, today, sess)
+g['tado_get'] = tg3
+with open(TD.SCHED, 'w') as fh:
+    json.dump(OLD, fh)
+try:
+    asyncio.run(g['tado_sched'](dict(s, sched_at=0), 104))
+    ok(False, 'Limit passed on')
+except TD.Limit:
+    ok(json.load(open(TD.SCHED)) == OLD and not os.path.exists(TD.SCHED + '.new'), 'tado says too many part-way: file untouched, nothing left over')
 g['tado_get'] = tado_get
-ok(g['_sedit'][0] == 1, 'counted, not timed')
+# Codex: a room not read this time, changed from the page while the others are copied over: the page's version stays
+g['_sedit'].clear(); g['_sedit'][0] = 0
+real_pick2 = tdm.sched_pick
+def pick_edit(keys, name=None):
+    if keys == ['5']:
+        g['_sedit'][0] += 1; g['_sedit']['5'] = g['_sedit'][0]
+        with open(TD.SCHED) as fh: d = json.load(fh)
+        d['5'] = [['MONDAY', '00:00', '24:00', 7.0]]
+        with open(TD.SCHED, 'w') as fh: json.dump(d, fh)
+    return real_pick2(keys, name)
+tdm.sched_pick = pick_edit
+with open(TD.SCHED, 'w') as fh:
+    json.dump(OLD, fh)
+fail[0] = {'5'}
+asyncio.run(g['tado_sched'](dict(s, sched_at=0), 107))
+tdm.sched_pick = real_pick2; fail[0] = set()
+ok(json.load(open(TD.SCHED))['5'] == [['MONDAY', '00:00', '24:00', 7.0]], 'a room changed from the page while the others are copied: kept')
+g['_sedit'][0] = max(g['_sedit'][0], 1)
+ok(g['_sedit'][0] >= 1 and all(isinstance(v, int) and v < 1000 for v in g['_sedit'].values()), 'counted, not timed (%r)' % g['_sedit'])
 hs = open(os.path.join(os.path.dirname(__file__), '..', 'firmware', 'heat.py')).read()
 ok("'sched_err': s.get('sched_err')" in hs, "the tado view shows sched_err")
 print('all passed' if not fails else '%d failed' % fails)
