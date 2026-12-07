@@ -882,6 +882,176 @@ def sched_pick(keys, name=None):
     return v if isinstance(v, dict) else None
 
 
+class BadFile(ValueError):
+    pass  # (the schedules' file there but not one whole JSON object: sched_put)
+
+
+def sched_put(key, val, name=None):
+    """One key of the schedules' file (a room's schedule, or '_kinds') set to val, or taken out (val None), every other
+    key copied over as its text stands, a value at a time: never the whole file built in memory (v1.3.165: json.load of
+    the 25 KB file failed on the Pico with 38 KB free, so a schedule changed from the page, a room read again, or the
+    weekly kinds could not be saved). The file is replaced only once the new one is whole. No file: one made with val.
+    -> True if the file changed. OSError (there but unreadable), BadFile (not one whole JSON object): nothing changed."""
+    name = name or SCHED
+    key = str(key)
+    vb = None if val is None else json.dumps(val).encode()  # (first: a value that can't be written changes nothing)
+    try:
+        src = open(name, 'rb')
+    except OSError as ex:
+        if not (ex.args and ex.args[0] == 2):
+            raise
+        src = None
+    if src is None and val is None:
+        return False
+    tmp = name + '.tmp'
+    found, n = False, 0
+    try:
+        with open(tmp, 'wb') as out:
+            out.write(b'{')
+            if src is not None:
+                with src:
+                    for k, raw in _top_items(src):
+                        if k == key:
+                            found = True
+                            continue
+                        out.write((b',' if n else b'') + json.dumps(k).encode() + b':' + raw)
+                        n += 1
+                        raw = None
+            if vb is not None:
+                out.write((b',' if n else b'') + json.dumps(key).encode() + b':' + vb)
+            out.write(b'}')
+        if val is None and not found:
+            os.remove(tmp)
+            return False
+        os.rename(tmp, name)
+        return True
+    except BaseException:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def _top_items(f):
+    """(key, the value's JSON text as bytes) for each key of the top-level object in file f, read 512 bytes at a time;
+    ValueError for anything that isn't one whole JSON object."""
+    buf, i = f.read(512), 0
+
+    def more():
+        return f.read(512)
+
+    def nb():  # (the next byte that isn't white space, or -1 at the end)
+        nonlocal buf, i
+        while True:
+            while i < len(buf):
+                c = buf[i]
+                i += 1
+                if c not in (32, 9, 10, 13):
+                    return c
+            buf, i = more(), 0
+            if not buf:
+                return -1
+
+    if nb() != 123:  # '{'
+        raise BadFile('not a JSON object')
+    c = nb()
+    if c == 125:  # '}': empty
+        if nb() != -1:
+            raise BadFile('more after the object')
+        return
+    while True:
+        if c != 34:
+            raise BadFile('bad key')
+        kb = bytearray()  # the key's text (escapes kept, then decoded by json)
+        esc = False
+        while True:
+            if i >= len(buf):
+                buf, i = more(), 0
+                if not buf:
+                    raise BadFile('cut short')
+            c = buf[i]
+            i += 1
+            if esc:
+                esc = False
+            elif c == 92:
+                esc = True
+            elif c == 34:
+                break
+            kb.append(c)
+        try:
+            k = json.loads(b'"' + bytes(kb) + b'"')
+        except ValueError:
+            raise BadFile('a broken key')
+        if nb() != 58:  # ':'
+            raise BadFile('no colon')
+        c = nb()
+        if c == -1:
+            raise BadFile('cut short')
+        v = bytearray([c])
+        depth = 1 if c in (91, 123) else 0
+        ins, esc, end = c == 34, False, False
+        st = bytearray([c]) if depth else bytearray()  # (the open brackets: each must close with its own kind)
+        if depth == 0 and not ins:  # (a plain value: number, true, false, null; short)
+            while True:
+                if i >= len(buf):
+                    buf, i = more(), 0
+                    if not buf:
+                        break
+                c = buf[i]
+                if c in (44, 125, 32, 9, 10, 13):
+                    break
+                v.append(c)
+                i += 1
+            end = True
+        while not end:  # (a piece at a time, a byte at a time through it; the piece copied whole once its end is known)
+            if i >= len(buf):
+                buf, i = more(), 0
+                if not buf:
+                    raise BadFile('cut short')
+            p0 = i
+            for c in memoryview(buf)[i:]:
+                i += 1
+                if ins:
+                    if esc:
+                        esc = False
+                    elif c == 92:
+                        esc = True
+                    elif c == 34:
+                        ins = False
+                        if depth == 0:
+                            end = True
+                            break
+                elif c == 34:
+                    ins = True
+                elif c == 91 or c == 123:
+                    depth += 1
+                    st.append(c)
+                elif c == 93 or c == 125:
+                    if st.pop() != c - 2:  # ('[' 91 / ']' 93, '{' 123 / '}' 125)
+                        raise BadFile('brackets that do not match')
+                    depth -= 1
+                    if depth == 0:
+                        end = True
+                        break
+            v.extend(buf[p0:i])
+        raw = bytes(v)
+        v = None
+        try:
+            json.loads(raw)  # (each value checked whole as it goes: one room's at a time, never the file's)
+        except ValueError:
+            raise BadFile('a broken value under %r' % k)
+        yield k, raw
+        c = nb()
+        if c == 125:
+            if nb() != -1:
+                raise BadFile('more after the object')
+            return
+        if c != 44:
+            raise BadFile('bad separator')
+        c = nb()
+
+
 def kinds_file(d='.'):
     """KFILE made from the schedules' file once, where an older version left the kinds only there. -> True if it is there."""
     try:

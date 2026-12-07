@@ -630,28 +630,15 @@ _sedit = {0: 0}  # room -> the count (key 0) when its schedule was last written 
 
 
 def _sched_keep(room, sc):
-    # one room's schedule into sched.json (the other rooms and the rooms' kinds as they were)
+    # one room's schedule into sched.json (the other rooms and the rooms' kinds as they were: tado.sched_put, a value
+    # at a time; never the whole file loaded, which ran out of memory once it held 18 rooms, v1.3.165)
     _sedit[0] += 1
     _sedit[room] = _sedit[0]
     try:
-        f = open(tado.SCHED)
-    except OSError as ex:
-        if ex.args and ex.args[0] == 2:
-            f = None  # (no file yet)
-        else:
-            raise  # (there but not readable: never written with this room alone)
-    if f is None:
-        allr = {}
-    else:
-        with f:
-            try:
-                allr = json.load(f)
-            except ValueError:
-                allr = {}  # (broken beyond use: this room starts it again)
-    allr[room] = sc
-    with open(tado.SCHED + '.tmp', 'w') as f:
-        json.dump(allr, f)
-    os.rename(tado.SCHED + '.tmp', tado.SCHED)
+        tado.sched_put(room, sc)
+    except tado.BadFile:  # (the file itself broken beyond use: this room starts it again, as before)
+        os.remove(tado.SCHED)
+        tado.sched_put(room, sc)
 
 
 class SchedError(OSError):
@@ -666,14 +653,9 @@ def _sched_drop(room):
     _sedit[room] = _sedit[0]
     # one room's kept schedule forgotten: written but not read back, so the copy here may be stale (read again shows it)
     try:
-        with open(tado.SCHED) as f:
-            allr = json.load(f)
+        tado.sched_put(room, None)
     except (OSError, ValueError):
-        return
-    if allr.pop(room, None) is not None:
-        with open(tado.SCHED + '.tmp', 'w') as f:
-            json.dump(allr, f)
-        os.rename(tado.SCHED + '.tmp', tado.SCHED)
+        pass
 
 
 DAY3 = {'MONDAY': 'Mon', 'TUESDAY': 'Tue', 'WEDNESDAY': 'Wed', 'THURSDAY': 'Thu', 'FRIDAY': 'Fri', 'SATURDAY': 'Sat', 'SUNDAY': 'Sun'}
@@ -779,15 +761,9 @@ async def tado_kinds(s, today):
     if not k:
         return
     try:
-        with open(tado.SCHED) as f:
-            sc = json.load(f)
-    except (OSError, ValueError):
-        sc = {}
-    sc['_kinds'] = k
-    with open(tado.SCHED + '.tmp', 'w') as f:
-        json.dump(sc, f)
-    os.rename(tado.SCHED + '.tmp', tado.SCHED)
-    sc = None
+        tado.sched_put('_kinds', k)  # (into the schedules' file, the rooms copied over as they are: never wiped)
+    except (OSError, ValueError) as ex:
+        print('tado kinds not kept in the schedules', repr(ex))
     tado.kinds_keep(k)  # (on its own too: the Rooms list asks for just this)
 
 
