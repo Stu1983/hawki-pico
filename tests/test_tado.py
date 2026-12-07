@@ -162,6 +162,36 @@ except T.Limit:
 s3 = {'used': [9499, T.BUDGET]}
 T.spend(s3, 9500)
 ok(s3['used'] == [9500, 1], 'a new day: the count starts again')
+# v1.3.192: tado's own refill time (RateLimit t=, given when all but used up): tado's day isn't midnight UTC
+T.QUOTA[:] = [None, None, None]
+T.quota(b'HTTP/1.1 200 OK\r\nRateLimit-Policy: "perday";q=100;w=86400\r\nRateLimit: "perday";r=0;t=5400\r\n\r\n')
+ok(T.QUOTA == [100, 0, 5400], "tado's headers read: allowance, left, seconds till it starts again (%s)" % T.QUOTA)
+T.quota(b'HTTP/1.1 200 OK\r\nRateLimit-Policy: "perday";q=100;w=86400\r\nRateLimit: "perday";r=57\r\n\r\n')
+ok(T.QUOTA == [100, 57, None], '...a reply without t: none kept from the one before (%s)' % T.QUOTA)
+now_ = int(time.time())
+today_ = now_ // 86400 - 10957
+try:
+    T.spend({'used': [today_ + 1, 0], 'quota': [100, 0, now_ - 600, now_ + 3600]}, today_ + 1)
+    ok(False, "tado's day not over yet (its refill time ahead), though the Pico's day has turned: stops")
+except T.Limit as ex:
+    ok('in about 60 minutes' in str(ex), "tado's day not over yet (its refill time ahead), though the Pico's day has turned: stops (%s)" % ex)
+s6 = {'used': [today_, 5], 'quota': [100, 0, now_ - 7200, now_ - 60]}
+T.spend(s6, today_)
+ok(s6['used'][1] == 6, "tado's refill time passed: carries on, though the same UTC day and 0 left as last heard")
+try:
+    T.spend({'used': [today_, 5], 'quota': [100, 2, now_ - 60]}, today_)
+    ok(False, 'an older record (no refill time): as before, the same UTC day stops it')
+except T.Limit as ex:
+    ok("when tado's day starts again" in str(ex), 'an older record (no refill time): as before, the same UTC day stops it (%s)' % ex)
+ok(T.again(time.time() + 3 * 3600 + 100) == 'in about 3 hours' and T.again(time.time() + 300) == 'in about 5 minutes' and T.again(None) == "when tado's day starts again",
+   'said in words: minutes, hours, or when its day starts again')
+T.QUOTA[:] = [100, 0, 1800]
+try:
+    T.check(429, b'', '/homes/1/rooms')
+    ok(False, 'a 429 raises Limit')
+except T.Limit as ex:
+    ok('in about 30 minutes' in str(ex), "a 429 says when tado lets it carry on, from tado's own t (%s)" % ex)
+T.QUOTA[:] = [None, None, None]
 
 # the login and the API, tado's servers stood in for
 answers = []

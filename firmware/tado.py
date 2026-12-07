@@ -45,7 +45,8 @@ DAYS = 31        # days of each room's 15 minutes kept
 BUDGET = 80      # requests a day at most on tado's free allowance of 100 (v1.3.191: 60 before, which the week's schedules
                  # day (~62 with 18 rooms) went past; tado's own count still stops it when it says 3 or fewer are left)
 BACK = 30        # days before the connection filled in, a few each night (a year with a bigger allowance)
-QUOTA = [None, None]  # tado's allowance and what's left today, from its replies' RateLimit headers (budget())
+QUOTA = [None, None, None]  # tado's allowance, what's left today and (only when it's all but used up) the seconds till it
+                             # starts again, from its replies' RateLimit headers (budget(), spend())
 QMAG = b'HKQ1'   # tq_<day>.bin: each room's day in 15 minutes (room_q / room_range)
 SCHED = 'sched.json'
 NONE16 = -32768
@@ -1216,15 +1217,26 @@ def spend(s, today, n=1):
     if s['used'][0] != today:
         s['used'] = [today, 0]
     if s['used'][1] + n > budget(s):
-        raise Limit('today\'s allowance of tado requests is used up: it carries on tonight, from 2 am')
+        raise Limit('today\'s allowance of tado requests is used up: it carries on after midnight (UTC)')
     q = s.get('quota') or []
-    if len(q) > 2 and q[1] is not None and q[1] <= 3 and (q[2] // 86400 - 10957) == today:  # (tado says next to none left today:
-        raise Limit('tado says today\'s requests are all but used up: it carries on tonight, from 2 am')  # other apps on the account too)
-    s['used'][1] += n
+    if len(q) > 2 and q[1] is not None and q[1] <= 3:  # (tado says next to none left: other things on the account too)
+        until = q[3] if len(q) > 3 else None  # (v1.3.192: when tado said its day starts again, where it said: its day isn't
+        t = time.time()
+        if until and t < until <= t + 86400 or not until and (q[2] // 86400 - 10957) == today:  # midnight UTC, so the
+            raise Limit("tado says its requests are all but used up: it carries on %s" % again(until))  # Pico's own day
+    s['used'][1] += n                                                                                  # can't tell it
+
+
+def again(until):
+    # when tado lets requests go again, in words: from its own refill time when it gave one
+    if not until:
+        return "when tado's day starts again"
+    m = max(1, int(until - time.time() + 30) // 60)  # (to the nearest minute)
+    return 'in about %d minutes' % m if m < 90 else 'in about %d hours' % ((m + 30) // 60)
 
 
 def quota(head):
-    """tado's RateLimit headers -> QUOTA [allowance, left today] (each reply says them)."""
+    """tado's RateLimit headers -> QUOTA [allowance, left today, seconds till it starts again or None] (each reply says them)."""
     for ln in head.split(b'\r\n'):
         l = ln.lower()
         if l.startswith(b'ratelimit-policy:') and b'q=' in l:
@@ -1237,6 +1249,10 @@ def quota(head):
                 QUOTA[1] = int(l.split(b'r=')[1].split(b';')[0])
             except ValueError:
                 pass
+            try:  # ('"perday";r=0;t=123': all used, 123 s till it starts again - tado says t only then)
+                QUOTA[2] = int(l.split(b't=')[1].split(b';')[0]) if b't=' in l else None
+            except ValueError:
+                QUOTA[2] = None
 
 
 # ---------- talking to tado ----------
@@ -1806,7 +1822,7 @@ def check(st, b, path):
     """A reply's status as callers want it: Limit (too many), Expired (login refused), NoReport (no day report for
     that room), OSError (anything else not 200); else the answer."""
     if st == 429:
-        raise Limit('tado says too many requests today: it carries on tonight, from 2 am')
+        raise Limit('tado says too many requests today: it carries on %s' % again(time.time() + QUOTA[2] if QUOTA[2] is not None else None))
     if st == 401:
         raise Expired('tado refused the login')
     if '/dayReport' in path and st in (400, 403, 404, 410, 422):

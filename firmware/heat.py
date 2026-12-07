@@ -213,6 +213,7 @@ async def tado_get_q(host, path, s, today, sess=None):
         tado.spend(s, today)
         tado.save_state(s)  # (counted before it's sent, as tado_get does)
         spent = True
+        tado.QUOTA[1] = tado.QUOTA[2] = None  # (as tado_get does: pre() reads the reply's own into it, quota_keep keeps them)
         make_room()
         ph_on(6)
         try:
@@ -240,6 +241,17 @@ def _extra(s, sess):
 NIGHT_GAP = 0.12  # seconds given to the pages between the steps of one day report (fetched / read / worked out)
 
 
+def quota_keep(s):
+    # tado's allowance and what's left, from the reply just had: the budget follows the allowance, and spend() looks at
+    # what's left (with when tado says its day starts again, only given when it's all but used up). Nothing kept when no
+    # reply came (tado_get clears the count first). [allowance, left, when, starts again at or None]
+    q = tado.QUOTA
+    if q[0] and q[1] is not None:
+        now = int(time.time())
+        s['quota'] = [q[0], q[1], now, now + min(q[2], 86400) if q[2] is not None else None]  # (never more than its own day ahead)
+        tado.save_state(s)
+
+
 def tado_get(host, path, s, today, sess=None, raw=False, spent=False):
     # sess: a kept-open connection (tado.Session) for the night's day reports: one handshake for them all
     if not spent:  # (tado_get_q has counted it already, before it sent it)
@@ -251,6 +263,8 @@ def tado_get(host, path, s, today, sess=None, raw=False, spent=False):
     t = tado_st['tok']
     if sess and not (t and time.time() + 30 < t[1]):  # (30 s spare: tado_token's own look at the clock comes after)
         sess.close()  # (a login renewed needs its own secure connection: never two open at once; reopened after)
+    if not spent:  # (this reply's own count only: none kept from an earlier reply if no reply comes. spent: fetched ahead by
+        tado.QUOTA[1] = tado.QUOTA[2] = None  # tado_get_q, which cleared it before - pre() has read this reply's already)
     try:
         try:
             r = tado_call(fn, host, path, tado_token())
@@ -258,14 +272,14 @@ def tado_get(host, path, s, today, sess=None, raw=False, spent=False):
             tado_st['tok'] = None  # (renewed once, then asked again)
             if sess:
                 sess.close()
+            quota_keep(s)  # (what the refusal said of tado's allowance, before the retry is counted against it)
+            tado.QUOTA[1] = tado.QUOTA[2] = None
             tado.spend(s, today)
             tado.save_state(s)
             r = tado_call(fn, host, path, tado_token())
     finally:
         _extra(s, sess)  # (asked again after tado closed an idle connection: it may have counted the first too)
-    if tado.QUOTA[0]:  # (tado's allowance, from the reply: the budget follows it, and its "left today" is kept for spend())
-        s['quota'] = [tado.QUOTA[0], tado.QUOTA[1], int(time.time())]
-        tado.save_state(s)
+        quota_keep(s)  # (in the finally: a 429's own count and refill time are kept too - v1.3.192)
     return r
 
 
@@ -770,6 +784,16 @@ async def tado_now():
     now_keep((int(time.time()), tado.now_parse(rooms)))
 
 
+def night_again(ex, now):
+    # the night's run refused for tado's allowance, and tado gave the time its day starts again (RateLimit t=): its day
+    # isn't midnight UTC, so waiting for the next night could lose a whole night's reads - run again just after it
+    # (v1.3.192). -> that time, or None (another failure, no time given, or one already past)
+    if not isinstance(ex, tado.Limit):
+        return None
+    q = tado.load_state().get('quota') or []
+    return q[3] + 60 if len(q) > 3 and q[3] and now < q[3] <= now + 86400 else None  # (never more than tado's day ahead)
+
+
 async def tado_task():
     t_end, tried = time.ticks_add(time.ticks_ms(), 60000), False
     while time.ticks_diff(t_end, time.ticks_ms()) > 0:  # (a minute before the first fetch; meanwhile each room as tado
@@ -868,6 +892,9 @@ async def tado_task():
                         tado_st['ran'] = today - 1
                         tado_st['again'] = now + 900
                     later = ' in 15 minutes' if soon else ' tonight, from 2 am'
+                    at = night_again(ex, now)
+                    if at:
+                        tado_st['ran'], tado_st['again'] = today - 1, at
                     tado_st['err'] = ('the monitor ran short of memory reading tado: it tries again' + later
                                       if is_oom(ex) else str(ex) if isinstance(ex, tado.Limit)
                                       else (str(ex) or repr(ex)) + ' (it tries again' + later + ')')

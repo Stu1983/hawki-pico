@@ -231,6 +231,8 @@ class _S:  # a kept-open connection that can fetch ahead
 
 
 class _TD:
+    QUOTA = [None, None, None]  # (v1.3.192: tado_get_q clears this reply's count before it's fetched ahead)
+
     @staticmethod
     def spend(s, today):
         log.append('spend')
