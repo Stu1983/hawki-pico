@@ -7,7 +7,7 @@ const src = fs.readFileSync(path.join(__dirname, '..', 'firmware', 'hist.html'),
 let fails = 0;
 const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++ };
 const fn = name => { const a = src.indexOf('function ' + name + '('); let d = 0, i = src.indexOf('{', a); for (; i < src.length; i++) { if (src[i] === '{') d++; else if (src[i] === '}' && !--d) break } return src.slice(a, i + 1) };
-const G = new Function(['rqBlock', 'rqaDecode', 'roomReach', 'reachTile'].map(fn).join('\n') + '\nreturn {rqBlock, rqaDecode, roomReach, reachTile}')();
+const G = new Function(['rqBlock', 'rqaDecode', 'roomReach', 'reachTile', 'reachNote'].map(fn).join('\n') + '\nreturn {rqBlock, rqaDecode, roomReach, reachTile, reachNote}')();
 const q4 = t => t == null ? 255 : Math.round((t + 10) * 4);
 /* one room's day as the page holds it: temps a quarter each from start a; targets as [quarter, °C] changes */
 function day(a, temps, targets) { const u = [0, 0, temps.length, ...temps.map(q4), targets.length, ...targets.flatMap(([k, t]) => [k, q4(t)]), 0]; const o = { T: [], G: [], C: [] }; G.rqBlock(Uint8Array.from(u), 0, a, o, u.length); return o }
@@ -52,8 +52,30 @@ ok(G.roomReach(q).n === 0, 'the readings stop: left out');
 /* Codex: a miss with temperatures missing on the way may have got there unseen: left out */
 q = day(A, [...flat(24, 15), 15, null, null, 16, ...flat(68, 16)], [[0, 10], [24, 19], [28, 10]]);
 ok(G.roomReach(q).n === 0, 'missed but with temperatures missing on the way: left out');
-ok(src.includes('reachTile(RQ[id]&&RQ[id].T.length?roomReach(RQ[id]):null)'), 'a room with no readings (an empty answer): "no readings", not "none to judge"');
+/* v1.3.178: how far short it was and how long the raised target lasted; the note from them */
+q = day(A, [...flat(24, 15), 15, 16, 17, 18, 18.8, ...flat(67, 19)], [[0, 10], [24, 19], [30, 10]]);
+R = G.roomReach(q);
+ok(R.n === 1 && R.gap === 4 && R.blk === 90, 'raised 4° short, the target lasting 06:00-07:30: gap 4, 90 min (' + JSON.stringify(R) + ')');
+let N = G.reachNote({ n: 4, ok: 1, gap: 4, blk: 90 }, 2);
+ok(N.length === 2 && N[0] === 'Its raised targets usually last 1h 30m (last month)' && N[1] === 'From 4.0° short, as usual, it needs about 1h 45m at 2.0 °C/h: longer than they last', 'mostly missed, needing more than they last (to within 0.3°, as the tile counts): ' + N.join(' | '));
+N = G.reachNote({ n: 4, ok: 4, gap: 2, blk: 90 }, 4);
+ok(N[1] === 'From 2.0° short, as usual, it needs about 30 min at 4.0 °C/h: they last long enough', 'mostly reached, in time: long enough: ' + N[1]);
+N = G.reachNote({ n: 4, ok: 4, gap: 4, blk: 90 }, 2);
+ok(/needs about 1h 45m at 2\.0 °C\/h$/.test(N[1]), 'the rate says too long but it mostly gets there (Codex): the figure only, no verdict against the tile: ' + N[1]);
+N = G.reachNote({ n: 4, ok: 0, gap: 1.3, blk: 60 }, 2);
+ok(/needs about 30 min at 2\.0 °C\/h$/.test(N[1]), 'the rate says long enough but it mostly misses (Codex): no verdict either: ' + N[1]);
+ok(G.reachNote({ n: 4, ok: 0, gap: 3.25, blk: 90 }, 2)[1].endsWith('longer than they last') === false, 'the verdict from the need before rounding (97.5 min against 99): ' + G.reachNote({ n: 4, ok: 0, gap: 3.25, blk: 90 }, 2)[1]);
+ok(G.reachNote(R, null).length === 1 && G.reachNote({ n: 0 }, 2).length === 0 && G.reachNote(null, 2).length === 0, 'no warm-up rate: the length only; nothing counted: no note');
+ok(G.reachNote({ n: 3, ok: 3, blk: 45, gap: 0.4 }, 3)[1].includes('about 15 min'), 'a short need: at least a quarter hour');
+q = day(A, [...flat(24, 15), 15, 16, ...flat(70, 16.5)], [[0, 10], [24, 19]]);
+ok(G.roomReach(q).blk === null, 'a raised target to the end of the readings: its length not known, left out (Codex) (' + G.roomReach(q).blk + ')');
+{const a = day(A, [...flat(24, 15), 15, ...flat(71, 15)], [[0, 10], [24, 19], [25, 10]]), o = { T: [...a.T], G: [...a.G], C: [] };
+ for (const dd of [2, 4, 6]) { const x = day(A + dd * 86400, [...flat(24, 15), ...flat(20, 15)], [[0, 10], [24, 19]]); o.T.push(...x.T); o.G.push(...x.G) }
+ const r = G.roomReach(o); ok(r.n === 4 && r.blk === null, 'one raised target ending in 15 min, three running into missing days (Codex): no typical length from the one (' + JSON.stringify(r) + ')')}
+q = day(A, [...flat(94, 15), 15, 19], [[0, 10], [94, 19]]);
+ok(G.roomReach(q).n === 1 && G.roomReach(q).blk === null, 'raised at 23:30, reached at 23:45, then nothing: counted, its length not known');
+ok(src.includes('const RR=RQ[id]&&RQ[id].T.length?roomReach(RQ[id]):null;')&&src.includes('reachTile(RR)'), 'a room with no readings (an empty answer): "no readings", not "none to judge"');
 ok(/<div class="k">Reaches its target<\/div><div class="v">…<\/div>/.test(src), 'its place held in the page before the figures come (nothing moves)');
-if (process.argv[2]) { const b = fs.readFileSync(process.argv[2]); const m = G.rqaDecode(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)); for (const k of Object.keys(m).sort((x, y) => x - y)) { const r = G.roomReach(m[k]); console.log('room ' + k, r.ok + ' of ' + r.n, 'median', r.med) } }
+if (process.argv[2]) { const b = fs.readFileSync(process.argv[2]); const m = G.rqaDecode(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)); for (const k of Object.keys(m).sort((x, y) => x - y)) { const r = G.roomReach(m[k]); console.log('room ' + k, r.ok + ' of ' + r.n, 'median', r.med, 'gap', r.gap, 'block', r.blk) } }
 console.log(fails ? fails + ' failed' : 'all passed');
 process.exit(fails ? 1 : 0);

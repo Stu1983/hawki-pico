@@ -48,7 +48,7 @@ svg text{font:11px system-ui,sans-serif;fill:var(--mut)}
 #tdRooms{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:10px;margin-top:8px}
 .rmt{border:1px solid var(--line);border-radius:10px;padding:9px 12px;cursor:pointer;background:var(--card);display:grid;grid-template-columns:5.6em 1fr;column-gap:16px;row-gap:4px}
 .rmh,.rmd{grid-column:1/3}.rmz2{min-width:0}.key div{margin:2px 0}.rmh>div:first-child{min-width:0}.rmh b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.rmd div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.45}
-#r1H .n{min-height:4.2em}#r1S .n,#r1H .n{white-space:pre-line}#r1S .n{min-height:4.2em}
+#r1H .n{min-height:4.2em}#r1RN{min-height:2.9em}@media(max-width:700px){#r1RN{min-height:5.8em}}#r1S .n,#r1H .n{white-space:pre-line}#r1S .n{min-height:4.2em}
 .sed{border-top:1px solid var(--line);margin-top:10px;padding-top:8px}.sedd{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}.sedd button{min-width:3.2em}.sedd button.on{background:var(--acc);color:#fff;border-color:var(--acc)}.sedd label{font-size:14px;white-space:nowrap}
 .sedr{display:grid;grid-template-columns:6em 5em 1fr auto;gap:8px;align-items:center;margin:4px 0}.sedr select{font:inherit;font-size:16px;padding:6px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);max-width:8em}
 .sedd input{width:auto;margin:0 2px 0 0;vertical-align:middle}.sed .bar3{position:relative;height:22px;border-radius:4px;background:var(--grid);overflow:hidden}.sed .blk{position:absolute;top:0;bottom:0;display:flex;align-items:center;justify-content:center;color:#fff;font-size:11px;white-space:nowrap;overflow:hidden;border-right:1px solid var(--card)}
@@ -206,6 +206,7 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);co
  <svg id="cr1" viewBox="0 0 640 200" role="img" aria-label="The room's temperature and its target over the days chosen"></svg>
  <svg id="cr2" viewBox="0 0 640 60" role="img" aria-label="When the room called for heat, at any level"></svg>
  <div class="legend"><span><i class="l" style="border-color:var(--s2)"></i>Temperature</span><span><i class="l" style="border-color:var(--s1)"></i>Target</span><span><i style="background:var(--s1)"></i>Calling for heat (1 to 3 bars)</span></div>
+ <div class="mut" id="r1RN" style="margin-top:8px"></div>
 </div>
 <h2>Schedule</h2>
 <div class="card"><div id="r1Sch"><div class="empty">Loading…</div></div><div class="mut" id="r1SchN" style="margin-top:6px"></div><div id="r1SchE"></div></div>
@@ -560,17 +561,28 @@ function roomHeat(q,wx){const n=q.T.length,ts=[],Tv=[],Gv=[],Cv=[];let gi=0,ci=0
    within 0.3° before the target changed again or heating went off (or within 4 hours), and how long it took.
    Temperatures and targets only, never the call levels, so rooms of every kind compare (Stu, v1.3.151). A time whose
    outcome the readings can't tell (they stop; a miss with temperatures missing on the way): left out.
-   -> {n: times counted, ok: times reached, med: median minutes of those reached, or null} */
+   -> {n: times counted, ok: times reached, med: median minutes of those reached, or null; gap: the median °C it was
+   short when raised, blk: the median minutes the raised target lasted (of those counted)} */
 function roomReach(q){const ts=[],Tv=[],Gv=[],Ov=[];let gi=0;
  for(const [t,T] of q.T){while(gi<q.G.length&&q.G[gi][2]<=t)gi++;const hg=gi<q.G.length&&q.G[gi][0]<=t,g=hg?q.G[gi][1]:255;ts.push(t);Tv.push(T);Gv.push(g===255?null:g/4-10);Ov.push(hg&&g===255)}  /* (Ov: heating switched off by the schedule, as against no target known) */
- let n=0,ok=0;const mins=[];
+ let n=0,ok=0;const mins=[],gaps=[],blks=[];
  for(let i=1;i<ts.length;i++){if(ts[i]!==ts[i-1]+900||Gv[i]==null||Gv[i-1]==null||Gv[i]-Gv[i-1]<1.5||Tv[i]==null||Tv[i]>=Gv[i]-0.3)continue;
   const g=Gv[i];let r=null,gap=false;
   for(let j=i;;j++){if(j>i&&(j>=ts.length||ts[j]!==ts[j-1]+900)){r=undefined;break}  /* (the readings stop: not known) */
    if(Ov[j]){r=false;break}if(Gv[j]==null){r=undefined;break}  /* (switched off before it got there: missed; no target known: not known) */
    if(Gv[j]!==g){r=false;break}if(Tv[j]==null){gap=true}else if(Tv[j]>=g-0.3){r=(j-i)*15;break}if(j-i>=16){r=false;break}}
-  if(r===undefined||r===false&&gap)continue;n++;if(r!==false){ok++;mins.push(r)}}  /* (missed with readings missing on the way: it may have got there unseen, left out) */
- mins.sort((a,b)=>a-b);return {n,ok,med:mins.length?mins[mins.length>>1]:null}}
+  if(r===undefined||r===false&&gap)continue;n++;if(r!==false){ok++;mins.push(r)}
+  let k=i;while(k+1<ts.length&&ts[k+1]===ts[k]+900&&Gv[k+1]===g&&!Ov[k+1])k++;gaps.push(g-Tv[i]);
+  if(k+1<ts.length&&ts[k+1]===ts[k]+900&&(Ov[k+1]||Gv[k+1]!=null))blks.push((k-i+1)*15)}  /* (its end seen: the target changed or went off; not where the readings stop) */  /* (missed with readings missing on the way: it may have got there unseen, left out) */
+ const md=a=>{a.sort((x,y)=>x-y);return a.length?a[a.length>>1]:null};return {n,ok,med:md(mins),gap:md(gaps),blk:blks.length*3>=n*2?md(blks):null}}  /* (a typical length only when most ends were seen: else the few short ones that ended in sight would stand for all) */
+/* the note under the room's figures: how long its raised times last, and how long it needs to get there from how far
+   short it usually is, at its own warm-up rate (Warms up). Facts only: the schedule is the user's to change */
+function reachNote(R,up){if(!R||!R.n||R.blk==null)return[];  /* (need: to within 0.3°, as Reaches its target counts it; a verdict only where it agrees with how often it gets there) */const hm=m=>m<60?m+' min':Math.floor(m/60)+'h '+String(Math.round(m%60)).padStart(2,'0')+'m';
+ const L=['Its raised targets usually last '+hm(R.blk)+' (last month)'];
+ if(up!=null&&up>0&&R.gap!=null){
+  const nd=Math.max(0,R.gap-0.3)/up*60,need=Math.max(15,Math.round(nd/15)*15),sh=R.ok/R.n,v=nd>R.blk*1.1&&sh<0.75?': longer than they last':nd<=R.blk&&sh>=0.75?': they last long enough':'';
+  L.push('From '+R.gap.toFixed(1)+'° short, as usual, it needs about '+hm(need)+' at '+up.toFixed(1)+' °C/h'+v)}
+ return L}
 function reachTile(R){if(!R)return['Reaches its target','–','no readings for\nthe last month'];if(!R.n)return['Reaches its target','–','no rise of its target\nto judge, last month'];
  const m=R.med,mt=m==null?null:m<60?m+' min':Math.floor(m/60)+'h '+String(m%60).padStart(2,'0')+'m';
  return['Reaches its target',R.ok+' of '+R.n,'times its target rose,\nlast month'+(mt?'\ntypically in '+mt:'')]}
@@ -627,9 +639,9 @@ function roomsHeat(){if(RHT)return RHT;RHT=Promise.all([roomsQ(),roomWx()]).then
 const lossOK=h=>h&&h.k!=null&&h.kH>=24;  /* (a day's worth of spells with no heat at least) */
 async function roomHeatShow(id){const all=await roomsHeat();if(ROOM!==id)return;if(!all[id]&&RQ[id])all[id]=roomHeat(RQ[id],await roomWx());if(ROOM!==id)return;const h=all[id],rk=Object.keys(all).filter(k=>lossOK(all[k])).sort((x,y)=>all[y].k-all[x].k),pos=rk.indexOf(String(id));
  const nth=p=>nthOf(p+1);
- const OH=await roomsHours();if(ROOM!==id)return;
+ const OH=await roomsHours();if(ROOM!==id)return;const RR=RQ[id]&&RQ[id].T.length?roomReach(RQ[id]):null;
  tiles2('r1H',[['Warms up',h&&h.up!=null?h.up.toFixed(1)+' °C/h':'–',h&&h.up!=null?'while heating\n'+h.upN+' spells, last month':'no heat-up of 45 min\nin the last month'],
-  ['Loses heat',lossOK(h)?(10*h.k).toFixed(2)+' °C/h':'–',lossOK(h)?'per 10° over outside'+(pos>=0&&rk.length>1?'\n'+(pos===0?'fastest':nth(pos)+' fastest')+' of '+rk.length+' rooms':''):'too few spells without\nheat yet'],oilTile(id,OH),reachTile(RQ[id]&&RQ[id].T.length?roomReach(RQ[id]):null)])}
+  ['Loses heat',lossOK(h)?(10*h.k).toFixed(2)+' °C/h':'–',lossOK(h)?'per 10° over outside'+(pos>=0&&rk.length>1?'\n'+(pos===0?'fastest':nth(pos)+' fastest')+' of '+rk.length+' rooms':''):'too few spells without\nheat yet'],oilTile(id,OH),reachTile(RR)]);lines('r1RN',reachNote(RR,h&&h.up));$('r1RN').dataset.r=id}
 function nthOf(n){const s=['th','st','nd','rd'],v=n%100;return n+(s[(v-20)%10]||s[v]||s[0])}  /* (1st, 2nd, 3rd, 4th ... 11th, 12th, 13th, 21st) */
 /* a note as lines: each fact on its own line with a leading dot (nulls left out) */
 function lines(id,L){factLines($(id),L)}
@@ -642,7 +654,7 @@ async function drawLoss(){const box=$('rmLoss');if(!box)return;lossRoom(box);con
  const mx=Math.max(...rk.map(k=>all[k].k));
  for(const k of rk){const h=all[k],r=document.createElement('div');r.className='lsr';const nm=document.createElement('span');nm.textContent=TD.n[k]||'Room '+k;const tr=document.createElement('div');tr.className='rmtr';const b=document.createElement('i');b.style.width=(100*h.k/mx).toFixed(1)+'%';tr.appendChild(b);
   const vv=document.createElement('span');vv.className='lsv';vv.textContent=(10*h.k).toFixed(2)+' °C/h'+(h.up!=null?' · warms '+h.up.toFixed(1):'');r.appendChild(nm);r.appendChild(tr);r.appendChild(vv);r.onclick=()=>roomOpen(k);box.appendChild(r)}}
-async function roomPage(){const id=ROOM;$('r1Name').textContent=TD.n[id]||'Room '+id;
+async function roomPage(){const id=ROOM;$('r1Name').textContent=TD.n[id]||'Room '+id;{const N=$('r1RN');if(N.dataset.r!==id){N.textContent='';delete N.dataset.r}}  /* (another room's note gone at once, before any wait) */
  if(TD.rFrom){let k0=null;try{k0=(RGS.tdRooms&&RGS.tdRooms.k)||localStorage.getItem('hawkiR_tdRooms')}catch(e){}
   if(dayNow()-(+k0||7)<TD.rFrom){await roomsAll();if(ROOM!==id)return}  /* (its tiles' range reaches before the days loaded: every day first) */
   else roomsAll().then(ok=>{if(ok&&ROOM===id)roomPage()})}  /* (its long chart: every day, fetched once, drawn again when it's in) */{const E=$('r1SchE');if(E.dataset.open!==String(id)){delete E.dataset.open;E.innerHTML=''}}  /* (another room's editor gone at once, before this one's data comes) */const q=await roomData(id);if(ROOM!==id)return;
