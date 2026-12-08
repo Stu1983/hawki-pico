@@ -2,6 +2,8 @@
 const fs=require('fs'),vm=require('vm'),path=require('path');
 const ctx={};vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(path.join(__dirname,'..','firmware','common.js.html'),'utf8')+';this.analyse=analyse;this.hwShape=hwShape;this.heatShape=heatShape;this.wxHeat=wxHeat;this.windFit=windFit;this.wxParseW=wxParseW;this.wxKey=wxKey;this.WX_BASE=WX_BASE;this.WX_LAG=WX_LAG;this.burnerLine=burnerLine;this.burnerHow=burnerHow;this.tryBack=tryBack;this.tryLines=tryLines;this.howText=howText;this.howLines=howLines;this.likeText=likeText;this.hasFc=hasFc;this.yearFor=yearFor;this.fcBody=fcBody;this.combine=combine;this.holdIsolated=holdIsolated;this.flatten=flatten;',ctx);
+/* the synthetic houses below heat exactly by the degree days: the damping toward the usual (WX_G, v1.3.219) off for them, and tested on its own at the end */
+vm.runInContext('WX_G=1',ctx);const setG=g=>vm.runInContext('WX_G='+g,ctx);
 let fails=0;const ok=(c,m)=>{console.log((c?'ok   ':'FAIL ')+m);if(!c)fails++};
 const DAY=86400,H=3600,T=(y,m,d)=>new Date(y,m,d,12).getTime()/1000;
 // a household: hot water 0.85 L/day in August (+25 % in Feb), heating only Sep-May
@@ -383,6 +385,24 @@ const lagT=(get,t)=>{const a=get(t),b=get(t-DAY),c=get(t-2*DAY);return b==null?a
  if(A.fmonths&&A.rate){let want=0;for(let d=24;d<=31;d++)want+=A.rate(new Date(2026,9,d,0,0).getTime()/1000);  /* (from the last reading, 24 Oct 00:00, at that clock time) */const got=A.fmonths['2026-9'];
   ok(Math.abs(got-want)<0.01*want,'October forecast across the clock change: 8 dates (24-31 Oct) once each: '+(got&&got.toFixed(1))+' / '+want.toFixed(1)+(new Date(2026,9,25).getTimezoneOffset()!==new Date(2026,9,26).getTimezoneOffset()?'':' (no clock change in this time zone)'))}}
 // v1.3.213: the loader passes the burner's days on alone (no tado): they stand in before the tank monitor (Codex)
+/* the heating need damped toward the usual (WX_G, v1.3.219): a mild week takes more heat per degree day than a cold one */
+{setG(0.7);const norm=Array(12).fill(6),now=T(2026,11,29),mid=d=>T(2026,11,d)+DAY/2,rec={};
+ for(let d=1;d<=28;d++)rec[ctx.wxKey(mid(d))]=[ctx.WX_BASE-8.4,ctx.WX_BASE-8.4];  /* 4 weeks at 8.4 degree days, 40% over the usual 6 */
+ const h=ctx.wxHeat(rec,{},norm),yr=h.yr,m=mid(20);
+ ok(Math.abs(h.raw(m)*yr-8.4)<1e-9&&Math.abs(h(m)*yr-(6+0.7*2.4))<1e-9&&Math.abs(h(mid(31))-h.usual(mid(31)))<1e-12,'a day 40% colder than usual needs 28% more heating ('+(h(m)*yr).toFixed(2)+' of '+(h.raw(m)*yr).toFixed(2)+' degree days); a day without weather, the usual');
+ const warm={};for(let d=1;d<=3;d++)warm[ctx.wxKey(mid(d))]=[25,25];const hw=ctx.wxHeat(warm,{},norm);
+ const mildw={};for(let d=1;d<=3;d++)mildw[ctx.wxKey(mid(d))]=[ctx.WX_BASE-1,ctx.WX_BASE-1];const hm=ctx.wxHeat(mildw,{},norm);
+ ok(hw.raw(mid(3))===0&&hw(mid(3))===0&&Math.abs(hm(mid(3))*yr-(6+0.7*(1-6)))<1e-9,'a day too warm to need heating needs none (summer as it was, Codex); a mild one (1 degree day) takes '+(hm(mid(3))*yr).toFixed(2));
+ const near=x=>{const r={};for(let d=1;d<=3;d++)r[ctx.wxKey(mid(d))]=[ctx.WX_BASE-x,ctx.WX_BASE-x];return ctx.wxHeat(r,{},norm)(mid(3))*yr};
+ ok(near(0.01)<0.05&&near(0)===0&&Math.abs(near(0.02)-near(0.01))<0.05,'no jump at the edge of needing heat: 0.01 and 0.02 degree days take '+near(0.01).toFixed(3)+' and '+near(0.02).toFixed(3)+' (Codex: 13.49 against 13.51 C made 1.5 and 0.5 L a day)');
+ /* the 4 weeks' figures (like): a house heating by the damped need, its forecast weather mild */
+ const p=[];let L=1500;for(let t=T(2026,10,1);t<now;t+=H){L-=(1+0.4*h(t)*yr)/24;p.push([t,L])}
+ const fc={};for(let d=29;d<=31;d++)fc[ctx.wxKey(mid(d))]=[ctx.WX_BASE-3,ctx.WX_BASE-3];const A=ctx.analyse(p,{now,heat:ctx.wxHeat(rec,fc,norm)});
+ const lk=A.like,hw2=ctx.howText(A);
+ ok(lk&&Math.abs(lk.seen-1.4)<0.02&&Math.abs(lk.need-1.28)<0.02,'the last 4 weeks: '+(lk&&lk.seen.toFixed(2))+'x the usual weather, '+(lk&&lk.need.toFixed(2))+'x the usual heating');
+ ok(!/needing that much/.test(hw2)||!ctx.likeText(A,String),'the words don\'t say the heating rose as much as the cold: '+((hw2.match(/The last 4 weeks[^.]*\./)||['(not shown)'])[0]));
+ setG(1)}
+
 (async()=>{const c2={};vm.createContext(c2);vm.runInContext(fs.readFileSync(path.join(__dirname,'..','firmware','common.js.html'),'utf8'),c2);
  c2.fetch=()=>Promise.resolve({ok:true,arrayBuffer:()=>Promise.resolve(new ArrayBuffer(0))});c2.boilParse=()=>({d:{1:1},e:{}});c2.tadoParse=()=>({});
  let bo={},ta={};c2.heatDays=()=>({boiler:bo,tado:ta});

@@ -1046,7 +1046,7 @@ function drawWeather(){drawDow();const c4=$('c4'),c5=$('c5'),c6=$('c6');[c4,c5,c
  /* the wind as the forecast counts it (A.wind: k C colder per km/h over the usual for the time of year): how much of
     these same days the forecast's heating (degree days, clamped at none) explains without the wind and with it */
  const wf=A&&A.wind,kw=wf&&wf.k>0?wf.k:0,r2of=(h,q)=>{const m=q.length,x=q.map(p=>h(p[2]+DAY/2)),ax=mean(x),ay=mean(q.map(p=>p[1]));let xx=0,xy=0,yy=0;q.forEach((p,i)=>{xx+=(x[i]-ax)**2;xy+=(x[i]-ax)*(p[1]-ay);yy+=(p[1]-ay)**2});return xx>0&&yy>0&&xy>0?xy*xy/(xx*yy):0};
- let r2d=null;if(kw&&A.wxh&&A.wxh0){const q=pts.filter(p=>A.wxh.has(p[2]+DAY/2));if(q.length>=14)r2d=[r2of(A.wxh0,q),r2of(A.wxh,q)]}
+ let r2d=null;if(kw&&A.wxh&&A.wxh0){const q=pts.filter(p=>A.wxh.has(p[2]+DAY/2));if(q.length>=14)r2d=[r2of(A.wxh0.raw||A.wxh0,q),r2of(A.wxh.raw||A.wxh,q)]}  /* (the weather's own degree days: 'temperature alone explains', not the damped heating need, WX_G v1.3.219, Codex) */
  /* the note: a fact a line (message review, v1.3.113) */
  factLines(note,[n>=14&&b<0?(-b).toFixed(2)+' L a day more per degree colder ('+n+' days, explains '+Math.round(r2*100)+'%)':n<14?'The trend line comes after 14 days with both figures':null,
   kw?'Wind: each 10 km/h over the usual ('+Math.round(wf.wnow)+' km/h now) counts as '+(10*kw).toFixed(1)+' °C colder':wf&&wf.n>=WIND_MIN_DAYS?'Wind: no clear difference so far ('+wf.n+' heating days)':null,
@@ -1102,13 +1102,6 @@ function lvlBack(){}
 function lvlFull(){const d=$('lfull');if(!d.open){$('lfullL').innerHTML=document.querySelector('#c1').parentNode.querySelector('.legend').innerHTML;d.showModal()}
  requestAnimationFrame(()=>{if(d.open&&typeof A!=='undefined'&&A)drawLevel()})}
 // ---------- chart 2: monthly usage, a bar per year ----------
-/* a past month against the average year in the weather it really had: its measured days (no gaps; all of them, else nothing), the heating they called for
-   against the usual (r), and the litres used against the average year's in that weather. Only in the heating season (the
-   usual weather calls for half an average day's heating or more: in summer a few degree days either way are no guide). */
-function wxSplit(q){const wh=A&&A.wxh;if(!wh||!A.avgWx||!q.o||q.avg==null)return null;let u=0,e=0,a=0,b=0,n=0;
- for(let d=1;d<=q.dim;d++){const t=new Date(q.y,q.m,d).getTime()/1000,m=t+DAY/2,x=A.days[t];if(x==null||A.gap&&A.gap[t])continue;const v=A.avgWx(m);
-  if(v==null)return null;  /* (every measured day or none: a part of the month, picked by what can be compared, could say the opposite of the whole) */u+=Math.max(0,x);e+=v;a+=wh(m);b+=wh.usual(m);n++}
- return n>=7&&b/n>=0.5&&e>0?{r:a/b,u,e,n}:null}
 function drawMonths(){drawMonthsTo({svg:'c2',lg:'lg2',sum:'c2s',tbl:'tbl'},A,now,{priceAt})}  /* (common.js: the dashboard draws the same chart) */
 // Average L/hour for each hour of the day over the last 30 days, from consecutive hourly readings (deliveries
 // skipped). Readings move in 5 mm steps (3-5 L, by the tank and its level) and flicker a step up and down as the oil
@@ -1160,7 +1153,7 @@ function dayTotals(P,fills,tnow){const m0=addDays(midnight(tnow),-84),{Q,F,brk}=
   if(ok)out.push({t:m,l:Math.max(0,A&&A.days&&A.days[m]!=null?A.days[m]:a.l-b.l)/* (the day's own figure, as on the bars: the level where that day's line ends, not one read off between two readings) */,dow:(new Date(m*1000).getDay()+6)%7})}
  return out}
 function drawDow(){const svg=$('cdow');if(!svg)return;svg.textContent='';const Hh=200,W=fit(svg,Hh),ml=46,mr=8,mt=10,mb=24,pw=W-ml-mr,ph=Hh-mt-mb;
- const wh=A&&A.wxh,D=dayTotals(P,(A&&A.fills)||[],now),dd=d=>{const m=d.t+DAY/2;if(wh)return wh.has(m)?wh(m)*wh.yr:null;  /* (degree days: wh is per average day) */const w=WX&&WX[ymdL(m)];return w?Math.max(0,WX_BASE-(w[0]+w[1])/2):null};  /* (the forecast's weather, wind and all; on any scale: only the fit's line uses it) */
+ const wh=A&&A.wxh,D=dayTotals(P,(A&&A.fills)||[],now),dd=d=>{const m=d.t+DAY/2;if(wh)return wh.has(m)?(wh.raw||wh)(m)*wh.yr:null;  /* (degree days: wh is per average day; the weather's own, as its slope is 'L per degree below', not the damped heating need, Codex) */const w=WX&&WX[ymdL(m)];return w?Math.max(0,WX_BASE-(w[0]+w[1])/2):null};  /* (the forecast's weather, wind and all; on any scale: only the fit's line uses it) */
  /* the weather line: least squares of litres on degree days over the days that have both (a and b kept >= 0) */
  const wd=D.filter(d=>dd(d)!=null);let fitW=null;
  if(wd.length>=10){const n=wd.length,mx=wd.reduce((s,d)=>s+dd(d),0)/n,my=wd.reduce((s,d)=>s+d.l,0)/n,sxx=wd.reduce((s,d)=>s+(dd(d)-mx)**2,0),sxy=wd.reduce((s,d)=>s+(dd(d)-mx)*(d.l-my),0);
