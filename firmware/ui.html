@@ -877,10 +877,10 @@ async function dash(){if(!S.update)return;await dlvLoad();swHint();const act=S.t
  if(fo&&!off){const c=A.fc,wk=x=>(x-now)/(7*DAY);
   $('d_w').textContent=c.dry==null?'2+ years':wk(c.dry)<1?'Under a week':Math.floor(wk(c.dry))+' week'+(Math.floor(wk(c.dry))===1?'':'s');
   const sp=modeOf(t.cfg)==='use'?S.tanks.filter(x=>x.mac!==t.mac&&modeOf(x.cfg)==='standby'&&x.litres!=null&&x.litres>(x.cfg.reserve_l??200)).sort((a,b)=>b.litres-a.litres)[0]:null;  /* a standby tank with oil: switch to it rather than order */
-  /* three lines, always: what to do, when, and "if it stays this cold" */
+  /* three lines, always: what to do, when, and "as last 4 wks" (weather like the last 4 weeks; it said "If still cold" beside a week the month tip called 2% milder: Stu would read that as a contradiction; v1.3.210) */
   $('d_w1').textContent=c.ord==null?NB:c.ord<=now+DAY?(sp?'Switch to '+sp.name+' now':'Order now'):(sp?'Switch to '+sp.name+' around:':'Order around:');
   $('d_w2').textContent=c.ord==null?NB:c.ord<=now+DAY?'(at '+reserve+' L)':fmtD(c.ord)+' (at '+reserve+' L)';
-  $('d_w3').textContent=c.ord!=null&&c.ord>now+DAY&&likeShown(A)&&('If still '+(A.like.r>1?'cold':'mild')+': '+fmtD(A.like.ord))||NB;
+  $('d_w3').textContent=c.ord!=null&&c.ord>now+DAY&&likeShown(A)&&('As last 4 wks: '+fmtD(A.like.ord))||NB;
   if(c.ord!=null&&c.ord<now+14*DAY)wt.classList.add(c.ord<now+DAY?'bad':'warn')}
  else{$('d_w').textContent='–';$('d_w1').textContent=off?'Off: no forecast or warnings':NB;$('d_w2').textContent=$('d_w3').textContent=NB}
  drawTank(t);
@@ -925,7 +925,7 @@ async function dashAll(ts){$('d_name').textContent=ts.length>2?'All tanks':'Both
   $('d_w').textContent=c.dry==null?'2+ years':wk(c.dry)<1?'Under a week':Math.floor(wk(c.dry))+' week'+(Math.floor(wk(c.dry))===1?'':'s');
   $('d_w1').textContent=c.ord==null?NB:c.ord<=now+DAY?'Order now':'Order around:';
   $('d_w2').textContent=c.ord==null?NB:c.ord<=now+DAY?'(at '+reserve+' L in all)':fmtD(c.ord)+' (at '+reserve+' L in all)';
-  $('d_w3').textContent=c.ord!=null&&c.ord>now+DAY&&likeShown(A)&&('If still '+(A.like.r>1?'cold':'mild')+': '+fmtD(A.like.ord))||NB;
+  $('d_w3').textContent=c.ord!=null&&c.ord>now+DAY&&likeShown(A)&&('As last 4 wks: '+fmtD(A.like.ord))||NB;
   if(c.ord!=null&&c.ord<now+14*DAY)wt.classList.add(c.ord<now+DAY?'bad':'warn')}
  else{$('d_w').textContent='–';$('d_w1').textContent=$('d_w2').textContent=$('d_w3').textContent=NB}
  drawTanks(ts);

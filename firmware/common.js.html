@@ -433,7 +433,7 @@ function analyse(pts,o){
     1.2 = a fifth colder), for "if it stays like this". Only with real weather for 21+ of those days. A cold November says
     little about the winter (45 Decembers-Marches near Stu: a third-coldest November was followed by a winter only 3% colder
     than usual), so the first forecast stays the usual weather; this one shows the spread. */
- let like=null;if(wh&&(k!=null||syn||heat===o.heat)){  /* (no figure and no earlier year: only when the model was fitted with this same weather) */let a2=0,b2=0,n2=0;for(let t=midnight(tEnd)-28*DAY+DAY/2;t<tEnd;t+=DAY)if(wh.has(t)){a2+=wh(t);b2+=wh.usual(t);n2++}
+ let like=null;if(wh&&(k!=null||syn||heat===o.heat)){  /* (no figure and no earlier year: only when the model was fitted with this same weather) */let a2=0,b2=0,n2=0;for(let t=midnight(tEnd)-28*DAY+DAY/2;t<midnight(tEnd);t+=DAY)if(wh.has(t))  /* (the 28 whole days before the last reading's day: after noon it took that day too, 29, Codex v1.3.210) */{a2+=wh(t);b2+=wh.usual(t);n2++}
   if(n2>=21&&b2/n2>=0.5){  /* (heating season only: in summer a few degree days either way are no guide) */const r=Math.min(1.5,Math.max(0.6,a2/b2)),hf=t=>wh.has(t)?wh(t):wh.usual(t)*r;like={r,seen:a2/b2,rate:rateIn(out.recent==null?model:modelWith(hf),synRateIn(hf),hf)}}}
  // an average year, for the monthly chart, date by date: your own readings from before this oil year began (1 July)
  // at that time of year (±10 days, 10+ of them); where there are none, the typical year you gave; else this
@@ -508,7 +508,7 @@ function yearFor(st,macs){const y=st&&+st.year_l;if(!(y>0))return null;const use
 /* a forecast to show: from 2 days of readings, or straight away from the typical year you gave (Config → Forecast) */
 /* "if it stays like this": the order date if the weather after the 16-day forecast stays as far from the usual as the last 4 weeks were ('' when that's within 5% of the usual, or there's nothing to say) */
 function likeShown(A){const l=A&&A.like,o=A&&A.fc&&A.fc.ord;return!!(l&&l.ord!=null&&o!=null&&Math.abs(l.r-1)>=0.05&&Math.abs(l.ord-o)>=DAY)}  /* (the same date either way: earlier years or the 16-day forecast decide it, so nothing to add) */
-function likeText(A,fmt){const l=A&&A.like;if(!likeShown(A))return'';return fmt(l.ord)+' if it stays this '+(l.r>1?'cold':'mild')}
+function likeText(A,fmt){const l=A&&A.like;if(!likeShown(A))return'';return fmt(l.ord)+' as last 4 wks'}  /* ("if it stays this cold" beside a week the month tip called milder read as a contradiction: the date is for weather as the last 4 weeks; short: it fits the line the old words did, 280-390 px, v1.3.210) */
 function hasFc(A){return!!(A&&A.fc&&(A.recent!=null&&A.span>=2||A.yearL>0))}
 function modeOf(c){return c&&(c.mode==='use'||c.mode==='standby'||c.mode==='off')?c.mode:c&&c.isolated?'standby':'use'}  /* (an explicit mode first: the form's settings copied from another tank carry its isolated time) */
 function holdIsolated(s,since){const t0=typeof since==='number'?since:0;let h=null,sum=0,n=0;return s.map(p=>{if(p[0]<t0)return p;if(h==null||Math.abs(p[1]-h)>REFILL_L){sum=0;n=0}sum+=p[1];n++;h=sum/n;return[p[0],h].concat(p.slice(2))})}  /* held at the running average of its readings since the last big change, so one jittery first reading can't set its level; since = when it was isolated (epoch; true = always): readings before then are left as they were */

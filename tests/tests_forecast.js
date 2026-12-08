@@ -204,6 +204,8 @@ function series(from,to,heat){const p=[];let L=1000;for(let t=from;t<to;t+=H){co
  ok(A.like&&A.like.r>1.15&&A.like.ord<A.fc.ord,'"if it stays like this": '+(A.like&&A.like.r.toFixed(2))+' x the usual, order '+(A.like?Math.round((A.fc.ord-A.like.ord)/DAY):'-')+' days sooner');
  const [r2,f2,h2]=mk(-3,-3),M=ctx.analyse(house(r2,h2),{now,heat:h2,wxName:'Coleraine',yearL:yr,reserve:200});
  ok(Math.abs(M.kS-0.7)<0.04&&M.like&&M.like.r<0.9&&M.like.ord>M.fc.ord,'a mild spell works the other way: '+Math.round(M.kS*100)+'%, staying mild orders later');
+ {const sv=[],rc=Object.assign({},r1),kd=ctx.wxKey(now);rc[kd]=[-15,-9];const hc=ctx.wxHeat(rc,f1,norm);  /* (the last reading's own day much colder: counted, it would move the 4 weeks' figure) */for(const hh of [12,13,23]){const nn=now+(hh-12)*H;const ps=house(r1,h1),lp=ps[ps.length-1];for(let x=lp[0]+H,L=lp[1];x<=nn;x+=H){L-=0.4;ps.push([x,L])}const B=ctx.analyse(ps,{now:nn,heat:hc,wxName:'Coleraine',yearL:yr,reserve:200});sv.push(B.like?B.like.seen.toFixed(4):'-')}
+  ok(sv[0]!=='-'&&sv[0]===sv[1]&&sv[1]===sv[2],'"as last 4 wks": the same 28 days whatever the time of the last reading (after noon it took 29, v1.3.210): '+sv.join(' / '))}
  const N=ctx.analyse(house(r1,h1),{now,yearL:yr,reserve:200});
  ok(N.like==null&&N.kS>0.75,'no weather for the place: as before, the usual weather throughout ('+Math.round(N.kS*100)+'%), no second view');
  const [r3,f3]=mk(4,4);for(let t=now-10*DAY;t<now;t+=DAY)delete r3[ctx.wxKey(t)];const h3=ctx.wxHeat(r3,f3,norm),G=ctx.analyse(house(r1,h1),{now,heat:h3,yearL:yr,reserve:200});
@@ -212,7 +214,7 @@ function series(from,to,heat){const p=[];let L=1000;for(let t=from;t<to;t+=H){co
   ok(Math.abs(K.kS-A.kS)<0.05,'the last 10 days without weather: the comparison still uses the place\'s weather ('+Math.round(K.kS*100)+'% vs '+Math.round(A.kS*100)+'%), no jump')}
  ok(Math.abs(A.like.seen-1.6)<0.15&&/(5\d|6\d)% colder than usual/.test(ctx.howText(A)),'the words give the weeks as they were ('+Math.round((A.like.seen-1)*100)+'%), not the 50% cap the date uses');
  {const L2={fc:{ord:1},like:{r:1.3,seen:1.3,ord:1}};ok(ctx.likeText(L2,String)===''&&!/second date/.test(ctx.howText(Object.assign({},A,L2))),'the same date either way: no second date, and the words don\'t mention one')}
- ok(/\d+% colder than usual, needing that much more heating\. The second date/.test(ctx.howText(A))&&/stays this cold/.test(ctx.likeText(A,String)),'the words: '+ctx.likeText(A,()=>'D')+' / '+ctx.howText(A).slice(-150));
+ ok(/\d+% colder than usual, needing that much more heating\. The second date/.test(ctx.howText(A))&&/^.+ as last 4 wks$/.test(ctx.likeText(A,String)),'the words: '+ctx.likeText(A,()=>'D')+' / '+ctx.howText(A).slice(-150));
  {const nowS=T(2026,6,25),rec={},fc={};for(let t=T(2026,4,1);t<nowS;t+=DAY){const tm=uT(t)-5;rec[ctx.wxKey(t)]=[tm-3,tm+3]}const hS=ctx.wxHeat(rec,fc,norm);
   const p=[];let L=1500;for(let t=T(2026,4,1);t<=nowS;t+=H){L-=1/24;p.push([t,L])}const S=ctx.analyse(p,{now:nowS,heat:hS,yearL:yr,reserve:200});
   ok(S.like==null&&ctx.likeText(S,String)==='','a cold July: no "if it stays this cold" outside the heating season')}}
