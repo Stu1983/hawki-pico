@@ -56,6 +56,13 @@ ok(e is not None, 'release notes so long the manifest is over 20 KB: refused')
 ok(set(release.KEEP) >= {'main.py', 'rescue.py', 'rollback.py', 'boot.py'}, 'start-up files are never put in a release')
 updater.PUB_N = real_n
 ok(refused({'app.py': b'x'}) and True, 'signed with a key that isn\'t the one in updater.py: refused')
+import json as _json
+prev = _json.dumps({'version': '1.0.0', 'files': {'app.py': ['a', 1], 'old.py': ['b', 1], 'ui.gz.html': ['c', 1]}})
+ok(release.dropped(prev, {'files': {'app.py': 1, 'ui.gz.html': 1, 'new.py': 1}}) == ['old.py'], 'a file the last release had and this one drops: found (every Pico keeps its old copy for good)')
+ok(release.dropped(prev, {'files': {'app.py': 1, 'old.py': 1, 'ui.gz.html': 1}}) == [], '...none dropped (one added is fine): none')
+ok(release.dropped('not json', {'files': {}}) == [], "...an unreadable last manifest: nothing to compare (the release's other checks stand)")
+src = open(os.path.join(ROOT, 'tools', 'release.py')).read()
+ok('gone = dropped(open(mp).read(), m)' in src and src.index('gone = dropped(') < src.index("os.replace(mp + '.tmp', mp)"), 'main() refuses a release that drops a file, before the manifest is written')
 shutil.rmtree(d)
 print('all ok' if not fails else '%d FAILED' % fails)
 raise SystemExit(1 if fails else 0)

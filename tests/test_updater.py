@@ -1,5 +1,5 @@
 """Signed update + journal + rollback, with GitHub replaced by a dict (runs on CPython; needs openssl)."""
-import hashlib, json, os, subprocess, sys, tempfile
+import hashlib, json, os, shutil, subprocess, sys, tempfile
 FW = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'firmware')
 sys.path.insert(0, FW)
 import updater, rollback
@@ -681,6 +681,81 @@ def test_built_copy_counts_as_its_download():
     assert 'core.mpy.html' in got and read('core.mpy.html') == built
 
 
+def test_old_built_module_kept_for_a_rollback():
+    # the old version's compiled module lives as b/core.mpy (its core.mpy.html gone): the update moves it to the backups,
+    # so a rollback puts it back as core.mpy.html - it was lost, and the old version ran all of core.py from source (Codex)
+    oldb, newb = b'M' + bytes([6, 0, 31]) + b'old core', b'M' + bytes([6, 0, 31]) + b'new core'
+    setup(dict(OLD, **{'core.py': b'old src'}))
+    os.mkdir('b')
+    open('b/core.mpy', 'wb').write(oldb)
+    serve(*release('1.0.1', dict(NEW, **{'core.py': b'new src', 'core.mpy.html': newb})))
+    m = updater.check('1.0.0')['manifest']
+    updater.install(m, '1.0.0')
+    j = json.load(open('upd.pending'))
+    assert read('core.mpy.html') == newb and read('core.mpy.html.bak') == oldb and not os.path.exists('b/core.mpy'), os.listdir()
+    assert 'core.mpy.html' in j['had'] and 'core.mpy.html' in j['files']
+    assert rollback.undo('boom')
+    assert read('core.mpy.html') == oldb and read('core.py') == b'old src' and not os.path.exists('core.mpy.html.bak')
+    # ...and confirmed: the old copy goes with the other backups
+    shutil.rmtree('b'); os.mkdir('b'); os.remove('core.mpy.html'); open('b/core.mpy', 'wb').write(oldb)
+    updater.install(m, '1.0.0')
+    os.rename('core.mpy.html', 'b/core.mpy')  # (app.py at the next start: the new copy into b/, its .mpy.html gone)
+    assert updater.commit()['to'] == '1.0.1' and not [f for f in os.listdir() if f.endswith('.bak')] and read('b/core.mpy') == newb
+
+
+def test_commit_refuses_a_partly_undone_install():
+    # a rollback that began (its 'undoing' never written: flash full) and was cut off: old and new files mixed, the
+    # journal still 'installed' - confirming it threw every backup away (Codex 2026-12-08)
+    setup(OLD)
+    serve(*release('1.0.1', NEW))
+    updater.install(updater.check('1.0.0')['manifest'], '1.0.0')
+    os.rename('app.py.bak', 'app.py')  # (that much put back before it stopped)
+    r = updater.commit()
+    assert isinstance(r, dict) and 'undo' in r and 'app.py' in r['undo'], r
+    assert os.path.exists('upd.pending') and os.path.exists('ui.html.bak')
+    assert rollback.undo(r['undo']) and read('ui.html') == b'old ui' and not os.path.exists('extra.py') and read('app.py') == b'old app'
+    # a file of the release gone (not a built module's, whose b/ copy counts): refused the same
+    setup(OLD)
+    serve(*release('1.0.1', NEW))
+    updater.install(updater.check('1.0.0')['manifest'], '1.0.0')
+    os.remove('extra.py')
+    r = updater.commit()
+    assert isinstance(r, dict) and 'extra.py' in r['undo'], r
+
+
+def test_commit_check_reads_errors_as_errors():
+    # one read error from the flash while checking the backups is not a missing backup (that rolled back a good version)
+    setup(OLD)
+    serve(*release('1.0.1', NEW))
+    updater.install(updater.check('1.0.0')['manifest'], '1.0.0')
+    real = updater.os.stat
+    calls = []
+    def flaky(n):
+        if n.endswith('.bak') and not calls:
+            calls.append(n)
+            raise OSError(5)  # (EIO)
+        return real(n)
+    updater.os.stat = flaky
+    try:
+        updater.commit()
+        raise AssertionError('a read error must be raised (the guard tries again in 10 s)')
+    except OSError as ex:
+        assert ex.args[0] == 5 and os.path.exists('upd.pending'), ex
+    finally:
+        updater.os.stat = real
+    assert updater.commit()['to'] == '1.0.1'  # (the next try: confirmed)
+    open('upd.tc', 'w').write('2')
+    updater.install  # (the trial's own start count goes with a confirmation, and with each install)
+    setup(OLD)
+    open('upd.tc', 'w').write('2')
+    serve(*release('1.0.1', NEW))
+    updater.install(updater.check('1.0.0')['manifest'], '1.0.0')
+    assert not os.path.exists('upd.tc')
+    open('upd.tc', 'w').write('1')
+    updater.commit()
+    assert not os.path.exists('upd.tc')
+
+
 def test_room_needed():
     # the old files become the backups by a rename: room is needed for the downloads (and a changed built module's
     # copy into b/ at the next start), not twice everything
@@ -708,4 +783,5 @@ if __name__ == '__main__':
     test_power_cut_during_commit(); test_undo_keeps_journal_when_a_restore_fails(); test_unreadable_journal(); test_leftovers_tidied(); test_journal_write_failure_leaves_nothing()
     test_power_cut_during_undo(); test_commit_keeps_backups_if_journal_stays(); test_undo_with_a_stuck_journal_does_not_loop()
     test_only_changed_files(); test_one_tls_context_per_install(); test_built_copy_counts_as_its_download(); test_room_needed()
+    test_old_built_module_kept_for_a_rollback(); test_commit_refuses_a_partly_undone_install(); test_commit_check_reads_errors_as_errors()
     print('all ok')

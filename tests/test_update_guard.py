@@ -28,22 +28,34 @@ clock = [0]
 DBG = []  # the Wi-Fi keeper's failed tries, as it notes them
 
 
-def run(handle, wifi=True):
+def run(handle, wifi=True, commits=None):
+    # commits: what each commit() returns in turn (default: confirmed); upd.pending goes only with a confirmation
     log = []
     clock[0] = 0
-    sys.modules['updater'] = types.SimpleNamespace(commit=lambda: log.append('commit') or {'to': 'x'})
+    P = {'pending': True}
+    seq = list(commits or [{'to': 'x'}])
+
+    def commit():
+        log.append('commit')
+        r = seq.pop(0) if len(seq) > 1 else seq[0]
+        if isinstance(r, dict) and 'to' in r:
+            P['pending'] = False
+        return r
+    sys.modules['updater'] = types.SimpleNamespace(commit=commit)
     sys.modules['rollback'] = types.SimpleNamespace(undo=lambda why: log.append('undo: ' + why) or True)
 
     async def nap(s):
         clock[0] += s
     g = {**__import__('_phstub').STUB, 'asyncio': types.SimpleNamespace(sleep=nap, wait_for=lambda c, t: c), 'os': os, 'print': lambda *a: None,
          'mono_s': lambda: clock[0],
-         'update_info': lambda fresh=False: {'pending': fresh}, 'wlan': types.SimpleNamespace(isconnected=lambda: wifi),
+         'update_info': lambda fresh=False: {'pending': P['pending']}, 'wlan': types.SimpleNamespace(isconnected=lambda: wifi),
          'cfg': {'ssid': 'home'}, 'machine': types.SimpleNamespace(reset=lambda: (_ for _ in ()).throw(Reset())),
          'handle': handle, 'restart': lambda: (_ for _ in ()).throw(Reset()), 'wifi_dbg': list(DBG), 'wifi_try': [len(DBG) and 28], 'wifi_err': [None, 0], '_ff': [1, 0], 'drop_pages': lambda: None,
          'with_room': lambda f, *a: f(*a), 'sys': sys, 'gc': types.SimpleNamespace(collect=lambda: None)}
     exec(compile(ast.Module([n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and n.name in names], []),
                  'app.py', 'exec'), g)
+    um = sys.modules['updater']
+    g['updater_done'] = lambda: sys.modules.__setitem__('updater', um)  # (let go and loaded again from flash, on the Pico)
     try:
         asyncio.run(g['update_guard']())
     except Reset:
@@ -91,6 +103,12 @@ async def err500(r, w):
 
 log, g = run(good)
 ok(log == ['commit'], 'pages working: the update is confirmed (%s)' % log)
+log, _ = run(good, commits=[None, None, {'to': 'x'}])
+ok(log == ['commit'] * 3, "upd.pending couldn't be removed twice: tried again each 10 s, confirmed the third time - never left pending (it returned, installs refused until a restart, Codex) (%s)" % log)
+log, _ = run(good, commits=[None])
+ok(log[-2:] == ['undo: the update could not be confirmed (its journal could not be removed)', 'reset@600'] and log.count('commit') > 40, '...never removable: the old version back after 10 minutes, said why (%d tries)' % log.count('commit'))
+log, _ = run(good, commits=[{'undo': 'the old version was only partly put back (app.py): finishing it'}])
+ok(log == ['commit', 'undo: the old version was only partly put back (app.py): finishing it', 'reset@120'], 'an install found not whole (a rollback cut off part-way): finished at once, restarted (it was confirmed, every backup lost, Codex) (%s)' % log)
 log, _ = run(no_keep)
 ok(log[:1] == ['undo: the web page of the new version is not working'], 'pages answer but kept connections fail (what browsers use): back to the old version (%s)' % log)
 log, _ = run(broken)

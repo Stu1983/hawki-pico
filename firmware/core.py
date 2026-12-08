@@ -2919,15 +2919,21 @@ async def update_guard():
                 good = False
             if good:
                 try:
-                    print('update confirmed', with_room(_commit))
+                    r = with_room(_commit)
+                    print('update confirmed', r)
                 except Exception as ex:  # (loaded now, not at the start: short of memory even after making room,
                     print('commit err', repr(ex))  # it is tried again in 10 s, never left unconfirmed for good)
                     updater_done()
                     gc.collect()
                     continue
                 updater_done()
-                if not update_info(True)['pending']:
-                    drop_pages()
+                if isinstance(r, dict) and r.get('undo'):  # (the install isn't whole: a rollback was cut off part-way)
+                    why = r['undo']
+                    break
+                if update_info(True)['pending']:  # (not confirmed - upd.pending couldn't be removed: tried again in 10 s,
+                    why = 'the update could not be confirmed (its journal could not be removed)'  # never left pending for
+                    continue                                                                       # good, Codex)
+                drop_pages()
                 _ff[0] = None  # (the free flash counted again: the old version's backups just went, 168 KB for v1.3.154)
                 return
             why = 'the web page of the new version is not working'

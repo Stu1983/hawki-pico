@@ -152,6 +152,18 @@ def keep_changed(old):
     return out
 
 
+def dropped(prev_text, m):
+    """Files the last release had that this one doesn't. The Picos keep their copy of each for good - the updater
+    replaces and adds, never removes (it can't tell its own files from the rest of the flash) - so a module dropped is
+    still imported, and a page's .gz.html dropped is still the one sent in place of its replacement (Codex 2026-12-08).
+    A release that drops one is refused until the Picos are given a way to remove it."""
+    try:
+        prev = json.loads(prev_text)['files']
+    except (ValueError, KeyError, TypeError):
+        return []
+    return sorted(n for n in prev if n not in m['files'])
+
+
 def check_tag(tag):
     """After tagging, before pushing: the tag's own manifest is signed and valid, and the files at the tag are
     exactly the ones it lists (none different, none missing, none extra)."""
@@ -224,6 +236,10 @@ def main():
             raise SystemExit('compressed pages not up to date: %s' % ', '.join(gz_stale()))
         text = build(ver, notes, KEY)
         m = check_text(text)
+        gone = dropped(open(mp).read(), m) if os.path.exists(mp) else []
+        if gone:
+            raise SystemExit('this release drops %s: every Pico would keep its old copy (the updater never removes a '
+                             'file), still imported or still sent in place of its replacement' % ', '.join(gone))
         with open(mp + '.tmp', 'w') as f:
             f.write(text)
         os.replace(mp + '.tmp', mp)

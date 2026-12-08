@@ -342,7 +342,52 @@ def built(path):
     return used
 
 
+def _trial_counted():
+    # main.py's rollback.boot_check counts each start of a version not yet confirmed in upd.pending (three, then the old
+    # version back) - silently not, with the flash full: a version that hangs before confirming itself then restarted
+    # for ever (Codex 2026-12-08). Each start notes the count it saw (upd.tc, with the install's id: never one left from
+    # another install); a count that didn't move on at two starts running, or upd.tc not written for a full flash, puts
+    # the old version back now. (One start not counted - a moment's error - is not enough; any other error: carry on.)
+    try:
+        with open('upd.pending') as f:
+            p = json.load(f)
+    except OSError:
+        _rm('upd.tc')  # (nothing on trial)
+        return True
+    except Exception:
+        return True  # (unreadable: main.py's own business)
+    if not isinstance(p, dict) or p.get('stage') != 'installed' or not p.get('id'):
+        return True  # (no id: installed by an updater from before v1.3.201 - a note can't be told from another install's)
+    b = p.get('boots', 0)
+    try:
+        with open('upd.tc') as f:
+            t = json.load(f)
+        if not isinstance(t, dict) or t.get('id') != p.get('id') or b < t.get('b', 0):  # (a count gone back: another
+            raise ValueError()                                                            # install's, from before ids)
+        t['miss'] = t.get('miss', 0) + 1 if b == t.get('b', 0) else 0
+        t['b'] = b
+    except Exception:  # (none, unreadable, or another install's: this one's first)
+        t = {'id': p.get('id'), 'b': b, 'miss': 0}
+    why = None
+    try:
+        with open('upd.tc', 'w') as f:
+            json.dump(t, f)
+    except OSError as ex:
+        if ex.args and ex.args[0] == 28:  # (ENOSPC)
+            why = 'the flash is full, so the new version\'s starts could not be counted'
+    if why is None and t['miss'] >= 2:
+        why = 'the new version\'s starts were not being counted (the update journal stuck at %d)' % b
+    if why is None:
+        return True
+    import rollback
+    if rollback.undo(why):
+        _rm('upd.tc')
+        _planned()
+        machine.reset()
+    return False
+
 try:
+    _trial_counted()
     _w = _take('upd.want')
     if _w:
         _wd[1] = WD_INSTALL_S

@@ -321,6 +321,18 @@ def _same(n, sha, size):
         return False
 
 
+def _gone(n):
+    # n isn't there: True only when the flash says so (ENOENT); any other error raised - a moment's read error must never
+    # look like a missing file, which rolls back a good version (Codex 2026-12-08: commit's whole-install check)
+    try:
+        os.stat(n)
+        return False
+    except OSError as ex:
+        if ex.args and ex.args[0] == 2:
+            return True
+        raise
+
+
 def install(m, current):
     """m must come from parse()/check(). Downloads + verifies the files that changed, then swaps them in."""
     for n in m['files']:
@@ -373,7 +385,15 @@ def install(m, current):
     for n in m['files']:  # (every file in the release, skipped ones too: an old .bak left by a power cut must never
         _rm(n + '.bak')   # be 'restored' over a current file by a rollback that can't read its journal)
     had = [n for n in files if _exists(n)]
-    j = {'from': current, 'to': m['version'], 'files': list(files), 'had': had, 'stage': 'swapping', 'boots': 0}
+    _rm('upd.tc')  # (app.py's count of a trial's starts: this one's from nothing)
+    # a built module's X.mpy.html goes once app.py has copied it to b/X.mpy: that copy is the old version's, and it was
+    # overwritten by the new one at the next start, so a rollback ran the old version from source (all of core.py
+    # compiled on the Pico) - moved to X.mpy.html.bak, it comes back as X.mpy.html, which app.py copies in again (Codex)
+    bm = [n for n in files if n.endswith('.mpy.html') and n not in had and _exists('b/' + n[:-9] + '.mpy')]
+    had += bm
+    j = {'from': current, 'to': m['version'], 'files': list(files), 'had': had, 'stage': 'swapping', 'boots': 0,
+         'id': ''.join('%02x' % c for c in os.urandom(4))}  # (this install's own: app.py's count of its starts, upd.tc, is
+                                                            # never one left from another - rollback.py keeps every key)
     try:
         with open('upd.tmp', 'w') as f:
             json.dump(j, f)
@@ -385,7 +405,9 @@ def install(m, current):
         raise
     try:
         for n in files:
-            if n in had:
+            if n in bm:
+                os.rename('b/' + n[:-9] + '.mpy', n + '.bak')
+            elif n in had:
                 os.rename(n, n + '.bak')
             os.rename(n + '.new', n)
         j['stage'] = 'installed'
@@ -433,10 +455,16 @@ def commit():
         p = {'had': [n[:-4] for n in os.listdir() if n.endswith('.bak') and ok_name(n[:-4])]}
     elif p.get('stage') != 'installed':
         return None  # never confirm a half-finished install, or a rollback under way
+    else:
+        bad = [n for n in p.get('had', []) if _gone(n + '.bak')] + [n for n in p.get('files', []) if _gone(n) and not (
+            n.endswith('.mpy.html') and not _gone('b/' + n[:-9] + '.mpy'))]
+        if bad:  # (a rollback that began and was cut off, its 'undoing' never written: old and new files mixed - confirmed,
+            return {'undo': 'the old version was only partly put back (%s): finishing it' % ', '.join(bad[:4])}  # every backup went, Codex)
     try:
         os.remove('upd.pending')
     except OSError:
         return None  # still there: keep every backup
+    _rm('upd.tc')  # (app.py's own count of the trial's starts: the next install's starts from nothing)
     for n in p.get('had', []):
         _rm(n + '.bak')
     try:
