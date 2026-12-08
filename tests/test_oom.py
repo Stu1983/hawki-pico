@@ -29,7 +29,7 @@ class Reset(BaseException):
 os.chdir(tempfile.mkdtemp())
 up = [7200]
 log = []
-names = ('handle', 'serve1', '_conn', 'KA_IDLE_MS', 'KA_MOST', 'KA_REQS', 'SEND_CHUNK', '_rd', 'CACHE_V', '_stamps', 'send', 'parse_q', 'jb', 'BadRequest', '_Req', '_Resp', 'LOADS', 'ICON_PATHS', 'WEB_MANIFEST', 'MUTATING', 'read_body_to',
+names = ('handle', 'serve1', '_conn', 'KA_IDLE_MS', 'KA_MOST', 'KA_REQS', 'SEND_CHUNK', '_rd', 'drained', 'CACHE_V', '_stamps', 'send', 'parse_q', 'jb', 'BadRequest', '_Req', '_Resp', 'LOADS', 'ICON_PATHS', 'WEB_MANIFEST', 'MUTATING', 'read_body_to',
          'is_oom', 'note_oom', 'leave_note', 'take_note', 'with_room', 'send_alert', '_send_alert', 'sending', 'BATT_LOW', 'boot_install', 'update_info', '_upd', 'UPD_KEEP_S',
          'rm', 'OOM_UP_S', 'oom_run', 'alert_back', 'installing', 'manifest', 'resend_cut_off', 'read_note', 'redo_stale', 'batt_of', 'starting', 'REDO_SETTING', 'OOM_AGAIN_S')
 T = types.SimpleNamespace(ticks_ms=lambda: 0, ticks_add=lambda a, b: a + b, ticks_diff=lambda a, b: a - b, time=lambda: 1795400000)
@@ -281,7 +281,9 @@ def post(path, body, auth=b'good'):
 
 M = {'version': '1.3.1', 'files': {}, 'ref': 'v1.3.1'}
 upd = types.SimpleNamespace(check=lambda v: {'manifest': M}, vtuple=lambda v: tuple(int(x) for x in v.split('.')),
-                            install=enomem, tidy=lambda: log.append('tidy'))
+                            install=enomem, tidy=lambda: log.append('tidy'), STALE_TRIES=11, STALE_GAP=0)
+import updater as _real_upd  # (the real judging of the manifest read against the release asked for: v1.3.194)
+upd.wanted, upd.stale_said = _real_upd.wanted, _real_upd.stale_said
 sys.modules['updater'] = upd
 log.clear()
 up[0] = 7200
@@ -303,6 +305,14 @@ r, w = post(b'/api/update/install', b'{"version": "1.3.1"}')
 ok(r == 'reset' and os.path.exists('upd.want'), 'out of memory already at the check: restart-and-install too')
 os.remove('upd.want')
 upd.check = lambda v: {'manifest': M}
+g['installing'][0] = False
+# the manifest read now isn't the one the page showed (v1.3.194): older (GitHub's CDN copy from before the release) or newer
+r, w = post(b'/api/update/install', b'{"version": "1.3.2"}')
+b = bytes(w.head) + bytes(getattr(w, 'body', b'') or b'')
+ok(r.startswith('HTTP/1.0 409') and b'still giving out version 1.3.1' in b and not g['installing'][0], "GitHub's older copy: 409, said as that, not 'out now' (%s)" % b[-90:])
+r, w = post(b'/api/update/install', b'{"version": "1.2.9"}')
+b = bytes(w.head) + bytes(getattr(w, 'body', b'') or b'')
+ok(r.startswith('HTTP/1.0 409') and b'"Version 1.3.1 is out now' in b, 'a newer one than the page showed: 409, out now (%s)' % b[-70:])
 g['installing'][0] = False
 
 # ---- after the restart: boot_install ----

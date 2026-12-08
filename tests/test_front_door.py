@@ -6,6 +6,9 @@ SRC = open(os.path.join(FW, 'app.py')).read()
 fails = 0
 
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'firmware'))
+_U = __import__('importlib').import_module('updater')  # (the real judging of a manifest against the release asked for: v1.3.194)
+
 def ok(c, m):
     global fails
     print(('ok   ' if c else 'FAIL ') + m)
@@ -53,7 +56,7 @@ def run(note=None, cfg=None, manifest='1.3.47', install=None, joins_after=1, clo
             return self.up
     net = types.SimpleNamespace(WLAN=WLAN, STA_IF=0, ipconfig=lambda **k: log.append(('dns', k)))
     upd = types.SimpleNamespace(check=lambda v: {'manifest': {'version': manifest}}, vtuple=lambda v: tuple(int(x) for x in v.split('.')),
-                                tidy=lambda: log.append('tidy'), install=install or (lambda m, v: log.append(('install', m['version'], v))))
+                                tidy=lambda: log.append('tidy'), install=install or (lambda m, v: log.append(('install', m['version'], v))), wanted=_U.wanted, stale_said=_U.stale_said, STALE_TRIES=_U.STALE_TRIES, STALE_GAP=0)
     core = types.ModuleType('core')
     fake = {'machine': machine, 'network': net, 'updater': upd, 'version': types.SimpleNamespace(VERSION='1.3.46'),
             'ntptime': types.SimpleNamespace(settime=lambda: (log.append('ntp'), ck.__setitem__(0, 1795800000)), host=None),

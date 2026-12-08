@@ -3758,9 +3758,14 @@ async def boot_install(w):
         while not (wlan.isconnected() and time.time() >= 1700000000) and mono_s() - t0 < 180:
             await asyncio.sleep(1)  # (Wi-Fi, then the clock from NTP: certificates are checked against the date)
         import updater
-        m = with_room(updater.check, VERSION)['manifest']
-        if m['version'] != v:  # (never install a release nobody saw)
-            raise OSError('version %s is out now: check for updates again' % m['version'])
+        for k in range(updater.STALE_TRIES):  # (an older one: GitHub's copy from before the release, read again - v1.3.194)
+            if k:
+                await asyncio.sleep(updater.STALE_GAP)
+            m = with_room(updater.check, VERSION)['manifest']
+            if updater.wanted(m, v):
+                break
+        else:
+            raise OSError(updater.stale_said(m))
         if updater.vtuple(v) <= updater.vtuple(VERSION):
             raise OSError('already up to date')
         updater.tidy()  # (what the failed try left)

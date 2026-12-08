@@ -7,6 +7,9 @@ SRC = open(os.path.join(FW, 'app.py')).read()
 fails = 0
 
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'firmware'))
+_U = __import__('importlib').import_module('updater')  # (the real judging of a manifest against the release asked for: v1.3.194)
+
 def ok(c, m):
     global fails
     print(('ok   ' if c else 'FAIL ') + m)
@@ -95,7 +98,7 @@ def start(machine, core=None, note=None, install=None):
             'version': types.SimpleNamespace(VERSION='1.3.120'),
             'updater': types.SimpleNamespace(check=lambda v: {'manifest': {'version': '1.3.121'}}, tidy=lambda: None,
                                              vtuple=lambda v: tuple(int(x) for x in v.split('.')),
-                                             install=lambda m, v: install and install(g))}
+                                             install=lambda m, v: install and install(g), wanted=_U.wanted, stale_said=_U.stale_said, STALE_TRIES=_U.STALE_TRIES, STALE_GAP=0)}
     saved = {k: sys.modules.get(k) for k in list(fake) + ['core', 'built']}
     sys.modules.update(fake)
     sys.modules.pop('core', None)

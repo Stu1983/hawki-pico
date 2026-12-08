@@ -261,6 +261,25 @@ def _load_signed(rd):
     return jsonstream.load(rd, b'', (('signed',),), (), True, {('signed', 'body'): body})
 
 
+STALE_TRIES, STALE_GAP = 11, 30  # (GitHub's CDN keeps main's files 5 minutes: read again for that long, 30 s apart)
+
+
+def wanted(m, v):
+    """The manifest just read against the release asked for (v): True when it is that one; False when it's an older one -
+    GitHub's CDN still giving out its copy from before the release (up to 5 minutes; a query string doesn't get round
+    it, tried 2026-12-07): read again a little later; OSError when a newer one is out (never install a release nobody
+    saw)."""
+    if m['version'] == v:
+        return True
+    if vtuple(m['version']) < vtuple(v):
+        return False
+    raise OSError('version %s is out now: check for updates again' % m['version'])
+
+
+def stale_said(m):
+    return 'GitHub was still giving out version %s 5 minutes after: try again in a few minutes' % m['version']
+
+
 def check(current):
     m = parse(_get('/%s/%s/manifest.json' % (REPO, BRANCH), limit=20000, load=_load_signed))
     return {'current': current, 'latest': m['version'], 'notes': m.get('notes', ''),

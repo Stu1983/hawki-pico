@@ -507,10 +507,14 @@ async def serve1(r, w, me, buf, again):
             want = (json.loads(body) if body else {}).get('version')
             import updater
             m = manifest[0] if manifest_fresh() else with_room(updater.check, VERSION)['manifest']
-            if want and m['version'] != want:  # (a newer release since the page showed it: never install unseen)
-                installing[0] = False
+            if want and m['version'] != want:  # (a newer release since the page showed it: never install unseen; an older one:
+                installing[0] = False         # GitHub's CDN still giving out its copy from before the release - v1.3.194)
                 updater_done()
-                return await send(w, 409, json.dumps('Version %s is out now: check for updates again' % m['version']))
+                try:
+                    why = 'GitHub is still giving out version %s: try again in a few minutes' % m['version'] if not updater.wanted(m, want) else None
+                except OSError as ex:
+                    why = str(ex)
+                return await send(w, 409, json.dumps(why[:1].upper() + why[1:]))
             if updater.vtuple(m['version']) <= updater.vtuple(VERSION):
                 installing[0] = False
                 updater_done()

@@ -193,9 +193,15 @@ def install(w):
         cfg = None
         gc.collect()
         import updater
-        m = updater.check(VERSION)['manifest']
-        if m['version'] != v:  # (never install a release nobody saw)
-            raise OSError('version %s is out now: check for updates again' % m['version'])
+        for k in range(updater.STALE_TRIES):  # (an older one: GitHub's copy from before the release, read again - v1.3.194)
+            if k:
+                time.sleep(updater.STALE_GAP)  # (the watchdog fed meanwhile: WD_INSTALL_S)
+                gc.collect()
+            m = updater.check(VERSION)['manifest']
+            if updater.wanted(m, v):
+                break
+        else:
+            raise OSError(updater.stale_said(m))
         if updater.vtuple(v) <= updater.vtuple(VERSION):
             raise OSError('already up to date')
         updater.tidy()  # (what a failed try left)

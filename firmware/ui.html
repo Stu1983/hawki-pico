@@ -549,8 +549,9 @@ async function installUpd(){const b=$('updBtn'),box=$('updBox'),v=UPD.latest;
  b.disabled=true;b.textContent='Installing…';box.textContent='Downloading and checking files…';
  let r;try{r=await within(api('/api/update/install',{version:v}),240000)}catch(e){if(e.message==='no answer')r=null;else{box.textContent=e.message.replace(/^"|"$/g,'');b.disabled=false;b.textContent='Check for updates';b.className='';UPD=null;return}}  /* (no answer at all: follow it as a restart) */
  const tid=r&&r.restart?r.id:null;  /* (the Pico ran short of memory: it restarts, then installs first thing) */
- box.textContent=tid?'The Pico is short of memory for the download, so it is restarting to make room and then installing. This takes a few minutes.':r===null?'No answer from the Pico yet: waiting to see whether it comes back on version '+v+'…':'Installed. Restarting…';
- let done=false;for(let i=0;i<(tid?100:40)&&!done;i++){await new Promise(r=>setTimeout(r,3000));try{S=await stPoll();const u=S.update||{};
+ box.textContent=tid?'The Pico is short of memory for the download, so it is restarting to make room and then installing. This takes a few minutes (up to 10 just after a release).':r===null?'No answer from the Pico yet: waiting to see whether it comes back on version '+v+'…':'Installed. Restarting…';
+ let done=false;const end=Date.now()+(tid||r===null?720000:150000);  /* (no answer at all: maybe the restart's 202 was lost - as long) */  /* (a restart-and-install can wait up to 5 minutes for GitHub's copy of the new release, then installs and starts: 12 minutes in all, v1.3.194) */
+ while(Date.now()<end&&!done){await new Promise(r=>setTimeout(r,3000));try{S=await stPoll();const u=S.update||{};
   if(u.version===v){box.textContent='Now running version '+v+'. Reloading the page…';setTimeout(()=>location.reload(),1500);done=true}
   else if(tid&&u.last&&u.last.id===tid&&!u.last.ok){box.textContent='Update failed, nothing was changed: '+u.last.reason;render();done=true}}catch(e){}}
  if(!done)box.textContent='The Pico has not come back on version '+v+' yet. Refresh this page in a minute.';

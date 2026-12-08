@@ -179,7 +179,7 @@ s6 = {'used': [today_, 5], 'quota': [100, 0, now_ - 7200, now_ - 60]}
 T.spend(s6, today_)
 ok(s6['used'][1] == 6, "tado's refill time passed: carries on, though the same UTC day and 0 left as last heard")
 try:
-    T.spend({'used': [today_, 5], 'quota': [100, 2, now_ - 60]}, today_)
+    T.spend({'used': [today_, 5], 'quota': [100, 2, now_]}, today_)  # (now_: never yesterday's, just after midnight)
     ok(False, 'an older record (no refill time): as before, the same UTC day stops it')
 except T.Limit as ex:
     ok("when tado's day starts again" in str(ex), 'an older record (no refill time): as before, the same UTC day stops it (%s)' % ex)
