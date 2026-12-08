@@ -49,7 +49,7 @@ function series(from,to,heat){const p=[];let L=1000;for(let t=from;t<to;t+=H){co
 rawOn();
 {const norm=[9,8.5,7.5,5.5,3,1,0.3,0.4,1.5,4,6.5,8.5],now=T(2026,10,16);  /* usual degree days a day, by month */
  const rec={},fc={};const usualT=t=>{const m=new Date(t*1000).getMonth();return WX(norm[m])};function WX(dd){return ctx.WX_BASE-dd}
- for(let t=T(2026,5,1);t<now;t+=DAY){const tm=usualT(t)-(t>now-14*DAY?6:0);rec[ctx.wxKey(t)]=[tm-3,tm+3]}
+ for(let t=T(2026,5,1);t<now+DAY/2;t+=DAY){const tm=usualT(t)-(t>now-14*DAY?6:0);rec[ctx.wxKey(t)]=[tm-3,tm+3]}  /* (through today's date: stepping a day from noon reached it in London only because the October clock change moved the steps to 11:00) */
  for(let t=now;t<now+16*DAY;t+=DAY){const tm=usualT(t);fc[ctx.wxKey(t)]=[tm-3,tm+3]}  /* the forecast: back to normal */
  const h=ctx.wxHeat(rec,fc,norm);ok(typeof h==='function','wxHeat builds from 12 monthly averages');
  ok(ctx.wxHeat(rec,fc,[1,2])===null&&ctx.wxHeat(rec,fc,null)===null,'no usable averages: no weather model (built-in UK shape instead)');
@@ -242,7 +242,7 @@ rawOff();
 // A typical year given, and the real weather: a cold spell reads as a cold spell, not as this house using more
 rawOn();
 {const norm=[9,8.5,7.5,5.5,3,1,0.3,0.4,1.5,4,6.5,8.5],now=T(2026,10,20),WX=dd=>ctx.WX_BASE-dd,uT=t=>WX(norm[new Date(t*1000).getMonth()]);
- const mk=(dT,fT)=>{const rec={},fc={};for(let t=T(2026,6,1);t<now;t+=DAY){const tm=uT(t)-(t>now-28*DAY?dT:0);rec[ctx.wxKey(t)]=[tm-3,tm+3]}
+ const mk=(dT,fT)=>{const rec={},fc={};for(let t=T(2026,6,1);t<now+DAY/2;t+=DAY){const tm=uT(t)-(t>now-27.5*DAY?dT:0);  /* (by date: today and the 27 dates before it, wherever the clock changes put the steps) */rec[ctx.wxKey(t)]=[tm-3,tm+3]}
   for(let t=now;t<now+16*DAY;t+=DAY){const tm=uT(t)-fT;fc[ctx.wxKey(t)]=[tm-3,tm+3]}return [rec,fc,ctx.wxHeat(rec,fc,norm)]};
  const yr=2100,hw=0.9,heatY=(yr-hw*1.125*365)/365;
  /* the house: hot water 0.9 L/day (more in winter), heating 70% of the figure's, in the weather it really had */
@@ -323,7 +323,7 @@ const lagT=(get,t)=>{const a=get(t),b=get(t-DAY),c=get(t-2*DAY);return b==null?a
 rawOn();
 {const norm=[9,8.5,7.5,5.5,3,1,0.3,0.4,1.5,4,6.5,8.5],normw=[22,21,20,18,16,15,14,14,16,18,20,21],now=T(2026,10,16),rec={},fc={},wind={},fwind={};let sd=7;const rnd=()=>(sd=(sd*16807)%2147483647)/2147483647;
  const uw=t=>{const m=new Date(t*1000).getMonth();return normw[m]};  /* (the test's usual wind: the month's; the page blends between months, close enough for k) */
- for(let t=T(2026,5,1);t<now+16*DAY;t+=DAY){const m=new Date(t*1000).getMonth(),tm=ctx.WX_BASE-norm[m]+(rnd()-0.5)*8,k=ctx.wxKey(t);(t<now?rec:fc)[k]=[tm-3,tm+3];(t<now?wind:fwind)[k]=Math.round((uw(t)-12+rnd()*24)*10)/10}
+ for(let t=T(2026,5,1);t<now+16*DAY;t+=DAY){const m=new Date(t*1000).getMonth(),tm=ctx.WX_BASE-norm[m]+(rnd()-0.5)*8,k=ctx.wxKey(t),past=t<now+DAY/2;(past?rec:fc)[k]=[tm-3,tm+3];(past?wind:fwind)[k]=Math.round((uw(t)-12+rnd()*24)*10)/10}
  for(let d=1;d<=3;d++)fc[ctx.wxKey(now+d*DAY)]=fc[ctx.wxKey(now+4*DAY)].slice();fwind[ctx.wxKey(now+3*DAY)]=45;fwind[ctx.wxKey(now+4*DAY)]=5;  /* two forecast days alike but for the wind (and the days before them alike too: the warmth a house keeps) */
  const H0=ctx.wxHeat(rec,fc,norm,wind,fwind,normw),run=(kTrue,fw)=>{const p=[];let L=1500;for(let t=T(2026,5,1);t<now;t+=H){const k=ctx.wxKey(t),Tm=x=>{const v=rec[ctx.wxKey(x)];return v?(v[0]+v[1])/2:null},dd=Math.max(0,ctx.WX_BASE-lagT(Tm,t)+kTrue*(wind[k]-H0.wref(t)));
    L-=(0.85+0.5*dd)/24;p.push([t,L])}return ctx.analyse(p,{now,heat:ctx.wxHeat(rec,fc,norm,wind,fw||fwind,normw),wxName:'Coleraine'})};
