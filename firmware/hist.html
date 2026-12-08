@@ -1200,9 +1200,14 @@ function tiles(){
  if(!fo&&T.litres!=null&&T.litres<=reserve){$('t_ord').textContent='Now';$('t_ord2').textContent='below the reorder level';$('tl_ord').classList.add('warn')}
  renderDeliveries();costs();
  /* a fact a line (common.js howLines) */
- const hw=['Kept: a reading an hour for each tank for 2 years (about 50 KB a year)','Then one a day (about 2 KB a year)','Room for decades of history'];
+ drawHow(fo)}
+/* the how-it-works lines, and the forecast tried on the last 7 days (common.js tryBack: a second analyse(), so after the
+   page has drawn and once per load, v1.3.217) */
+let AO=null,TRY=null;
+function drawHow(fo){const hw=['Kept: a reading an hour for each tank for 2 years (about 50 KB a year)','Then one a day (about 2 KB a year)','Room for decades of history'];
  if(!fo)hw.push('Forecasts start once there are 2 days of readings','Or straight away: give the oil used in a typical year (Config → Forecast)');
- else hw.push(...howLines(A));
+ else{hw.push(...howLines(A));
+  if(!HPAGE){const g=A;if(TRY&&TRY.g===g)hw.push(...tryLines(TRY.r));else{TRY={g,r:null};setTimeout(()=>{if(g!==A)return;try{TRY.r=tryBack(P,AO,A,7)}catch(e){TRY.r=null}if(TRY.r)drawHow(hasFc(A))},60)}}  /* (once per analysis: keyed on A itself, as a new load makes a new one) */}
  factLines('how',hw)}
 
 // ---------- deliveries & costs ----------
@@ -1386,7 +1391,7 @@ async function load(){const g=++LG;FITGEN++;
   /* the Oil page's figures as the dashboard's: the tank, the burner and tado blended (analyse's o.blend) for a view of the whole house in use;
      the Heating page goes by the tank's own days (its rates are fitted to them) */
   const BD=!HPAGE&&blendFor(s0,t1.all?t1.tanks:[t1])?await heatBlend(s0):null;if(g!==LG)return;
-  const a=analyse(p1,{now:nw,reserve:t1.cfg.reserve_l??200,heat:WV&&WV.heat,wxName:WV&&WV.name,yearL:yearFor(s0,t1.all?t1.tanks.map(t=>t.mac):[mac]),blend:BD});
+  const ao={now:nw,reserve:t1.cfg.reserve_l??200,heat:WV&&WV.heat,wxName:WV&&WV.name,yearL:yearFor(s0,t1.all?t1.tanks.map(t=>t.mac):[mac]),blend:BD},a=analyse(p1,ao);AO=ao;
  if(!hasFc(a))a.fc=null;  /* no forecast line until there's a forecast */
  S=s0;now=nw;T=t1;CV=cv1;P=p1;D=d0;A=a;if(cvs){CVS=cvs;TF=tf}FITGEN++;  /* the page's data, all at once (and any capacity fit still running for the last one is dropped) */
  if(HPAGE){$('ttl').textContent='Heating';$('sub').textContent='The house: the boiler, tado and each room'+(T.all?' (oil from all tanks together)':'')}

@@ -541,6 +541,22 @@ function yearFor(st,macs){const y=st&&+st.year_l;if(!(y>0))return null;const use
 /* "if it stays like this": the order date if the weather after the 16-day forecast stays as far from the usual as the last 4 weeks were ('' when that's within 5% of the usual, or there's nothing to say) */
 function likeShown(A){const l=A&&A.like,o=A&&A.fc&&A.fc.ord;return!!(l&&l.ord!=null&&o!=null&&Math.abs(l.r-1)>=0.05&&Math.abs(l.ord-o)>=DAY)}  /* (the same date either way: earlier years or the 16-day forecast decide it, so nothing to add) */
 function likeText(A,fmt){const l=A&&A.like;if(!likeShown(A))return'';return fmt(l.ord)+' as last 4 wks'}  /* ("if it stays this cold" beside a week the month tip called milder read as a contradiction: the date is for weather as the last 4 weeks; short: it fits the line the old words did, 280-390 px, v1.3.210) */
+/* the forecast tried on the days just gone, so its figures can be checked (v1.3.217): analyse() again from only the
+   readings (and burner/tado hours) before the last n whole days, its forecast for them against what they used. With
+   their weather as it turned out: the forecast made then had only a forecast of it. null without n whole days measured
+   (a gap among them), or no forecast from before them. Linked tanks' combined readings are smoothed before the cut, so
+   their days after it move its forecast by thousandths of a litre (Codex): left. */
+function tryBack(pts,o,A,n){n=n||7;if(!A||!A.days||!o||!pts)return null;const t1=midnight(o.now||Date.now()/1000),t0=addDays(t1,-n);let a=0;
+ for(let t=t0;t<t1;t=addDays(t,1)){const v=A.days[t];if(v==null||A.gap&&A.gap[t])return null;a+=v}
+ for(const d of A.drops||[]){const t=midnight(d.t-1);if(t>=t0&&t<t1)a-=d.amt}  /* (a sudden loss, a leak or a theft, is no use the forecast should have seen: taken out, as analyse() takes it out of its fit; held out, a 100 L one made 42 L used read 142, Codex) */
+ const P0=pts.filter(p=>p[0]<t0);if(P0.length<2)return null;
+ const cut=x=>{if(!x||typeof x!=='object')return x;const r={};for(const k in x)if(+k<t0)r[k]=x[k];return r},b=o.blend?{boiler:cut(o.blend.boiler),tado:o.blend.tado?cut(o.blend.tado):null}:o.blend;
+ const A0=analyse(P0,Object.assign({},o,{now:t0,blend:b}));if(!hasFc(A0)||!A0.rate)return null;
+ let f=0;for(let t=t0;t<t1;t=addDays(t,1)){const r=A0.rate(t+DAY/2);if(!(r>=0))return null;f+=r}
+ return a>=0.5?{f,a,n,t0}:null}
+function tryLines(r){if(!r)return[];const e=r.f/r.a-1,p=Math.round(Math.abs(e)*100),L0=x=>Math.round(x).toLocaleString()+' L';  /* (each page has its own L0: common.js doesn't) */
+ return['Tried on the last '+r.n+' days, from the readings before them: ≈ '+L0(r.f)+' against '+L0(r.a)+' used ('+(p<1?'spot on':p+'% '+(e<0?'under':'over'))+')',
+  "With those days' weather as it turned out: the forecast made then only had a forecast of it"]}
 function hasFc(A){return!!(A&&A.fc&&(A.recent!=null&&A.span>=2||A.yearL>0))}
 function modeOf(c){return c&&(c.mode==='use'||c.mode==='standby'||c.mode==='off')?c.mode:c&&c.isolated?'standby':'use'}  /* (an explicit mode first: the form's settings copied from another tank carry its isolated time) */
 function holdIsolated(s,since){const t0=typeof since==='number'?since:0;let h=null,sum=0,n=0;return s.map(p=>{if(p[0]<t0)return p;if(h==null||Math.abs(p[1]-h)>REFILL_L){sum=0;n=0}sum+=p[1];n++;h=sum/n;return[p[0],h].concat(p.slice(2))})}  /* held at the running average of its readings since the last big change, so one jittery first reading can't set its level; since = when it was isolated (epoch; true = always): readings before then are left as they were */
