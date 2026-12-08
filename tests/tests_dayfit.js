@@ -2,7 +2,7 @@
 // one straight line a day through the hourly readings, joined at the midnights, never rising. No packages needed.
 const fs=require('fs'),vm=require('vm'),path=require('path');
 const ctx={};vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(path.join(__dirname,'..','firmware','common.js.html'),'utf8')+';this.analyse=analyse;this.dayFit=typeof dayFit==="function"?dayFit:null;this.midnight=midnight;this.addDays=addDays;this.combine=combine;',ctx);
+vm.runInContext(fs.readFileSync(path.join(__dirname,'..','firmware','common.js.html'),'utf8')+';this.analyse=analyse;this.dayFit=typeof dayFit==="function"?dayFit:null;this.midnight=midnight;this.addDays=addDays;this.combine=combine;this.DAY_LAM=typeof DAY_LAM==="number"?DAY_LAM:null;',ctx);
 let fails=0;const ok=(c,m)=>{console.log((c?'ok   ':'FAIL ')+m);if(!c)fails++};
 const DAY=86400,H=3600,T0=new Date(2026,10,10).getTime()/1000;  /* a midnight, well clear of a clock change */
 /* a seeded random source, so every run sees the same readings */
@@ -23,9 +23,17 @@ if(!ctx.dayFit){ok(false,'dayFit() is defined in common.js');process.exit(1)}
  ok(Math.abs(F.at(T0+3.5*DAY)-(800-28))<1e-6,'the level part-way through a day lies on the line: '+F.at(T0+3.5*DAY).toFixed(3));
  ok(F.at(T0-5*DAY)===F.k[0]&&F.at(T0+50*DAY)===F.k[F.k.length-1],'outside the readings: the end levels, never a line run on')}
 
-// 2. a day with nothing burnt between ordinary days stays (nearly) nothing: the pull toward its neighbours is light
+// 2. a day with nothing burnt between ordinary days still stands out as by far the lowest (v1.3.195: DAY_LAM 1, the pull
+// toward its neighbours stronger than 0.2 was - a day off now reads about 2 L, its neighbours about 6.6, the total kept;
+// the trade for days out by a fifth less on a real house)
 {const use=[8,8,8,0,8,8,8],A=ctx.analyse(house(use),{now:T0+7*DAY}),u=days(A,6);
- ok(Math.abs(u[3])<1&&Math.abs(u[2]-8)<0.8&&Math.abs(u[4]-8)<0.8&&Math.abs(u.reduce((a,b)=>a+b,0)-40)<0.5,'8,8,8,0,8,8 reads '+u.map(x=>x.toFixed(2)).join(' '))}
+ ok(u[3]<2.5&&u[3]<u[2]/2.5&&u[3]<u[4]/2.5&&Math.abs(u[2]-8)<1.6&&Math.abs(u[4]-8)<1.6&&Math.abs(u.reduce((a,b)=>a+b,0)-40)<0.5,'8,8,8,0,8,8 reads '+u.map(x=>x.toFixed(2)).join(' '))}
+// 2b. what the stronger pull buys: steadier use (8 +- 1.3 L) read through the monitor's noise, with a whole day's readings
+// sitting high or low together as real tanks' do - a day out by less than at 0.2
+{const e={},R0=rnd(77);for(const lam of [0.2,1]){e[lam]=[];for(let seed=1;seed<=20;seed++){const R=rnd(seed*13),use=Array.from({length:21},()=>Math.max(0,8+1.3*R.g()));
+   const p=house(use,{sd:3.4,step:5,seed:seed+40});let d0=-1,sh=0;for(const q of p){const d=Math.floor((q[0]-T0)/DAY);if(d!==d0){d0=d;sh=1.5*R0.g()}q[1]=Math.round((q[1]+sh)/5)*5}
+   const F=ctx.dayFit(p.map(x=>x[0]),p.map(x=>x[1]),lam);for(let d=1;d<20;d++)e[lam].push((F.k[d]-F.k[d+1])-use[d])}}
+ ok(ctx.DAY_LAM===1&&rms(e[1])<rms(e[0.2])*0.85,'steadier use, day-long shifts: a day out by '+rms(e[1]).toFixed(2)+' L at DAY_LAM, '+rms(e[0.2]).toFixed(2)+' at 0.2')}
 
 // 3. never rises: a tank nobody draws from, read with the monitor's noise in 5 L steps
 {const p=house(Array(14).fill(0),{sd:3.4,step:5,seed:3}),A=ctx.analyse(p,{now:T0+14*DAY}),u=days(A,13);

@@ -158,7 +158,7 @@ function falls(y){const b=[];for(const v of y){b.push([v,1]);while(b.length>1&&b
  const o=[];for(const[s,n]of b)for(let i=0;i<n;i++)o.push(s/n);return o}
 /* The level the daily figures come from (v1.3.49): one straight line a day through the readings (ts: times, oldest first;
    ys: litres), the lines joined at the midnights, never rising (a day's use is 0 or more), each day's use pulled a
-   little toward its neighbours' (lam; 0.2 = light: a day nothing was burnt still reads next to nothing). Least squares,
+   little toward its neighbours' (lam: DAY_LAM, light enough that a day nothing was burnt still reads next to nothing). Least squares,
    so every reading of a day counts toward that day's figure: a monitor reads in 5 mm steps with about +-3.5 mm of noise
    on each reading, and a level that only falls (falls(), used until v1.3.48) booked a whole step to whichever day it was
    crossed on and nothing to a day spent inside one (Stu's and Conor's 1 Dec 2026 both read 0.0 L; this: 1.3 and 5.0).
@@ -167,6 +167,12 @@ function falls(y){const b=[];for(const v of y){b.push([v,1]);while(b.length>1&&b
    How: the levels at the midnights are the unknowns (5 in a row at most meet in the sums, so each solve is one pass);
    days that would rise are held level with the day before and the rest solved again, and a held day is let go when
    holding it no longer helps, until nothing changes (a block principal pivoting, one at a time if it stops gaining). */
+/* how much a day's use is pulled toward its neighbours' (dayFit's lam): 1 since v1.3.195, 0.2 before. Measured
+   against a boiler's real firing (Stu's house, 122 days: a day out by 1.53 L at 1, 1.96 at 0.2) and on made-up houses:
+   no worse than 0.2 when use swings a lot from day to day (8 +- 3 L: 1.32 against 1.31), better when it's steadier
+   (8 +- 1.3 L: 0.90 against 1.27) and when a whole day's readings sit high or low together, as real tanks' do (1.63
+   against 2.15). Stronger still (5) did better on the real house but worse on the swinging one (1.80). */
+const DAY_LAM=1;
 function dayFit(ts,ys,lam){const n=ts.length,m=[midnight(ts[0])];while(m[m.length-1]<ts[n-1]||m.length<2)m.push(addDays(m[m.length-1],1));
  const D=m.length,y0=ys[0],F=()=>new Float64Array(D),h0=F(),h1=F(),h2=F(),g=F(),k=F();
  for(let i=0,d=0;i<n;i++){while(d<D-2&&ts[i]>=m[d+1])d++;const f=Math.min(1,Math.max(0,(ts[i]-m[d])/(m[d+1]-m[d]))),e=1-f,y=ys[i]-y0;
@@ -235,7 +241,7 @@ function analyse(pts,o){
  const yf=adj.map((v,k)=>v+dOff[k]),md=yf.map((_,k)=>{const a=[];for(let j=k;j>=0&&pts[k][0]-pts[j][0]<=3*H;j--)a.push(yf[j]);for(let j=k+1;j<n&&pts[j][0]-pts[k][0]<=3*H;j++)a.push(yf[j]);return med(a)});
  const hr=falls(md);out.hrs=pts.map((p,k)=>[p[0],hr[k]-dOff[k]]);
  /* (lv: the fitted level at t, k the last reading at or before it; never the line run on before the first reading or past the last) */
- const DF=dayFit(pts.map(p=>p[0]),yf.map((v,k)=>Math.abs(v-md[k])>REFILL_L?md[k]:v),0.2),lv=(t,k)=>DF.at(Math.min(pts[n-1][0],Math.max(pts[0][0],t)))-dOff[Math.max(0,k)],sm=pts.map((p,k)=>lv(p[0],k));
+ const DF=dayFit(pts.map(p=>p[0]),yf.map((v,k)=>Math.abs(v-md[k])>REFILL_L?md[k]:v),DAY_LAM),lv=(t,k)=>DF.at(Math.min(pts[n-1][0],Math.max(pts[0][0],t)))-dOff[Math.max(0,k)],sm=pts.map((p,k)=>lv(p[0],k));
  out.adj=pts.map((p,k)=>[p[0],sm[k]]);out.fit=pts.map((p,k)=>[p[0],sm[k]-(adj[k]-L[k])]);
  const at=t=>{let lo=0,hi=n-1;while(lo<hi){const m=(lo+hi)>>1;if(pts[m][0]<t)lo=m+1;else hi=m}
   if(pts[lo][0]<t)lo=n;  // t is after the last reading

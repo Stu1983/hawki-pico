@@ -59,7 +59,8 @@ ok(ctx.useRate(tank,{},days)===null&&ctx.useRate(tank,Object.fromEntries(days.sl
  const tnow=pts[pts.length-1][0]+H,A0=ctx.analyse(pts,{now:tnow}),A1=ctx.analyse(pts,{now:tnow,blend:{boiler:fh,tado:ah}});
  const cmp=A=>{let s=0,n=0;for(const t in A.days){if(tru[t]==null)continue;s+=(A.days[t]-tru[t])**2;n++}return Math.sqrt(s/n)};
  ok(A1.blend&&A1.blend.days>100,'blended: '+(A1.blend&&A1.blend.days)+' days, weights tank '+Math.round(A1.blend.w.tank*100)+'%, burner '+Math.round(A1.blend.w.boiler*100)+'% (tado the witness)');
- ok(cmp(A1)<cmp(A0)*0.7,'the daily figures closer to the truth: '+cmp(A1).toFixed(2)+' L a day against the tank\'s own '+cmp(A0).toFixed(2));
+ ok(cmp(A1)<cmp(A0)*0.85&&cmp(A1)<0.65,'the daily figures closer to the truth: '+cmp(A1).toFixed(2)+' L a day against the tank\'s own '+cmp(A0).toFixed(2));
+ ok(cmp(A0)<0.9,'...and the tank\'s own closer than it was before v1.3.195 (DAY_LAM 1; 1.08 at 0.2): '+cmp(A0).toFixed(2));
  ok(A1.tankDays&&Object.keys(A1.tankDays).every(t=>A1.tankDays[t]===A0.days[t]),'the tank\'s own days kept (tankDays), as without the blend');
  const sum=m=>Object.keys(m).filter(t=>tru[t]!=null).reduce((s,t)=>s+m[t],0);
  ok(Math.abs(sum(A1.days)-sum(A0.days))/sum(A0.days)<0.03,'the long run still the tank\'s: '+sum(A1.days).toFixed(0)+' L against '+sum(A0.days).toFixed(0));
