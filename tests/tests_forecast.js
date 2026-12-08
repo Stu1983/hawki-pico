@@ -103,12 +103,20 @@ function series(from,to,heat){const p=[];let L=1000;for(let t=from;t<to;t+=H){co
  /* a house: hot water 0.9 L/day in August (more in winter), and the rest of 2,100 L a year on heating; under(f) = that heating x f */
  const hwD=t=>0.9*ctx.hwShape(t),heatD=t=>(2100-0.9*1.125*365)/365*ctx.heatShape(t),curve=t=>hwD(t)+heatD(t),summer=t=>{const m=new Date(t*1000).getMonth();return m>=5&&m<=7},under=f=>t=>hwD(t)+(summer(t)?0:f*heatD(t)),  /* (heating off June to August, so August is hot water alone) */plain=t=>2100/365*(0.15*ctx.hwShape(t)/1.125+0.85*ctx.heatShape(t));
  const run=(from,to,f)=>{const p=[];let L=9000;for(let t=from;t<=to;t+=H){L-=f(t)/24;p.push([t,L])}return p};
+ /* v1.3.205: how the house is running NOW - its last 21 days - not the season's average: 60% of the figure's heating until
+    a month ago, 90% since: the forecast follows the 90% (the season's 69% made the rest of December 30% under an average
+    year beside a first week 15% under, Stu 8 Dec 2026); too few recent heating days: the whole season, as before */
+ {const now=T(2026,11,8),sw=now-30*DAY,f=t=>t<sw?under(0.6)(t):under(0.9)(t),A=ctx.analyse(run(T(2026,7,6),now,f),{now,yearL:2100});
+  const nxt=t=>A.rate(t)/under(0.9)(t);
+  ok(Math.abs(A.kS-0.9)<0.04&&A.kSDays<=21&&Math.abs(nxt(now+10*DAY)-1)<0.05,'heating up from 60% to 90% of the figure a month ago: the forecast goes by the 90% ('+Math.round(A.kS*100)+'% over '+A.kSDays+' days; next week '+Math.round(nxt(now+10*DAY)*100)+'% of that house)');
+  const n2=T(2026,9,28),B=ctx.analyse(run(T(2026,7,6),n2,t=>under(0.7)(t)),{now:n2,yearL:2100});
+  ok(B.kSDays>=14&&Math.abs(B.kS-0.7)<0.04,'late October, three weeks of heating: the same 70% (the window is the season so far) ('+Math.round(B.kS*100)+'% over '+B.kSDays+' days)')}
  {const now=T(2026,10,18),A=ctx.analyse(run(T(2026,7,6),now,t=>under(0.8)(t)),{now,yearL:2100}),A0=ctx.analyse(run(T(2026,7,6),now,t=>under(0.8)(t)),{now});
-  ok(Math.abs(A.kS-0.8)<0.03&&A.kSHw&&Math.abs(A.hw.perDay-0.9)<0.05&&A.kSDays>40&&A.kSDays<70,'hot water measured in August (0.9 L/day), heating a fifth under the figure since: '+Math.round(A.kS*100)+'% over '+A.kSDays+' days');
+  ok(Math.abs(A.kS-0.8)<0.03&&A.kSHw&&Math.abs(A.hw.perDay-0.9)<0.05&&A.kSDays>=14&&A.kSDays<=21,'hot water measured in August (0.9 L/day), heating a fifth under the figure since: '+Math.round(A.kS*100)+'% over '+A.kSDays+' days');
   const jan=monthSum(A.rate,2027,0),fig=monthSum(curve,2027,0);
   ok(Math.abs(jan-monthSum(under(0.8),2027,0))<8&&jan<0.83*fig,'January: your hot water as it is + four fifths of the figure\'s heating: '+Math.round(jan)+' L (figure '+Math.round(fig)+')');
   ok(Math.abs(monthSum(A.avg,2027,0)-fig)<2&&A.avgSrc(J(2027))==='given','the average-year line is the figure itself: '+Math.round(monthSum(A.avg,2027,0)));
-  ok(/Last year stands in.*2,100 L.*hot water is your own: 0\.9\d L\/day.*heating is scaled.*(79|80|81)% over the \d+ days of the heating season so far/.test(ctx.howText(A)),'and the words say so: '+ctx.howText(A).slice(0,150))}
+  ok(/Last year stands in.*2,100 L.*hot water is your own: 0\.9\d L\/day.*heating is scaled.*(79|80|81)% over the last \d+ heating days/.test(ctx.howText(A)),'and the words say so: '+ctx.howText(A).slice(0,150))}
  {const now=T(2026,7,16),A=ctx.analyse(run(T(2026,7,6),now,t=>0.5*curve(t)),{now,yearL:2100});
   ok(A.kS===1&&!A.kSHw&&Math.abs(A.rate(J(2027))-plain(J(2027)))<0.01,'under 14 days of readings: the figure as it is ('+A.rate(J(2027)).toFixed(1)+' L/day in January)')}
  {const now=T(2026,10,18),A=ctx.analyse(run(T(2026,7,6),now,under(0.1)),{now,yearL:2100});
@@ -269,7 +277,7 @@ function series(from,to,heat){const p=[];let L=1000;for(let t=from;t<to;t+=H){co
   const W={...A,wxFig:'Coleraine',wxW:1,wxh:true,wind:{k:0.2,wnow:18,n:58},kSHw:true,kSHwCap:false,hw:{perDay:0.93},kSDays:65,kS:0.68},LW=ctx.howLines(W);
   ok(LW.length>=7&&LW.every(x=>x.length<=112)&&LW.join('. ')+'.'===ctx.howText(W),'with weather, wind and hot water: '+LW.length+' lines, the longest '+Math.max(...LW.map(x=>x.length))+' characters');
   ok(LW.some(x=>/^It is spread over the year by Coleraine's weather$/.test(x))&&LW.some(x=>/^Each 10 km\/h of wind over the usual for the time of year \(about 18 km\/h now\) counts like 2\.0 °C colder$/.test(x))&&LW.some(x=>/^Fitted to its last 58 heating days$/.test(x))&&LW.some(x=>/^It takes each day so far as it really was, then the 16-day forecast/.test(x)),'the weather and the wind each on lines of their own');
-  const N={...A,wxFig:null,kSHw:false,kSDays:20,kS:0.9},LN=ctx.howLines(N);ok(LN.some(x=>/^It is scaled by how you are running against it: 90% over the 20 days/.test(x))&&!/, and it is/.test(ctx.howText(N)),'no hot water of your own measured: "It is scaled…" a sentence of its own');
+  const N={...A,wxFig:null,kSHw:false,kSDays:20,kS:0.9},LN=ctx.howLines(N);ok(LN.some(x=>/^It is scaled by how you are running against it: 90% over the last 20 heating days/.test(x))&&!/, and it is/.test(ctx.howText(N)),'no hot water of your own measured: "It is scaled…" a sentence of its own');
   ok(L.every(x=>x.length<=112)&&LB.every(x=>x.length<=112),'the plain cases too')}
 // the forecast by month across the autumn clock change: each date once (86400 s steps counted 25 Oct twice, Codex 2026-12-08)
 {const now=new Date(2026,9,24,1,0).getTime()/1000,A=ctx.analyse(series(T(2026,7,1),now,6),{now});  /* (the last reading at 00:00 on 24 Oct) */
