@@ -95,6 +95,7 @@ const HW_MEAN=1+MAINS/2;  // hwShape averaged over a year
 // outside temperature - recorded, else forecast (next 16 days), else the usual for the time of year (the
 // Pico's 10-year monthly averages) - divided by the usual year's average, so like heatShape it averages 1.
 const WX_BASE=13.5;  // same as weather.py BASE
+const WX_LAG=[0.5,0.3,0.2];  // a day's heating: its own weather, the day before's, the one before that (see wxHeat)
 const wxKey=t=>{const d=new Date(t*1000);return d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate()};
 function wxParse(buf){const v=new DataView(buf),m={};
  for(let i=0;i+6<=buf.byteLength;i+=6){const lo=v.getInt16(i+2,true);if(lo===-32768)continue;const d=new Date((946684800+v.getUint16(i,true)*86400)*1000);
@@ -117,8 +118,10 @@ function wxHeat(rec,fc,norm,wind,fwind,normw){if(!Array.isArray(norm)||norm.leng
  const usual=t=>blend12(norm,t);
  let yr=0;for(let i=0;i<365;i++)yr+=usual(Date.UTC(2023,0,1,12)/1000+i*DAY);yr/=365;
  if(!(yr>0.3))return null;  /* somewhere that barely needs heating: the built-in shape is as good */
- const make=kw=>{const h=t=>{const k=wxKey(t),v=rec[k]||fc[k],w=kw?wOf(t):null;return (v?Math.max(0,WX_BASE-(v[0]+v[1])/2+(w!=null?kw*(w-wref(t)):0)):usual(t))/yr};
-  h.has=t=>!!(rec[wxKey(t)]||fc[wxKey(t)]);h.usual=t=>usual(t)/yr;  /* (the usual year only: for the average-year line) */
+ const tOf=t=>{const v=rec[wxKey(t)]||fc[wxKey(t)];return v?(v[0]+v[1])/2:null},back=(t,n)=>{const d=new Date(t*1000);return new Date(d.getFullYear(),d.getMonth(),d.getDate()-n,12).getTime()/1000};  /* (the day before by the calendar, at noon: t-DAY at midnight across a clock change found the same day or skipped one, Codex) */  /* a house keeps its warmth (and its cold) for a day or two: a day's heating goes half by its own temperature, 0.3 by the day before's and 0.2 by the one before that (WX_LAG; a day before the weather starts, or missing, counts as the nearer one). Wind is the day's own: draughts don't wait. On Stu's readings the next day's error over every cut-off from 20 Oct fell 19.4 -> 15.0%, 3 days 15.2 -> 12.1%, 7 days 10.8 -> 8.9%, 14 days level (10.4/10.5%); a day's litres against its own weather alone fitted 1.79 L out, with the lag 1.34 (v1.3.211). The usual weather's own year is unchanged by it: an average of averages. */
+ const usualL=t=>WX_LAG[0]*usual(t)+WX_LAG[1]*usual(back(t,1))+WX_LAG[2]*usual(back(t,2));  /* (the usual weather kept the same way: a day exactly as usual, and the days before it too, counts as usual, Codex) */
+ const make=kw=>{const h=t=>{const T0=tOf(t);if(T0==null)return usualL(t)/yr;const T1=tOf(back(t,1))??T0,T2=tOf(back(t,2))??T1,Tl=WX_LAG[0]*T0+WX_LAG[1]*T1+WX_LAG[2]*T2,w=kw?wOf(t):null;return Math.max(0,WX_BASE-Tl+(w!=null?kw*(w-wref(t)):0))/yr};  /* (a day before missing: the nearer one stands in, so the weights stay 0.5/0.3/0.2; the first day with weather is its own, Codex) */
+  h.has=t=>!!(rec[wxKey(t)]||fc[wxKey(t)]);h.usual=t=>usualL(t)/yr;  /* (the usual year only: for the average-year line) */
   h.k=kw;h.yr=yr;h.wref=wref;h.wind=wOf;if(wref)h.withWind=make;return h};
  return make(0)}
 /* how much colder a windy day is for this house: k (C per km/h) from 0 to 0.4, the one that best fits litres a day as a straight
@@ -462,7 +465,9 @@ function analyse(pts,o){
  return out}
 
 // Words for the forecast method, shared by both pages.
-function howText(A){return howText0(A)+windHow(A)+likeHow(A)}
+function howText(A){return howText0(A)+lagHow(A)+windHow(A)+likeHow(A)}
+/* the warmth a house keeps (v1.3.211): said wherever the weather is used, so a mild day after a cold spell needing more than its own weather is explained */
+function lagHow(A){return A&&A.wxh?' A house keeps its warmth for a day or two. So each day counts half its own temperature, half the 2 days before.':''}
 /* the same words a fact a line: split where a sentence ends and the next begins with a capital; the place name is kept whole ("St. Albans") */
 function howLines(A){const nm=A&&A.wxFig,K='\u0001';let t=howText(A);if(nm)t=t.split(nm).join(K);
  return t.replace(/\. (?=[A-Z\u0001])/g,'.\n').split('\n').map(x=>(nm?x.split(K).join(nm):x).trim().replace(/\.$/,'')).filter(Boolean)}
