@@ -1064,6 +1064,14 @@ def kinds_file(d='.'):
     return True
 
 
+def first_day(name=HFILE):
+    """The house hours' first day (UTC days since 2000-01-01, as dayblk keys them from the hours and weather.day_of counts;
+    block headers only), or None."""
+    import dayblk
+    ix = dayblk._index(name, HMAG, HSIZE)
+    return min(ix[0]) if ix and len(ix[0]) else None
+
+
 def house(name=HFILE):
     """{hour: (seconds asking, seconds any call)} (to the minute)."""
     import dayblk

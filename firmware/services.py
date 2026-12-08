@@ -105,12 +105,18 @@ def first_heat():
     # Assistant's history), and their weather lets the page put that time, last spring say, to the weather it really had
     # (v1.3.212). Read afresh each archive pass (once a day once the weather is filled in; the file read through, 0.24 s on
     # Stu's 293 days), as the burner's back-fill keeps reaching further back. A record years old still only pulls the weather
-    # back 10 years, as the tanks' readings do. (tado's hours: no further back on Stu's, and 0.64 s.)
-    try:
-        return boiler.first_day()
-    except Exception as ex:
-        print('first_heat', repr(ex))
-        return None
+    # back 10 years, as the tanks' readings do. And tado's house hours, which can reach further back again (Stu's from
+    # 30 Sep 2025, the burner's from 18 Feb 2026: last winter, for the page to put to its weather; 0.28 s, v1.3.218).
+    best = None
+    for m in (boiler, tado):
+        try:
+            d = m.first_day() if m else None
+        except Exception as ex:
+            print('first_heat', repr(ex))
+            d = None
+        if d is not None and (best is None or d < best):
+            best = d
+    return best
 
 
 def first_reading():

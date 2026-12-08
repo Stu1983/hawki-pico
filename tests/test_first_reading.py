@@ -31,11 +31,13 @@ class Calls:
         return self.v
 
 
-def setup(bday, berr=None):
+def setup(bday, berr=None, tday=None, terr=None):
     services.cfg = {'tanks': {'aa': {}}}
     services.hist_name = lambda mac: hist
     services.boiler = type('B', (), {})()
     services.boiler.first_day = Calls(bday, berr)
+    services.tado = type('T', (), {})()
+    services.tado.first_day = Calls(tday, terr)
 
 
 setup(None)
@@ -51,4 +53,18 @@ ok(services.first_reading() == D + 9500 * 86400, 'the burner\'s back-fill reachi
 services.hist_name = lambda mac: os.path.join(tmp, 'none.bin')
 setup(None); services.hist_name = lambda mac: os.path.join(tmp, 'none.bin')
 ok(services.first_reading() is None, 'nothing at all: None (the weather then goes back 30 days, as before)')
+setup(9545, tday=9404)
+ok(services.first_reading() == D + 9404 * 86400, 'tado\'s house hours from 30 Sep 2025, before the burner\'s: the weather back to then (v1.3.218)')
+setup(None, tday=9404)
+ok(services.first_reading() == D + 9404 * 86400, 'tado alone (no burner): its first day')
+setup(9545, tday=9404, terr=OSError(5))
+ok(services.first_reading() == D + 9545 * 86400, 'tado\'s file unreadable: the burner\'s day, no error')
+setup(9545, tday=9600)
+ok(services.first_reading() == D + 9545 * 86400, 'tado starting later than the burner: the burner\'s')
+services.tado = None
+ok(services.first_reading() == D + 9545 * 86400, 'no tado module: the burner\'s, no error')
+import dayblk, tado
+hn = os.path.join(tmp, 'tadoh.bin')
+dayblk.append(hn, tado.HMAG, tado.HSIZE, {(10957 + 9405) * 24 + 7: b'\x03\x04', (10957 + 9404) * 24 + 5: b'\x01\x02'})
+ok(tado.first_day(hn) == 9404 and tado.first_day(os.path.join(tmp, 'none.bin')) is None, 'tado.first_day: the house hours\' first day from the block headers; None without the file')
 sys.exit(1 if fails else 0)
