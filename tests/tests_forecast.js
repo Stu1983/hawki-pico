@@ -2,8 +2,9 @@
 const fs=require('fs'),vm=require('vm'),path=require('path');
 const ctx={};vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(path.join(__dirname,'..','firmware','common.js.html'),'utf8')+';this.analyse=analyse;this.hwShape=hwShape;this.heatShape=heatShape;this.wxHeat=wxHeat;this.windFit=windFit;this.wxParseW=wxParseW;this.wxKey=wxKey;this.WX_BASE=WX_BASE;this.WX_LAG=WX_LAG;this.burnerLine=burnerLine;this.burnerHow=burnerHow;this.tryBack=tryBack;this.tryLines=tryLines;this.howText=howText;this.howLines=howLines;this.likeText=likeText;this.hasFc=hasFc;this.yearFor=yearFor;this.fcBody=fcBody;this.combine=combine;this.holdIsolated=holdIsolated;this.flatten=flatten;',ctx);
-/* the synthetic houses below heat exactly by the degree days: the damping toward the usual (WX_G, v1.3.219) off for them, and tested on its own at the end */
-vm.runInContext('WX_G=1',ctx);const setG=g=>vm.runInContext('WX_G='+g,ctx);
+/* the suite runs at the production damping toward the usual (WX_G, v1.3.219); the few synthetic houses that heat exactly
+   by the raw degree days (and the raw weather's own arithmetic: the lag) switch it off for their block, rawOn()..rawOff() */
+const G0=vm.runInContext('WX_G',ctx),setG=g=>vm.runInContext('WX_G='+g,ctx),rawOn=()=>setG(1),rawOff=()=>setG(G0);
 let fails=0;const ok=(c,m)=>{console.log((c?'ok   ':'FAIL ')+m);if(!c)fails++};
 const DAY=86400,H=3600,T=(y,m,d)=>new Date(y,m,d,12).getTime()/1000;
 // a household: hot water 0.85 L/day in August (+25 % in Feb), heating only Sep-May
@@ -45,6 +46,7 @@ function series(from,to,heat){const p=[];let L=1000;for(let t=from;t<to;t+=H){co
  ok(Math.abs(A.rate(tt)/want-1)<0.08,'April forecast '+A.rate(tt).toFixed(2)+' vs this year\'s rate '+want.toFixed(2)+' L/day');
  ok(A.fc&&A.fc.dry>t1,'one forecast, no extra margin added')}
 // 8. heating follows the real weather: a fortnight 6 C colder than usual just before 'now'
+rawOn();
 {const norm=[9,8.5,7.5,5.5,3,1,0.3,0.4,1.5,4,6.5,8.5],now=T(2026,10,16);  /* usual degree days a day, by month */
  const rec={},fc={};const usualT=t=>{const m=new Date(t*1000).getMonth();return WX(norm[m])};function WX(dd){return ctx.WX_BASE-dd}
  for(let t=T(2026,5,1);t<now;t+=DAY){const tm=usualT(t)-(t>now-14*DAY?6:0);rec[ctx.wxKey(t)]=[tm-3,tm+3]}
@@ -62,6 +64,7 @@ function series(from,to,heat){const p=[];let L=1000;for(let t=from;t<to;t+=H){co
  ok(Math.abs(A.rate(t5)/w5-1)<0.15,'next week follows the forecast: '+A.rate(t5).toFixed(2)+' vs '+w5.toFixed(2));
  ok(/Coleraine's weather: the 16-day forecast/.test(ctx.howText(A))&&/typical UK year/.test(ctx.howText(B)),'the words name the source: '+ctx.howText(A).slice(0,160))}
 // 9. recent days missing their weather: the fit would be skewed, so the built-in shape is used instead
+rawOff();
 {const norm=[9,8.5,7.5,5.5,3,1,0.3,0.4,1.5,4,6.5,8.5],now=T(2026,10,16),rec={},fc={};
  for(let t=T(2026,5,1);t<now-7*DAY;t+=DAY)rec[ctx.wxKey(t)]=[2,8];
  const p=[];let L=900;for(let t=T(2026,5,1);t<now;t+=H){L-=3/24;p.push([t,L])}
@@ -237,6 +240,7 @@ function series(from,to,heat){const p=[];let L=1000;for(let t=from;t<to;t+=H){co
  ok(/used as it is/.test(ctx.howText(A))&&!/NaN|undefined/.test(ctx.howText(A)),'...and says it is the figure as given: '+ctx.howText(A).slice(0,90)+'…');
  ok(!ctx.hasFc(A0)&&!A0.fc,'no figure given: no forecast until 2 days of readings, as before')}
 // A typical year given, and the real weather: a cold spell reads as a cold spell, not as this house using more
+rawOn();
 {const norm=[9,8.5,7.5,5.5,3,1,0.3,0.4,1.5,4,6.5,8.5],now=T(2026,10,20),WX=dd=>ctx.WX_BASE-dd,uT=t=>WX(norm[new Date(t*1000).getMonth()]);
  const mk=(dT,fT)=>{const rec={},fc={};for(let t=T(2026,6,1);t<now;t+=DAY){const tm=uT(t)-(t>now-28*DAY?dT:0);rec[ctx.wxKey(t)]=[tm-3,tm+3]}
   for(let t=now;t<now+16*DAY;t+=DAY){const tm=uT(t)-fT;fc[ctx.wxKey(t)]=[tm-3,tm+3]}return [rec,fc,ctx.wxHeat(rec,fc,norm)]};
@@ -262,10 +266,12 @@ function series(from,to,heat){const p=[];let L=1000;for(let t=from;t<to;t+=H){co
  ok(Math.abs(A.like.seen-1.6)<0.15&&/(5\d|6\d)% colder than usual/.test(ctx.howText(A)),'the words give the weeks as they were ('+Math.round((A.like.seen-1)*100)+'%), not the 50% cap the date uses');
  {const L2={fc:{ord:1},like:{r:1.3,seen:1.3,ord:1}};ok(ctx.likeText(L2,String)===''&&!/second date/.test(ctx.howText(Object.assign({},A,L2))),'the same date either way: no second date, and the words don\'t mention one')}
  ok(/\d+% colder than usual, needing that much more heating\. The second date/.test(ctx.howText(A))&&/^.+ as last 4 wks$/.test(ctx.likeText(A,String)),'the words: '+ctx.likeText(A,()=>'D')+' / '+ctx.howText(A).slice(-150));
+ rawOff();  /* (the rest of this block needs no raw weather: the summer case at the production damping, Codex) */
  {const nowS=T(2026,6,25),rec={},fc={};for(let t=T(2026,4,1);t<nowS;t+=DAY){const tm=uT(t)-5;rec[ctx.wxKey(t)]=[tm-3,tm+3]}const hS=ctx.wxHeat(rec,fc,norm);
   const p=[];let L=1500;for(let t=T(2026,4,1);t<=nowS;t+=H){L-=1/24;p.push([t,L])}const S=ctx.analyse(p,{now:nowS,heat:hS,yearL:yr,reserve:200});
   ok(S.like==null&&ctx.likeText(S,String)==='','a cold July: no "if it stays this cold" outside the heating season')}}
 // weather only for the last few weeks (a new place, or a gap): the weather's way blends in from 14 to 28 days of it, no jump
+rawOff();
 {const norm=Array(12).fill(5),run=(end,from)=>{const rec={},fc={};for(let t=from;t<end;t+=DAY)rec[ctx.wxKey(t)]=[3.5,3.5];for(let t=end;t<end+16*DAY;t+=DAY)fc[ctx.wxKey(t)]=[3.5,3.5];
   const p=[];let L=800+6*45;for(let t=end-45*DAY;t<=end;t+=H){L-=6/24;p.push([t,L])}return ctx.analyse(p,{now:end,heat:ctx.wxHeat(rec,fc,norm),wxName:'X',yearL:2100,reserve:200})};
  const from=T(2026,9,31);let prev=null,worst=0,wks=0;for(let d=0;d<20;d++){const e=T(2026,10,8)+d*DAY,A=run(e,from),o=A.fc.ord;if(prev!=null){worst=Math.max(worst,Math.abs(A.kS-prev[0]));wks=Math.max(wks,Math.abs((o-prev[1])/DAY))}prev=[A.kS,o]}
@@ -314,6 +320,7 @@ function series(from,to,heat){const p=[];let L=1000;for(let t=from;t<to;t+=H){co
 // 12. wind: a house that loses heat faster on windy days (each km/h over the usual counts as 0.25 C colder); like a real house it keeps
 //     its warmth a day or two (WX_LAG: its heating goes by that much of the days before's temperature), the wind counting on the day
 const lagT=(get,t)=>{const a=get(t),b=get(t-DAY),c=get(t-2*DAY);return b==null?a:c==null?ctx.WX_LAG[0]*a+(1-ctx.WX_LAG[0])*b:ctx.WX_LAG[0]*a+ctx.WX_LAG[1]*b+ctx.WX_LAG[2]*c};
+rawOn();
 {const norm=[9,8.5,7.5,5.5,3,1,0.3,0.4,1.5,4,6.5,8.5],normw=[22,21,20,18,16,15,14,14,16,18,20,21],now=T(2026,10,16),rec={},fc={},wind={},fwind={};let sd=7;const rnd=()=>(sd=(sd*16807)%2147483647)/2147483647;
  const uw=t=>{const m=new Date(t*1000).getMonth();return normw[m]};  /* (the test's usual wind: the month's; the page blends between months, close enough for k) */
  for(let t=T(2026,5,1);t<now+16*DAY;t+=DAY){const m=new Date(t*1000).getMonth(),tm=ctx.WX_BASE-norm[m]+(rnd()-0.5)*8,k=ctx.wxKey(t);(t<now?rec:fc)[k]=[tm-3,tm+3];(t<now?wind:fwind)[k]=Math.round((uw(t)-12+rnd()*24)*10)/10}
@@ -336,12 +343,14 @@ const lagT=(get,t)=>{const a=get(t),b=get(t-DAY),c=get(t-2*DAY);return b==null?a
  const b=new ArrayBuffer(8),v=new DataView(b);v.setUint16(0,9800,true);v.setUint16(2,234,true);v.setUint16(4,9801,true);v.setUint16(6,65535,true);
  const pw=ctx.wxParseW(b);ok(Object.keys(pw).length===1&&Object.values(pw)[0]===23.4,'wind file: km/h x10, 65535 = none')}
 // 13. a clock change: the 23-hour day in March is a whole day for the wind fit
+rawOff();
 {const norm=Array(12).fill(10),normw=Array(12).fill(20),rec={},wind={},days={},gap={};
  const tmOf=x=>{const v=rec[ctx.wxKey(x)];return v?v[0]:null};for(let i=0;i<28;i++){const t=new Date(2026,2,2+i).getTime()/1000,k=ctx.wxKey(t+DAY/2),tm=3+i%5;rec[k]=[tm,tm];wind[k]=i%2?30:10}
  for(let i=0;i<28;i++){const t=new Date(2026,2,2+i).getTime()/1000,k=ctx.wxKey(t+DAY/2);days[t]=2+ctx.WX_BASE-lagT(tmOf,t+DAY/2)+0.2*(wind[k]-20)}  /* (the house keeps its warmth as the model says, v1.3.211) */
  const h=ctx.wxHeat(rec,{},norm,wind,{},normw),f=ctx.windFit(days,gap,h,new Date(2026,2,30).getTime()/1000);
  ok(f.n===28&&Math.abs(f.k-0.2)<0.021,'28 days across the spring clock change all count: '+f.n+' days, k '+f.k)}
 // 13b. a house keeps its warmth (v1.3.211): a mild day after a cold spell needs more than after mild days; the first day with weather, and the usual weather past the forecast, as they were
+rawOn();
 {const norm=Array(12).fill(6),now=T(2026,11,10),mid=d=>T(2026,11,d)+DAY/2,mk=temps=>{const rec={};temps.forEach((v,i)=>rec[ctx.wxKey(mid(1+i))]=[v,v]);return ctx.wxHeat(rec,{},norm)};
  const cold=mk([0,0,10]),mild=mk([10,10,10]),one=mk([4]),B=ctx.WX_BASE,yr=cold.yr;
  ok(Math.abs(cold(mid(3))*yr-(B-(0.5*10+0.3*0+0.2*0)))<1e-9&&Math.abs(mild(mid(3))*yr-(B-10))<1e-9,'a mild day after two cold ones counts as '+(cold(mid(3))*yr).toFixed(2)+' degree days, after mild ones '+(mild(mid(3))*yr).toFixed(2));
@@ -357,6 +366,8 @@ const lagT=(get,t)=>{const a=get(t),b=get(t-DAY),c=get(t-2*DAY);return b==null?a
  const sn=[10,10,10,10,10,10,1,1,1,1,1,1],b12=m=>{const d=new Date(m*1000),y=d.getFullYear(),dim=k=>new Date(y,k+1,0).getDate(),f=d.getMonth()+(d.getDate()-.5)/dim(d.getMonth())-.5,m0=(Math.floor(f)+12)%12,w=f-Math.floor(f);return sn[m0]*(1-w)+sn[(m0+1)%12]*w},ux=(()=>{const rec={};for(let d=-3;d<60;d++){const m=new Date(2026,5,d+1,12).getTime()/1000,v=B-b12(m);rec[ctx.wxKey(m)]=[v,v]}return ctx.wxHeat(rec,{},sn)})(),j28=new Date(2026,5,28,12).getTime()/1000;
  ok(Math.abs(ux(j28)/ux.usual(j28)-1)<0.01,'days at the usual temperature, the demand falling fast (June into July): counted as usual, '+(ux(j28)/ux.usual(j28)).toFixed(4)+' (1.0336 with the usual not kept the same way, Codex)')}
 // 14. the average year in the weather a day really had (the monthly chart's "allowing for the weather")
+rawOff();
+rawOn();
 {const norm=[9,8.5,7.5,5.5,3,1,0.3,0.4,1.5,4,6.5,8.5],now=T(2026,10,20),rec={},fc={};
  for(let t=T(2026,5,1);t<now;t+=DAY){const m=new Date(t*1000).getMonth(),tm=ctx.WX_BASE-norm[m]*(m===10?1.5:1);rec[ctx.wxKey(t)]=[tm-2,tm+2]}  /* November half as cold again as usual */
  const h=ctx.wxHeat(rec,fc,norm),p=[];let L=1500;for(let t=T(2026,5,1);t<now;t+=H){L-=2/24;p.push([t,L])}
@@ -367,6 +378,7 @@ const lagT=(get,t)=>{const a=get(t),b=get(t-DAY),c=get(t-2*DAY);return b==null?a
  const rec2={...rec};for(let t=now-7*DAY;t<now;t+=DAY)delete rec2[ctx.wxKey(t)];const A2=ctx.analyse(p,{now,heat:ctx.wxHeat(rec2,fc,norm)});
  ok(A2.avgWx(to)===null,'no typical year, and the last week without weather (the model falls back to the built-in shape): none, never a different baseline')}
 // howLines: the forecast's words a fact a line; the same words as howText, no sentence cut, a place name with a full stop kept whole
+rawOff();
 {const now=T(2026,11,5),p=series(T(2026,8,1),now,true);
  const A=ctx.analyse(p,{now,yearL:2200}),L=ctx.howLines(A),full=ctx.howText(A);
  ok(L.length>=2&&L.every(x=>x&&!/\.$/.test(x)&&/^[A-Z]/.test(x)),'howLines: '+L.length+' lines, each starting a sentence, none empty');
@@ -401,7 +413,7 @@ const lagT=(get,t)=>{const a=get(t),b=get(t-DAY),c=get(t-2*DAY);return b==null?a
  const lk=A.like,hw2=ctx.howText(A);
  ok(lk&&Math.abs(lk.seen-1.4)<0.02&&Math.abs(lk.need-1.28)<0.02,'the last 4 weeks: '+(lk&&lk.seen.toFixed(2))+'x the usual weather, '+(lk&&lk.need.toFixed(2))+'x the usual heating');
  ok(!/needing that much/.test(hw2)||!ctx.likeText(A,String),'the words don\'t say the heating rose as much as the cold: '+((hw2.match(/The last 4 weeks[^.]*\./)||['(not shown)'])[0]));
- setG(1)}
+ rawOff()}
 
 (async()=>{const c2={};vm.createContext(c2);vm.runInContext(fs.readFileSync(path.join(__dirname,'..','firmware','common.js.html'),'utf8'),c2);
  c2.fetch=()=>Promise.resolve({ok:true,arrayBuffer:()=>Promise.resolve(new ArrayBuffer(0))});c2.boilParse=()=>({d:{1:1},e:{}});c2.tadoParse=()=>({});
