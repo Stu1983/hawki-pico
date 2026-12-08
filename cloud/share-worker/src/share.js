@@ -254,13 +254,20 @@ const V=V0,keep=e=>{const a=e.target&&e.target.closest&&e.target.closest('a[href
   return html.replace(/<head[^>]*>/i, m => m + s + (heatData(u) ? HEAT_LINK : ''));
 }
 
-async function page(name, fw) {
+async function page(name, fw, also) {
+  // the page from the Pico's own release (its tag), else main; and its script (also: common.js) from the SAME one: a
+  // fetch of one of them failing once used to mix the release's page with main's script (Codex, 2026-12-08)
   for (const ref of [fw ? 'v' + fw : null, 'main'].filter(Boolean)) {
-    const r = await fetch(REPO + ref + '/firmware/' + name, {cf: {cacheTtl: 3600, cacheEverything: true}});
-    if (r.ok) return r.text();
+    const get = async n => { const r = await fetch(REPO + ref + '/firmware/' + n, {cf: {cacheTtl: 3600, cacheEverything: true}}); return r.ok ? r.text() : null; };
+    const t = await get(name);
+    if (t == null) continue;
+    if (!also || !also(t)) return {t, cj: null};
+    const cj = await get('common.js.html');
+    if (cj != null) return {t, cj};
   }
   return null;
 }
+const wantsCommon = t => t.includes('<script src="/common.js"></script>');
 
 // ---------- /go: the home-screen shortcut's first page (the same everywhere: never reads a backup)
 // Its link carries the backup ID and the Pico's own address after '#', which a browser never sends: the server never
@@ -368,12 +375,15 @@ async function view(req, env, now, url, id, p) {
   if (p.startsWith('/api/')) return api(u, p, url.searchParams) || err('not available in a shared view', 404);
   const name = PAGES[p];
   if (!name) return err('not found', 404);
-  const t = await page(name, fwOk(u.fw));
-  if (t == null) return err('could not fetch the page from GitHub', 502);
-  if (name === 'common.js.html') return new Response(t, {headers: {'Content-Type': 'application/javascript'}});
-  let html = t;
-  const cj = html.includes('<script src="/common.js"></script>') ? await page('common.js.html', fwOk(u.fw)) : null;
-  if (cj != null && !/<\/script/i.test(cj)) html = html.replace('<script src="/common.js"></script>', () => '<script>' + cj + '</script>');
+  const got = await page(name, fwOk(u.fw), name === 'common.js.html' ? null : wantsCommon);
+  if (got == null) return err('could not fetch the page from GitHub', 502);
+  if (name === 'common.js.html') return new Response(got.t, {headers: {'Content-Type': 'application/javascript'}});
+  let html = got.t;
+  const cj = got.cj;
+  if (cj != null) html = html.replace('<script src="/common.js"></script>', () => '<script>' + cj.replace(/<\/(script)/gi, '<\\/$1') + '</script>');
+  // (always inlined, so the page and its script are from one ref: a '</script' in it is written '<\/script', the same
+  // in an ordinary string or comment - not in String.raw or a regular expression right after '<', which common.js
+  // has never had: no tag's has any '</script' at all; left as a tag, the browser fetched /common.js on its own, Codex)
   const B = bundle(u, name === 'hist.html' ? await pricehB64() : null);
   return new Response(inject(html, id, u, B), {headers: {'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store'}});
 }

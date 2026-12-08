@@ -169,6 +169,33 @@ if (JSDOM && fs.existsSync(process.argv[2] || '')) {  // (the pages need a real 
   const st = {tanks: [{mac: 'x', name: 'Stu\'s <b>tank</b>', level: '<svg onload="x()">', n: 5}]};
   const got = await api({state: st}, '/api/state', new URLSearchParams()).json();
   ok(JSON.stringify(got) === JSON.stringify({tanks: [{mac: 'x', name: 'Stus btank/b', level: 'svg onload=x()', n: 5}]}), 'what the pages are handed is plain text: ' + JSON.stringify(got.tanks[0])); }
+// the page and its script from one place: the release's script failing once must not pair its page with main's script
+{ const f0 = globalThis.fetch, seen = [], fwv = '1.3.30', prev = (await env.SHARE.get('d:' + SID)) || null;
+  T += GAP + 1; let pr = await call('PUT', '/u/' + SID, JSON.stringify({...JSON.parse(up), fw: fwv, at: T}), {'X-Key': K1}); T += 61;
+  ok(pr.status === 200, '(a backup from a released version: ' + pr.status + ')');
+  const tag = (ref, body) => body.replace('<head>', '<head><!--ref ' + ref + '-->');
+  let failCommonOnTag = true;
+  globalThis.fetch = async u => { const s = String(u), m = /\/hawki-pico\/([^/]+)\/firmware\/(.+)$/.exec(s); seen.push(s);
+    if (!m) return f0(u);
+    if (m[2] === 'common.js.html') return failCommonOnTag && m[1] !== 'main' ? new Response('', {status: 500}) : new Response('/* common from ' + m[1] + ' */');
+    if (m[2] === 'ui.html') return new Response(tag(m[1], '<html><head></head><body><script src="/common.js"></script></body></html>'));
+    return f0(u); };
+  let x = await view('/'), h = await x.text();
+  ok(h.includes('<!--ref main-->') && h.includes('/* common from main */') && !h.includes('<!--ref v' + fwv + '-->'),
+     "the release's script failing: page AND script both from main, never the release's page with main's script");
+  failCommonOnTag = false; seen.length = 0;
+  x = await view('/'); h = await x.text();
+  ok(h.includes('<!--ref v' + fwv + '-->') && h.includes('/* common from v' + fwv + ' */') && !seen.some(u => /\/main\//.test(u)),
+     'both there: page and script from the Pico\'s own release, main never asked');
+  globalThis.fetch = async u => { const s = String(u); return /common\.js/.test(s) ? new Response('const T="</script>";/* a </SCRIPT in it */') : new Response('<html><head></head><body><script src="/common.js"></script></body></html>'); };
+  x = await view('/'); h = await x.text();
+  ok(!h.includes('src="/common.js"') && h.includes('const T="<\\/script>";/* a <\\/SCRIPT in it */') && (h.match(/<\/script>/g) || []).length >= 1 && !/T="<\/script>/.test(h),
+     'a "</script" inside the script: still inlined (written <\\/script), the browser never fetches it on its own');
+  globalThis.fetch = async u => { const s = String(u); return /common\.js/.test(s) ? new Response('', {status: 500}) : new Response('<html><head></head><body><script src="/common.js"></script></body></html>'); };
+  x = await view('/');
+  ok(x.status === 502, 'the script nowhere to be had: says so (502), never a page without its script');
+  globalThis.fetch = f0;
+  if (prev != null) { T += GAP + 1; await call('PUT', '/u/' + SID, typeof prev === 'string' ? prev : JSON.stringify(prev), {'X-Key': K1}); T += 61; } }
 globalThis.fetch = realFetch;
 
 // ---- the Heating link shown in the view when the upload holds heating data (the uploaded state never says tado is on)
