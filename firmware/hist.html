@@ -61,7 +61,7 @@ svg text{font:11px system-ui,sans-serif;fill:var(--mut)}
 .rmk{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut);margin-bottom:2px}
 .rmn{min-height:44px}.rmn .big{display:block;font-size:22px;font-weight:600;line-height:1.15;font-variant-numeric:tabular-nums}.rmn .mut{font-size:12px;white-space:nowrap}
 .rmtr{height:8px;border-radius:4px;background:var(--grid);overflow:hidden;margin:4px 0;display:flex}.rmtr i{display:block;height:100%;background:var(--s1)}.rg[hidden]{display:none}.rg{display:flex;gap:4px;flex-wrap:wrap;margin:2px 0 6px}.rg button{font-size:12px;padding:3px 8px;border-radius:6px}
-#tip{position:fixed;pointer-events:none;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:13px;box-shadow:0 4px 14px #0003;z-index:9;max-width:220px}
+#tip{position:fixed;pointer-events:none;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:13px;box-shadow:0 4px 14px #0003;z-index:9;max-width:min(220px,calc(100vw - 16px));overflow-wrap:anywhere}
 #tip b{display:block;font-size:15px}
 table{border-collapse:collapse;width:100%;font-size:13px;margin-top:8px}th,td{text-align:right;padding:4px 6px;border-bottom:1px solid var(--line)}th:first-child,td:first-child{text-align:left}
 details summary{cursor:pointer;color:var(--acc);font-size:14px;margin-top:8px}
@@ -321,7 +321,7 @@ const L0=v=>Math.round(v).toLocaleString()+' L';
 const tip=$('tip');
 function showTip(ev,lines){const host=document.querySelector('dialog[open]#lfull')||document.body;if(tip.parentNode!==host)host.appendChild(tip);  /* (inside the full screen while it's open: a modal dialog covers everything else) */tip.textContent='';const b=document.createElement('b');b.textContent=lines[0];tip.appendChild(b);
  for(const s of lines.slice(1)){const d=document.createElement('div');d.textContent=s;tip.appendChild(d)}
- tip.hidden=false;const x=Math.min(innerWidth-tip.offsetWidth-8,ev.clientX+12),y=Math.max(8,ev.clientY-tip.offsetHeight-12);tip.style.left=x+'px';tip.style.top=y+'px'}
+ tip.hidden=false;const x=Math.max(8,Math.min(innerWidth-tip.offsetWidth-8,ev.clientX+12)),y=Math.max(8,ev.clientY-tip.offsetHeight-12);tip.style.left=x+'px';tip.style.top=y+'px'}
 const hideTip=()=>{tip.hidden=true};
 function niceStep(max,n){const raw=max/n,p=Math.pow(10,Math.floor(Math.log10(raw||1))),m=raw/p;return (m<=1?1:m<=2?2:m<=2.5?2.5:m<=5?5:10)*p}
 

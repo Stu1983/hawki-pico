@@ -46,7 +46,7 @@ dialog::backdrop{background:#0008}
 #d_monL{min-height:20px}#d_monL i{display:inline-block;width:12px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}#d_monL i.l{height:0;border-top:2px solid;border-radius:0;width:16px;vertical-align:3px}
 .mhit:focus{outline:none}.sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
 .sw.ln{height:2px;width:14px;vertical-align:3px}.sw.dot{background:repeating-linear-gradient(90deg,var(--bad) 0 2px,transparent 2px 5px)}.sw.gpk{background:repeating-linear-gradient(90deg,var(--oil) 0 2px,transparent 2px 6px)}.sw.dash{background:repeating-linear-gradient(90deg,var(--mut) 0 5px,transparent 5px 9px)}
-#tip{position:fixed;pointer-events:none;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:13px;box-shadow:0 4px 14px #0003;z-index:5;white-space:nowrap}
+#tip{position:fixed;pointer-events:none;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:13px;box-shadow:0 4px 14px #0003;z-index:5;max-width:min(360px,calc(100vw - 16px));overflow-wrap:anywhere}
 .su [hidden],.tabs[hidden]{display:none!important}.su{max-width:520px;margin:0 auto}.su .card{padding:18px}.su h2{margin:0 0 6px;font-size:18px;color:var(--fg);text-transform:none;letter-spacing:0}
 .su .lead{color:var(--mut);font-size:14px;margin:0 0 14px}.su .msg{min-height:40px;font-size:14px;margin-top:10px}.su .msg.bad{color:var(--bad)}.su .acts{justify-content:stretch}.su .acts button{flex:1;padding:11px}
 .sstep{display:flex;gap:6px;margin:6px 0 14px}.sstep i{flex:1;height:4px;border-radius:2px;background:var(--line)}.sstep i.on{background:var(--acc)}
@@ -950,7 +950,7 @@ function frame(svg,t0,t1,ymax,unit,ymin){svg.textContent='';size(svg);const st0=
 function noData(svg,msg){svg.textContent='';size(svg);el('text',{x:CW/2,y:CH/2,'text-anchor':'middle',class:'nod'},svg,msg)}
 const tip=$('tip');
 function showTip(ev,lines){const host=document.querySelector('dialog[open]#lfull')||document.body;if(tip.parentNode!==host)host.appendChild(tip);  /* (inside the full screen while it's open: a modal dialog covers everything else) */tip.textContent='';lines.forEach((l,i)=>{const e=document.createElement(i?'div':'b');e.textContent=l;tip.appendChild(e)});tip.hidden=false;
- const x=ev.clientX+14,y=ev.clientY-10,w=tip.offsetWidth;tip.style.left=Math.min(x,innerWidth-w-8)+'px';tip.style.top=Math.max(4,y-tip.offsetHeight)+'px'}
+ const x=ev.clientX+14,y=ev.clientY-10,w=tip.offsetWidth;tip.style.left=Math.max(8,Math.min(x,innerWidth-w-8))+'px';tip.style.top=Math.max(4,y-tip.offsetHeight)+'px'}
 function hideTip(){tip.hidden=true}
 function hover(svg,xs,draw){// xs: [[x,lines]] sorted by x
  const cw=CW,ch=CH,g=el('g',{},svg),hit=el('rect',{x:ML,y:0,width:cw-ML-MR,height:ch,fill:'transparent'},svg);  /* (the size it was drawn at: another chart drawn since changes CW) */
