@@ -185,6 +185,14 @@ ok(B.left(TD.load_state(), int(time.time()) // 86400 - 10957) == 3, '...6 left: 
 s['quota'] = [20000, 5, int(time.time()) - 2 * 86400]
 TD.save_state(s)
 ok(B.left(TD.load_state(), int(time.time()) // 86400 - 10957) > 100, "...an old day's count from tado: not held against today")
+s['quota'] = [20000, 0, int(time.time()), int(time.time()) + 3 * 86400]  # (a refill 3 days ahead: a clock gone back)
+TD.save_state(s)
+lt = B.left(TD.load_state(), int(time.time()) // 86400 - 10957)
+try:
+    s2 = TD.load_state(); TD.spend(s2, int(time.time()) // 86400 - 10957); sp = True
+except TD.Limit:
+    sp = False
+ok(lt > 100 and sp, "...a refill time 3 days ahead (a clock gone back): not believed, left as spend() has it - both let requests go (%d, %s; Codex)" % (lt, sp))
 s['quota'] = [20000, 19000, int(time.time())]
 TD.save_state(s)
 # another tado home connected (a new login): the old home's groups never used on its rooms

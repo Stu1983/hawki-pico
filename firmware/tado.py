@@ -865,6 +865,21 @@ def sched_pick(keys, name=None):
     return v if isinstance(v, dict) else None
 
 
+
+def left(s, today):
+    """Requests that can still go today: the Pico's own budget, and what tado last said it has left (its reserve of 3
+    kept, as spend() keeps it) while that still holds - so a boost group or a schedule too big for either is refused
+    before anything's sent (boost v1.3.193; the schedule editor since v1.3.199: it checked only the first, Codex)."""
+    n = budget(s) - (s['used'][1] if s['used'][0] == today else 0)
+    q = s.get('quota') or []
+    if len(q) > 2 and q[1] is not None:
+        until = q[3] if len(q) > 3 else None
+        t = time.time()
+        if until and t < until <= t + 86400 or not until and q[2] // 86400 - 10957 == today:  # (exactly as spend()
+            n = min(n, q[1] - 3)  # holds it back: a refill time more than a day ahead - a clock gone back - lets them go, Codex)
+    return n
+
+
 class BadFile(ValueError):
     pass  # (the schedules' file there but not one whole JSON object: sched_put)
 

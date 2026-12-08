@@ -84,15 +84,7 @@ def _same(h, v, h0, v0):
 
 
 def left(s, today):
-    """Requests that can still go today: the Pico's own budget, and what tado last said it has left (its reserve of 3
-    kept, as spend() keeps it) while that still holds - so a group too big for either is refused before anything's sent."""
-    n = tado.budget(s) - (s['used'][1] if s['used'][0] == today else 0)
-    q = s.get('quota') or []
-    if len(q) > 2 and q[1] is not None:
-        until = q[3] if len(q) > 3 else None
-        if until and time.time() < until or not until and q[2] // 86400 - 10957 == today:  # (as spend(): still tado's day)
-            n = min(n, q[1] - 3)
-    return n
+    return tado.left(s, today)  # (tado.py since v1.3.199: the schedule editor checks the same)
 
 
 def temp(t):

@@ -387,10 +387,10 @@ async def serve1(r, w, me, buf, again):
             return await send(w, 200, json.dumps(tado_view()))
         except Exception as ex:
             return await send(w, 400, json.dumps(str(ex) or repr(ex)))
-    if path == '/api/tado/schedule' and method == 'POST':  # a room's schedule changed: {room, days, blocks} (heat.tado_sched_set)
+    if path == '/api/tado/schedule' and method == 'POST':  # a room's schedule changed: {room, days, blocks, was} (heat.tado_sched_set)
         bb = jb(body)
         try:
-            r = await tado_sched_set(bb.get('room'), bb.get('days'), bb.get('blocks'))
+            r = await tado_sched_set(bb.get('room'), bb.get('days'), bb.get('blocks'), bb.get('was'))
             return await send(w, 200, json.dumps({'room': str(bb.get('room')), 'schedule': r['schedule']}))
         except SchedError as ex:  # (part-way: what tado has now goes with the error, or null for "not known")
             return await send(w, 400, json.dumps({'err': str(ex), 'room': str(bb.get('room')), 'schedule': ex.schedule}))

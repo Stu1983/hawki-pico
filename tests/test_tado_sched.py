@@ -49,7 +49,7 @@ for why, day, bl in (('a day tado X has no single request for', 'MONDAY_TO_FRIDA
 src = open(os.path.join(os.path.dirname(__file__), '..', 'firmware', 'heat.py')).read()
 hsrc0 = src
 src += '\n' + open(os.path.join(os.path.dirname(__file__), '..', 'firmware', 'schededit.py')).read()  # (both: the wrappers stay in heat)
-keep = [x for x in ast.parse(src).body if isinstance(x, (ast.AsyncFunctionDef, ast.FunctionDef)) and x.name in ('tado_sched_set', '_sched_set', 'tado_turn', 'tado_sched_read', '_sched_read', '_sched_keep', '_sched_drop', 'tado_sched', 'sched_every', 'sched_day_body', '_hm') or isinstance(x, ast.Assign) and getattr(x.targets[0], 'id', '') in ('DAY3', '_sedit') or isinstance(x, ast.ClassDef) and x.name == 'SchedError']
+keep = [x for x in ast.parse(src).body if isinstance(x, (ast.AsyncFunctionDef, ast.FunctionDef)) and x.name in ('tado_sched_set', '_sched_set', '_same_sched', 'tado_turn', 'tado_sched_read', '_sched_read', '_sched_keep', '_sched_drop', 'tado_sched', 'sched_every', 'sched_day_body', '_hm') or isinstance(x, ast.Assign) and getattr(x.targets[0], 'id', '') in ('DAY3', '_sedit') or isinstance(x, ast.ClassDef) and x.name == 'SchedError']
 NOW = [calendar.timegm((2026, 12, 5, 12, 0, 0))]
 posted, fail_on = [], [None]
 HAVE = {'MONDAY': DAY}
@@ -407,6 +407,65 @@ for n in sp.body:
         loc = {a.arg for x in ast.walk(n) if isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)) for a in x.args.args} | {x.id for x in ast.walk(n) if isinstance(x, ast.Name) and isinstance(x.ctx, ast.Store)} | {x.name for x in ast.walk(n) if isinstance(x, ast.ExceptHandler) and x.name}
         unres |= {x.id for x in ast.walk(n) if isinstance(x, ast.Name) and isinstance(x.ctx, ast.Load) and x.id not in loc | stop and not hasattr(builtins, x.id)}
 ok(not unres, 'schededit.py: no name left unbound (%s)' % sorted(unres))
+# --- Codex's bug hunt (2026-12-08)
+s = TD.load_state(); s.update(home=77, gen='x', names={'4': 'A room', '9': 'Another'}, used=[s['used'][0], 0], quota=[20000, 19000, int(NOW[0])]); TD.save_state(s)
+GET_FAIL[0] = False; fail_on[0] = None; LOST[0] = None
+mon = [['MONDAY', '00:00', '12:00', 15.0], ['MONDAY', '12:00', '24:00', 15.0]]
+json.dump({'4': mon, '_kinds': {'4': 'valves'}}, open(TD.SCHED, 'w'))
+HAVE.clear(); HAVE['MONDAY'] = [['00:00', '12:00', 15.0], ['12:00', '24:00', 15.0]]
+# 1. two pages: A saves the morning; B, still showing the old Monday, saves the afternoon: refused, A's change kept
+posted.clear()
+A = [['00:00', '12:00', 21], ['12:00', '24:00', 15]]
+asyncio.run(g['tado_sched_set']('4', ['MONDAY'], A, mon))
+ok(posted and HAVE['MONDAY'][0][2] == 21, "page A's change (it had the copy kept here): written")
+posted.clear()
+try:
+    asyncio.run(g['tado_sched_set']('4', ['MONDAY'], [['00:00', '12:00', 15], ['12:00', '24:00', 19]], mon))
+    ok(False, 'page B (its copy from before A saved): refused')
+except ValueError as ex:
+    ok(not posted and HAVE['MONDAY'][0][2] == 21 and 'changed' in str(ex), "page B, showing the schedule from before A's save: refused, nothing sent, A's change kept (%s)" % ex)
+ok(not g['tado_st']['busy'], "...tado's busy mark given back")
+cur = json.load(open(TD.SCHED))['4']
+asyncio.run(g['tado_sched_set']('4', ['MONDAY'], [['00:00', '12:00', 21], ['12:00', '24:00', 19]], cur))
+ok(HAVE['MONDAY'][1][2] == 19 and HAVE['MONDAY'][0][2] == 21, '...B opened again (the copy as kept now): written, both changes there')
+asyncio.run(g['tado_sched_set']('4', ['MONDAY'], [['00:00', '24:00', 18]]))
+ok(HAVE['MONDAY'] == [['00:00', '24:00', 18.0]], 'an older page (no copy sent): not checked, as before')
+d0 = json.load(open(TD.SCHED)); cur = d0['4']; d0.pop('4'); json.dump(d0, open(TD.SCHED, 'w'))  # (a write not read back: the copy dropped)
+posted.clear()
+try:
+    asyncio.run(g['tado_sched_set']('4', ['MONDAY'], [['00:00', '24:00', 11]], cur))
+    ok(False, 'the copy here dropped: a page sending its copy refused')
+except ValueError as ex:
+    ok(not posted and 'Read from tado' in str(ex), "the room's copy dropped here (what tado has not known): a page's change refused until it's read again (%s)" % ex)
+posted.clear()
+try:
+    asyncio.run(g['tado_sched_set']('4', ['MONDAY'], [['00:00', '24:00', 11]], []))
+    ok(False, 'a page with no copy of the room either: refused')
+except ValueError as ex:
+    ok(not posted and 'Read from tado' in str(ex), '...a page with no copy of it either (was []): refused the same (%s)' % ex)
+# 3. a day with an Off block: never written over (the Pico can't write one back); other days fine
+json.dump({'4': [['MONDAY', '00:00', '06:00', None], ['MONDAY', '06:00', '24:00', 20.0], ['TUESDAY', '00:00', '24:00', 18.0]], '_kinds': {}}, open(TD.SCHED, 'w'))
+posted.clear()
+try:
+    asyncio.run(g['tado_sched_set']('4', ['MONDAY', 'TUESDAY'], [['00:00', '24:00', 18]]))
+    ok(False, 'a day with an Off block: refused')
+except ValueError as ex:
+    ok(not posted and 'Off' in str(ex) and 'Mon' in str(ex) and 'Tue' not in str(ex), 'a day with an Off block among the days: refused before anything is sent, said which (%s)' % ex)
+asyncio.run(g['tado_sched_set']('4', ['TUESDAY'], [['00:00', '24:00', 19]]))
+ok(posted == [('/homes/77/rooms/4/schedule', 'TUESDAY')], '...a day without one: written')
+# 4. tado itself says few left (the Pico's own count fine): refused before anything is sent, not cut short part-way
+json.dump({'4': [['MONDAY', '00:00', '24:00', 18.0]], '_kinds': {}}, open(TD.SCHED, 'w'))
+NOW0 = NOW[0]; NOW[0] = int(_rt.time())  # (tado.left goes by the real clock: the page's clock the same for this one)
+s = TD.load_state(); s['quota'] = [20000, 6, NOW[0], NOW[0] + 3600]; s['used'][1] = 0; TD.save_state(s)
+posted.clear()
+try:
+    asyncio.run(g['tado_sched_set']('4', list(TD.WEEK), [['00:00', '24:00', 18]]))
+    ok(False, 'tado says 6 left: 7 days refused (sent %s, state %s)' % (posted, TD.load_state().get('quota')))
+except OSError as ex:
+    ok(not posted and 'allowance' in str(ex), "tado says 6 left (3 kept back): 7 days refused before anything is sent (%s)" % ex)
+s = TD.load_state(); s['quota'] = [20000, 19000, int(NOW[0])]; TD.save_state(s)
+NOW[0] = NOW0
+
 km = [x for x in hp.body if isinstance(x, ast.FunctionDef) and x.name == '_sched_mod']
 exec(compile(ast.Module(km, []), 'heat.py', 'exec'), g)
 for k in SE.NEEDS:

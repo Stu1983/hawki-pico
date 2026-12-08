@@ -108,12 +108,24 @@ def _sched_drop(room):
         pass
 
 
-async def _sched_set(room, days, blocks):
+def _same_sched(a, b):
+    # two copies of a room's schedule the same ([[day, start, end, target or None]]: the file's, the page's)
+    f = lambda v: [[str(x[0]), str(x[1]), str(x[2]), None if x[3] is None else float(x[3])] for x in v]
+    try:
+        return f(a) == f(b)
+    except (TypeError, ValueError, IndexError, KeyError):
+        return False
+
+
+async def _sched_set(room, days, blocks, was=None):
     """Write one room's schedule for the days given (the same blocks each day), then read the room's schedule back and
     keep it (sched.json), so the page shows what tado now has. Everything is checked before the first request. ->
     {'schedule': the room's schedule as sched_parse gives it, or None if it couldn't be read back (the page then says
     so, never "saved" over an old copy)}. A failure part-way says which days tado has (by the read back, where there is
-    one: a write whose answer was lost may have been taken) and which weren't sent."""
+    one: a write whose answer was lost may have been taken) and which weren't sent. was: the room's schedule as the page
+    had it when it opened the editor - one no longer the copy kept here (changed on another page since, or read again
+    after a change in the tado app) is refused, never written over that change (Codex, 2026-12-08). A day with an Off
+    block is never written over: the Pico can't write one back (its form isn't known)."""
     s = tado.load_state()
     if not s.get('home') or s.get('gen') != 'x':
         raise OSError('schedules can be changed here with tado X only')
@@ -124,9 +136,18 @@ async def _sched_set(room, days, blocks):
     if not days:
         raise ValueError('choose at least one day')
     bodies = [(d, sched_day_body(d, blocks)) for d in days]
+    cur = tado.sched_pick([room]) or {}
+    cur = cur.get(room)
+    if was is not None and cur is None:  # (dropped here: a write not read back - what tado has isn't known, Codex)
+        raise ValueError("the Pico doesn't know what tado has for this room now: use \"Read from tado\" first")
+    if was is not None and not _same_sched(cur, was):
+        raise ValueError('this schedule has changed since the page read it (on another page, or read again from tado): open it again')
+    off = [DAY3[d] for d in days if any(x[0] == d and x[3] is None for x in (cur or ()))]
+    if off:
+        raise ValueError('%s %s an Off block, which the Pico can\'t write back: change %s in the tado app' % (', '.join(off), 'has' if len(off) == 1 else 'have', 'it' if len(off) == 1 else 'them'))
     want = [[b[0], b[1], float(b[2])] for b in blocks]
     today = weather.day_of(time.time())
-    left = tado.budget(s) - (s['used'][1] if s['used'][0] == today else 0)
+    left = tado.left(s, today)  # (the Pico's own count and tado's, with its reserve: Codex)
     need = len(days) + 2  # (each day, the read back, and one more: a login renewed sends a request again)
     if left < need:
         raise OSError("tado's allowance for today is used up (%d left, %d needed): try again tomorrow" % (max(0, left), need))
@@ -178,7 +199,7 @@ async def _sched_read(rooms):
     if not rooms:
         raise ValueError('choose at least one room')
     today = weather.day_of(time.time())
-    left = tado.budget(s) - (s['used'][1] if s['used'][0] == today else 0)
+    left = tado.left(s, today)
     if left < len(rooms) + 1:
         raise OSError("tado's allowance for today is used up (%d left, %d needed): try again tomorrow" % (max(0, left), len(rooms) + 1))
     saved, bad, why = await tado_sched(s, today, rooms, True)  # (tado's busy mark held by the caller)

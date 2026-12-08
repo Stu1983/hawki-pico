@@ -898,15 +898,18 @@ function bstEdit(i){const g=i>=0?BG[i]:{n:'',r:[]},base=(BG||[]).map(x=>Object.a
    quarter hours, 00:00 to 24:00, targets 5-25 C in half degrees, 12 blocks a day at most */
 function schedEdit(id,day){if(!schedEdit.n)schedEdit.n=0;const E=$('r1SchE'),DAYS=['MONDAY','TUESDAY','WEDNESDAY','THURSDAY','FRIDAY','SATURDAY','SUNDAY'],lab=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'],
   of=dt=>dt==='MONDAY_TO_SUNDAY'?DAYS:dt==='MONDAY_TO_FRIDAY'?DAYS.slice(0,5):[dt],mins=t=>{const p=String(t).split(':');return +p[0]*60+ +(p[1]||0)},hm=m=>String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
- day=day||DAYS[(new Date().getDay()+6)%7];const bl=(RS&&RS[id])||[];
+ if(!RS){$('r1SchN').textContent='The schedules aren\'t here just now: use "Read from tado…" first.';E.innerHTML='';schedBtns(id);return}  /* (never an editor without the copy it changes: its Save would go unchecked, Codex) */
+ day=day||DAYS[(new Date().getDay()+6)%7];const bl=RS[id]||[],was=JSON.parse(JSON.stringify(RS[id]||[]));  /* ([] for a room with no copy here: the Pico then asks for it to be read from tado first) */  /* (was: the room's schedule as this editor opened, sent with the change: one changed meanwhile - another page, a read from tado - is refused, never written over, Codex 2026-12-08) */
+ const off=bl.some(b=>of(b[0]).includes(day)&&b[3]==null);  /* (an Off block that day: the Pico can't write one back, so the day isn't edited here - a Save would have turned it on at 15 C, Codex) */
  const snapT=t=>Math.min(25,Math.max(5,Math.round((t==null?15:t)*2)/2));  /* (what tado takes: 5-25 C in half degrees, quarter hours) */
- let B=bl.filter(b=>of(b[0]).includes(day)).map(b=>[Math.round(mins(b[1])/15)*15,snapT(b[3])]).sort((x,y)=>x[0]-y[0]);B=B.filter((b,i)=>b[0]<1440&&(i===0||b[0]!==B[i-1][0]));if(!B.length||B[0][0]!==0)B.unshift([0,15]);B=B.slice(0,12);
+ let B=bl.filter(b=>of(b[0]).includes(day)).map(b=>[Math.round(mins(b[1])/15)*15,snapT(b[3]),b[3]==null]).sort((x,y)=>x[0]-y[0]);B=B.filter((b,i)=>b[0]<1440&&(i===0||b[0]!==B[i-1][0]));if(!B.length||B[0][0]!==0)B.unshift([0,15]);B=B.slice(0,12);
  const apply=new Set([day]);E.dataset.open=String(id);const me=String(++schedEdit.n);E.dataset.ed=me;E.innerHTML='';
  const mine=()=>ROOM===id&&E.dataset.open===String(id)&&E.dataset.ed===me;  /* (a late answer to this editor's Save: the room's copy always updated, the screen only if this editor is still the one showing) */
  const box=document.createElement('div');box.className='sed';E.appendChild(box);
  const draw=()=>{box.innerHTML='';
   const h=document.createElement('div');h.className='mut';h.textContent='Start from the day:';box.appendChild(h);
   const dr=document.createElement('div');dr.className='sedd';DAYS.forEach((d,k)=>{const c=document.createElement('button');c.textContent=lab[k];c.className=d===day?'on':'';c.onclick=()=>schedEdit(id,d);dr.appendChild(c)});box.appendChild(dr);
+  if(off){const w=document.createElement('div');w.className='mut';w.style.color='var(--warn,#b45309)';w.textContent=lab[DAYS.indexOf(day)]+' has an Off block, which the Pico can\'t write back: change it in the tado app (or start from another day).';box.appendChild(w)}
   const tb=document.createElement('div');tb.className='sedb';
   B.forEach((b,i)=>{const r=document.createElement('div');r.className='sedr';const end=i+1<B.length?B[i+1][0]:1440;
    const ti=document.createElement('select');ti.setAttribute('aria-label','Starts at');  /* (quarter hours, the 24-hour clock whatever the phone's: a time box showed 18:00 as 06:00 with its am/pm cut off) */
@@ -914,33 +917,38 @@ function schedEdit(id,day){if(!schedEdit.n)schedEdit.n=0;const E=$('r1SchE'),DAY
    else for(let m=15;m<1440;m+=15){const o=document.createElement('option');o.value=m;o.textContent=hm(m);if(m===b[0])o.selected=true;ti.appendChild(o)}
    ti.onchange=()=>{b[0]=+ti.value;B.sort((x,y)=>x[0]-y[0]);draw()};
    const to=document.createElement('span');to.className='mut';to.textContent='to '+hm(end);
-   const sel=document.createElement('select');sel.setAttribute('aria-label','Target');for(let t=5;t<=25;t+=0.5){const o=document.createElement('option');o.value=t;o.textContent=t.toFixed(1)+' °C';if(t===b[1])o.selected=true;sel.appendChild(o)}
+   const sel=document.createElement('select');sel.setAttribute('aria-label','Target');if(b[2]){const o=document.createElement('option');o.textContent='Off';o.selected=true;sel.appendChild(o)}else for(let t=5;t<=25;t+=0.5){const o=document.createElement('option');o.value=t;o.textContent=t.toFixed(1)+' °C';if(t===b[1])o.selected=true;sel.appendChild(o)}
    sel.onchange=()=>{b[1]=+sel.value;draw()};
    const x=document.createElement('button');x.textContent='×';x.title='Remove this block (the one before runs on)';x.disabled=i===0;x.onclick=()=>{B.splice(i,1);draw()};
+   if(off)ti.disabled=sel.disabled=x.disabled=true;  /* (that day read only) */
    r.appendChild(ti);r.appendChild(to);r.appendChild(sel);r.appendChild(x);tb.appendChild(r)});
   box.appendChild(tb);
-  const add=document.createElement('button');add.textContent='Add a block';add.disabled=B.length>=12;
+  const add=document.createElement('button');add.textContent='Add a block';add.disabled=off||B.length>=12;
   add.onclick=()=>{let best=0,len=0;B.forEach((b,i)=>{const e=i+1<B.length?B[i+1][0]:1440;if(e-b[0]>len){len=e-b[0];best=i}});if(len<30)return;const a=B[best][0],m=a+Math.floor(len/30)*15;B.splice(best+1,0,[m,B[best][1]]);draw()};  /* (the longest block split in two, at a quarter hour) */
   box.appendChild(add);
   const pv=document.createElement('div');pv.className='bar3';pv.style.margin='8px 0';B.forEach((b,i)=>{const e=i+1<B.length?B[i+1][0]:1440,sg=document.createElement('div');sg.className='blk';sg.style.left=(b[0]/14.4)+'%';sg.style.width=((e-b[0])/14.4)+'%';sg.style.background='hsl('+Math.round(220-Math.max(0,Math.min(1,(b[1]-10)/12))*215)+',65%,48%)';if(e-b[0]>=90)sg.textContent=b[1]+'°';pv.appendChild(sg)});box.appendChild(pv);
   const ah=document.createElement('div');ah.className='mut';ah.textContent='Use it for:';box.appendChild(ah);
   const ar=document.createElement('div');ar.className='sedd';DAYS.forEach((d,k)=>{const c=document.createElement('label');const cb=document.createElement('input');cb.type='checkbox';cb.checked=apply.has(d);cb.onchange=()=>{cb.checked?apply.add(d):apply.delete(d);msg.textContent=''};c.appendChild(cb);c.appendChild(document.createTextNode(' '+lab[k]));ar.appendChild(c)});box.appendChild(ar);
   const acts=document.createElement('div');acts.className='acts';acts.style.justifyContent='flex-start';
-  const sv=document.createElement('button');sv.textContent='Save to tado';const cn=document.createElement('button');cn.textContent='Cancel';cn.onclick=()=>{delete E.dataset.open;roomSched(id)};
+  const sv=document.createElement('button');sv.textContent='Save to tado';sv.disabled=off;const cn=document.createElement('button');cn.textContent='Cancel';cn.onclick=()=>{delete E.dataset.open;roomSched(id)};
   const msg=document.createElement('div');msg.className='mut';msg.style.minHeight='1.4em';
   sv.onclick=async()=>{const days=DAYS.filter(d=>apply.has(d));if(!days.length){msg.textContent='Tick at least one day.';return}
    const blocks=B.map((b,i)=>[hm(b[0]),hm(i+1<B.length?B[i+1][0]:1440),b[1]]);
    for(let i=0;i<B.length;i++){const e=i+1<B.length?B[i+1][0]:1440;if(e<=B[i][0]){msg.textContent='Two blocks start at '+hm(B[i][0])+': change or remove one.';return}}
    if(B.length>12||B[0][0]!==0||B.some(b=>b[0]%15||b[1]<5||b[1]>25||b[1]*2!==Math.round(b[1]*2))){msg.textContent='Something here tado would not take: check the times and targets.';return}  /* (as the Pico checks: never sent to be refused) */
    sv.disabled=cn.disabled=true;msg.textContent='Sending to tado ('+days.length+' day'+(days.length>1?'s':'')+')…';
-   try{const r=await authFetch('/api/tado/schedule',{method:'POST',body:JSON.stringify({room:id,days,blocks})}),j=await r.json().catch(()=>null);
+   try{const r=await authFetch('/api/tado/schedule',{method:'POST',body:JSON.stringify({room:id,days,blocks,was})}),j=await r.json().catch(()=>null);
     const put=sc=>{const f=v=>{if(!v)return v;if(sc)v[id]=sc;else delete v[id];return v};if(RSP)RSP=RSP.then(f);else RS=f(RS)};  /* (a fetch of the file under way: the change goes onto what it brings, a room taken out stays out) */
     if(!r.ok){if(j&&typeof j==='object'&&'schedule' in j){put(j.schedule);if(mine()){delete E.dataset.open;roomSched(id);$('r1SchN').textContent='Not all saved: '+j.err}return}  /* (part-way: what tado has now is drawn, never the old copy) */
+     if(typeof j==='string'&&/has changed since|doesn't know what tado has/.test(j)){RS=null;RSP=null;if(mine()){delete E.dataset.open;await roomSched(id);$('r1SchN').textContent='Not saved: '+j+(/changed since/.test(j)?' (shown above as it is now)':'')}return}  /* (the copy here read again, so Edit starts from it: the same old copy would only be refused again, Codex) */
      if(mine()){msg.textContent='Not saved: '+(typeof j==='string'?j:'tado did not take it');sv.disabled=cn.disabled=false}return}
     put(j&&j.schedule);if(!mine())return;delete E.dataset.open;roomSched(id);
     $('r1SchN').textContent=j&&j.schedule?'Saved: tado now has it for '+days.map(d=>lab[DAYS.indexOf(d)]).join(', ')+'.':'Sent to tado, but not read back to check: use "Read from tado…" to see what it has.'}  /* (never "saved" over the old copy) */
-   catch(e){if(mine()){msg.textContent='Not saved: the Pico did not answer.';sv.disabled=cn.disabled=false}}};
-  acts.appendChild(sv);acts.appendChild(cn);box.appendChild(acts);box.appendChild(msg);
+   catch(e){if(mine())msg.textContent='Not known whether tado took it (the Pico\'s answer was lost): reading the room from tado…';  /* (the write may have gone through: never "not saved" with the old copy and Save offered again; read back even if this room isn't showing now, Codex) */
+    RS=null;RSP=null;
+    try{const r2=await authFetch('/api/tado/schedule/read',{method:'POST',body:JSON.stringify({rooms:[String(id)]})});if(!r2.ok)throw new Error('');RS=null;RSP=null;if(!mine())return;delete E.dataset.open;await roomSched(id);$('r1SchN').textContent='The Pico\'s answer was lost, so the room was read again: this is what tado has now.'}
+    catch(e2){if(mine()){msg.textContent='Not known whether tado took it: use "Read from tado…" to see what it has before saving again.';cn.disabled=false}}}};
+  acts.appendChild(sv);acts.appendChild(cn);box.appendChild(acts);box.appendChild(msg);if(off)msg.textContent=lab[DAYS.indexOf(day)]+' has an Off block, which the Pico can\'t write back: change it in the tado app.';
   const nt=document.createElement('div');nt.className='mut';factLines(nt,['Each day saved is one request to tado'+(tdLeft()!=null?' ('+tdLeftTxt()+')':''),'A block runs until the next one starts']);box.appendChild(nt)};
  draw()}
 let BL=null;  /* {d: {hour: [firing s, pump s, starts, covered %]} worked out from every reading, e: {hour: firing s} estimated from hourly averages (older hours)} */

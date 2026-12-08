@@ -716,12 +716,12 @@ def _sched_mod():
     return schededit
 
 
-async def tado_sched_set(room, days, blocks):
+async def tado_sched_set(room, days, blocks, was=None):
     # tado's turn first, then everything (the state loaded after it: one loaded before a wait would be saved back over
     # what the night's work counted meanwhile)
     await tado_turn()
     try:
-        return await _sched_mod()._sched_set(room, days, blocks)
+        return await _sched_mod()._sched_set(room, days, blocks, was)
     finally:
         sys.modules.pop('schededit', None)
         tado_st['busy'] = False
