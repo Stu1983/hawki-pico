@@ -287,7 +287,7 @@ function analyse(pts,o){
     /* and one factor over them all, so the whole record adds up to the tank's exactly (each day's own window factor gets
        each window near it, not the sum of them) */
     {let st=0,sb=0;for(const t of bd){st+=tk[t];sb+=nd[t]}const g=sb>0&&st>0?st/sb:1;for(const t of bd)nd[t]=nd[t]*g+(lost[t]||0)}
-    const t9=addDays(t1,-1);out.days=nd;out.blend={rates:{boiler:RB[t9]||rb.r,tado:RT[t9]||rt.r},w:blendWeights(vars,['tank','boiler']),wT:blendWeights(vars,['tank','tado']),noise:{tank:Math.sqrt(vars.tank),boiler:Math.sqrt(vars.boiler),tado:Math.sqrt(vars.tado)},n:vars.n,days:k}}}}
+    const t9=addDays(t1,-1);out.days=nd;out.blend={rates:{boiler:RB[t9]||rb.r,tado:RT[t9]||rt.r},rbFrom:RB[t9]?addDays(t9,-22):rb.f,w:blendWeights(vars,['tank','boiler']),wT:blendWeights(vars,['tank','tado']),noise:{tank:Math.sqrt(vars.tank),boiler:Math.sqrt(vars.boiler),tado:Math.sqrt(vars.tado)},n:vars.n,days:k}}}}
  const fill={};for(let t=midnight(pts[0][0]);t<pts[n-1][0];t=addDays(t,1)){const t1=addDays(t,1);if(out.days[t]!=null||t<pts[0][0]||t1>pts[n-1][0])continue;
   const a=at(t)??across(t),b=at(t1)??across(t1);if(a!=null&&b!=null)fill[t]=(a-b)*DAY/(t1-t)}
  out.fill=fill;
@@ -349,10 +349,10 @@ function analyse(pts,o){
     burnt (on Stu's: last spring's heating fell from 0.98 of the figure's in March to 0.47 in May, its weather allowed for).
     Heating-season days only: a summer's short hot-water burns use more oil an hour than the tank's winter rate gives. The
     months, the charts, the hot water and the average year keep to the tank's own readings. */
- out.burner=null;{const B=o.blend&&o.blend.boiler,ks=Object.keys(out.days).map(Number);if(B&&ks.length){const t0=Math.min(...ks),hs=t=>uH(t+DAY/2)>=0.5;let L=0,X=0,n=0;
-  for(const t of ks)if(!out.gap[t]&&B[t]!=null&&hs(t)){L+=(out.tankDays||out.days)[t]-(LOST[t]||0);X+=B[t];n++}
+ out.burner=null;{const B=o.blend&&o.blend.boiler,ks=Object.keys(out.days).map(Number);if(B&&ks.length){const t0=Math.min(...ks),hs=t=>uH(t+DAY/2)>=0.5;let L=0,X=0,n=0,f0=Infinity;
+  for(const t of ks)if(!out.gap[t]&&B[t]!=null&&hs(t)){L+=(out.tankDays||out.days)[t]-(LOST[t]||0);X+=B[t];n++;f0=Math.min(f0,t)}
   if(n>=14&&X>=10&&L>0){const r=L/X,bd=[];for(const k in B){const t=+k;if(t<t0&&t>=tnow-730*DAY&&out.days[t]==null&&B[t]>=0&&hs(t)){fd[t]=B[t]*r;SB[t]=1;bd.push(t);const d=doy(t);(byDoy[Math.floor(d)]=byDoy[Math.floor(d)]||[]).push([t,d])}}
-   if(bd.length)out.burner={r,n:bd.length,from:Math.min(...bd),to:Math.max(...bd),fitDays:n}}}}
+   if(bd.length)out.burner={r,n:bd.length,from:Math.min(...bd),to:Math.max(...bd),fitDays:n,fitFrom:f0}}}}
  /* an earlier year's days put to the weather a date has (dd: its degree days, 1 = an average day): their hot water as it was,
     their heating per degree day (against the weather those days really had where the Pico has it, else the usual) times dd.
     So a cold January last year is not forecast as next January's use, nor a cold spell now read as this house using more
@@ -489,7 +489,9 @@ function analyse(pts,o){
 // Words for the forecast method, shared by both pages.
 function howText(A){return howText0(A)+burnerHow(A)+lagHow(A)+windHow(A)+likeHow(A)}
 /* the burner's hours standing in for readings before the tank monitor (v1.3.213) */
-function burnerHow(A){const b=A&&A.burner;return b?' Before the tank monitor, your burner\'s firing hours stand in for its readings ('+fmtMonY(b.from)+' to '+fmtMonY(b.to)+'). They count '+b.r.toFixed(1)+' L a firing hour, as the tank has shown since. '+(b.wx?'For the weather':'For the time of year')+', you now '+(b.hw?'heat ':'use ')+Math.round(b.sc*100)+'% as much as then, so their '+(b.hw?'heating is':'figures are')+' scaled to that.':''}  /* (not 'scaled to how you run now (83%)': read beside the line above, 'scaled by how you are running against it: 82%', it looked like the same figure, two ways; it is now against then, v1.3.215; without your own hot water the whole figure is scaled, and without weather it goes by the time of year, Codex) */
+function burnerHow(A){const b=A&&A.burner;return b?' Before the tank monitor, your burner\'s firing hours stand in for its readings ('+fmtMonY(b.from)+' to '+fmtMonY(b.to)+'). They count '+b.r.toFixed(1)+' L a firing hour, as the tank has shown over its '+b.fitDays+' heating days since '+fmtDM(b.fitFrom)+'. '+(b.wx?'For the weather':'For the time of year')+', you now '+(b.hw?'heat ':'use ')+Math.round(b.sc*100)+'% as much as then, so their '+(b.hw?'heating is':'figures are')+' scaled to that.':''}  /* (not 'scaled to how you run now (83%)': read beside the line above, 'scaled by how you are running against it: 82%', it looked like the same figure, two ways; it is now against then, v1.3.215; without your own hot water the whole figure is scaled, and without weather it goes by the time of year, Codex) */
+/* (its days named: the Heating page's litres per firing hour are from its last few weeks, 3.4 there beside 3.3 here read as two answers to one question, v1.3.216) */
+function fmtDM(t){const d=new Date(t*1000);return d.getDate()+' '+MON[d.getMonth()]}
 function fmtMonY(t){const d=new Date(t*1000);return MON[d.getMonth()]+' '+d.getFullYear()}
 /* the warmth a house keeps (v1.3.211): said wherever the weather is used, so a mild day after a cold spell needing more than its own weather is explained */
 function lagHow(A){return A&&A.wxh?' A house keeps its warmth for a day or two. So each day counts half its own temperature, half the 2 days before.':''}
@@ -556,8 +558,8 @@ function combine(series,iso){series=series.map((s,k)=>iso&&iso[k]?holdIsolated(s
    compare clocks) finds each source's own noise from the spread of the differences between each pair: with
    var(a-b)=va+vb for independent errors, va=(var(a-b)+var(a-c)-var(b-c))/2. blendUse then gives each day the
    inverse-noise weighted mean of the sources it has. */
-function useRate(use,x,days){let L=0,X=0,n=0;for(const t of days){const u=use[t],h=x[t];if(u==null||h==null)continue;L+=u;X+=h;n++}  /* (the tank's days as they are: clipping its noisy negative days at 0 would inflate the rate) */
- return X>=10&&n>=7&&L>0?{r:L/X,n,x:X}:null}
+function useRate(use,x,days){let L=0,X=0,n=0,f=Infinity;for(const t of days){const u=use[t],h=x[t];if(u==null||h==null)continue;L+=u;X+=h;n++;f=Math.min(f,+t)}  /* (the tank's days as they are: clipping its noisy negative days at 0 would inflate the rate) */
+ return X>=10&&n>=7&&L>0?{r:L/X,n,x:X,f}:null}  /* (f: the first day counted, so a figure can say where its days start, v1.3.216) */
 /* each day its own rate: litres per unit over the `half` days either side of it (the days there are, at the ends), so a
    day in October is scaled by October's rate and one in December by December's (hours asked, firing time and oil don't
    keep one proportion through the seasons: the hot water burns oil tado never asks for). -> {day: rate} (null where under
@@ -638,7 +640,7 @@ function blendFor(S,ts){if(!S||!S.tanks||!S.tanks.length)return false;const macs
  /* every tank in use in the view (a switched-off one's readings count for nothing anyway), and one of them not isolated */
  return S.tanks.every(t=>macs.has(t.mac)||modeOf(t.cfg)==='off')&&ts.some(t=>modeOf(t.cfg)!=='off'&&!t.cfg.isolated)}
 function blendNote(A){const b=A&&A.blend;if(!b)return['',''];const p=x=>Math.round(x*100)+'%';
- return[' · tank + burner','Each day\'s oil from the tank ('+p(b.w.tank)+') and the burner\'s firing time ('+p(b.w.boiler)+'), each weighted by how steady it has been over the last '+b.n+' days (tado\'s heat demand, the third view, is what tells the tank\'s noise from the burner\'s, and stands in on a day without a firing figure). Firing time is turned into litres by a rate fitted to the tank over the weeks around each day (lately '+b.rates.boiler.toFixed(1)+' L a firing hour)']}
+ return[' · tank + burner','Each day\'s oil from the tank ('+p(b.w.tank)+') and the burner\'s firing time ('+p(b.w.boiler)+'), each weighted by how steady it has been over the last '+b.n+' days (tado\'s heat demand, the third view, is what tells the tank\'s noise from the burner\'s, and stands in on a day without a firing figure). Firing time is turned into litres by a rate fitted to the tank over the weeks around each day (since '+fmtDM(b.rbFrom)+': '+b.rates.boiler.toFixed(1)+' L a firing hour)'  /* (its days named, as the Heating page's and the forecast's are: 'lately' beside their 3.4 and 3.3 read as a third answer, v1.3.216; the 22 days before yesterday on, not '3 weeks', Codex) */]}
 
 /* a month's litres against the average year's: 'N% less', 'N% more', or 'the same' (within half a percent) */ function vsAvg(t,a){const d=Math.round((t/a-1)*100);return d===0?'the same':Math.abs(d)+'% '+(d<0?'less':'more')}  /* ---- the oil year by month (July to June): used, filled in, forecast, against an average year. One chart for the Oil
    page (with its table) and the dashboard (v1.3.81), drawn into the elements named by ids {svg, lg, sum, tbl}; the page

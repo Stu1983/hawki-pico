@@ -962,7 +962,7 @@ function boilDay(t){const h0=Math.floor(t/3600),h1=Math.floor(addDays(t,1)/3600)
 /* litres per firing hour: the oil the tank says went over the firing that burnt it, the last 120 days (days with a delivery's figure aside); null until 10 hours of firing */
 function boilRate(){if(!A||!A.days)return null;const t1=midnight(now),ds=[],x={};  /* litres per firing hour: fitted to the tank (useRate: its days as they are) over the last 120 days read near enough in full */
  for(let t=addDays(t1,-120);t<t1;t=addDays(t,1)){const b=boilDay(t);if(b.cov<b.n-1)continue;ds.push(t);x[t]=b.h}
- const R=useRate(A.days,x,ds);return R?{r:R.r,n:R.n,H:R.x}:null}
+ const R=useRate(A.days,x,ds);return R?{r:R.r,n:R.n,H:R.x,f:R.f}:null}  /* ('from the last 60 days' was its count of days read in full within 120: their first day said instead, Codex) */
 function boilFirst(){let m=Infinity;for(const k in BL.d)if(+k<m)m=+k;for(const k in BL.e)if(+k<m)m=+k;return isFinite(m)?m*3600:now-DAY}
 function drawBoil(){if(!BL)return;const has=Object.keys(BL.d).length||Object.keys(BL.e).length,st=S&&S.boiler||{};tabShow('boil',has||st.on);if(PG!=='boil')return;
  if(!has){$('blS').textContent='';$('blC').textContent='';$('blW').textContent=st.err?'Home Assistant: '+st.err:'The first hours come in a minute or two after it is set up.';$('blL1').textContent='';return}
@@ -1001,7 +1001,7 @@ function drawBoil(){if(!BL)return;const has=Object.keys(BL.d).length||Object.key
  {let h=0,stt=0,d7=0,on=0,ond=0,hf=0;for(const t of last7()){const b=boilDay(t);if(!b.cov)continue;h+=b.h;stt+=b.st;d7++;if(!b.est&&b.hr>=b.n-1){on+=b.h+b.p;hf+=b.h;ond++}}  /* (heating on, and the share of it firing: the same fully read days) */
   $('blC').textContent=span7()+(d7<7?' ('+d7+' of 7 days read)':'');
   tiles2('blS',[['Burner firing',hmS(h),stt?stt+' starts, ~'+Math.round(h*60/stt)+' min each':''],['Heating on',ond?hmS(on):'–',ond&&on>0?'burner firing '+Math.round(100*hf/on)+'% of it'+(ond<d7?' ('+ond+' days)':''):''],
-   ['Oil by firing time',R?(h*R.r).toFixed(0)+' L':'–',R?'at '+R.r.toFixed(1)+' L an hour':''],['Litres per firing hour',R?R.r.toFixed(1)+' L':'–',R?'from the last '+R.n+' days':'after 10 hours of firing']]);
+   ['Oil by firing time',R?(h*R.r).toFixed(0)+' L':'–',R?'at '+R.r.toFixed(1)+' L an hour':''],['Litres per firing hour',R?R.r.toFixed(1)+' L':'–',R?'from '+R.n+' days since '+fmtDM(R.f):'after 10 hours of firing']]);
   $('blW').textContent=st.err?'Home Assistant: '+st.err:''}}
 // ---------- use and the weather ----------
 let WX=null;  /* 'YYYY-MM-DD' -> [min, max] in C, from /api/weather (Open-Meteo, for the location set in Config) */

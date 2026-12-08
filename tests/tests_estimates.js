@@ -1,7 +1,7 @@
 // node tests/tests_estimates.js - daily oil from three sources (firmware/common.js.html: useRate, threeHat, blendUse)
 const fs=require('fs'),vm=require('vm'),path=require('path');
 const ctx={};vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(path.join(__dirname,'..','firmware','common.js.html'),'utf8')+';this.useRate=useRate;this.threeHat=threeHat;this.blendUse=blendUse;this.blendWeights=blendWeights;this.analyse=analyse;this.heatDays=heatDays;this.useRates=useRates;this.midnight=midnight;this.addDays=addDays;',ctx);
+vm.runInContext(fs.readFileSync(path.join(__dirname,'..','firmware','common.js.html'),'utf8')+';this.useRate=useRate;this.blendNote=blendNote;this.fmtDM=fmtDM;this.threeHat=threeHat;this.blendUse=blendUse;this.blendWeights=blendWeights;this.analyse=analyse;this.heatDays=heatDays;this.useRates=useRates;this.midnight=midnight;this.addDays=addDays;',ctx);
 let fails=0;const ok=(c,m)=>{console.log((c?'ok   ':'FAIL ')+m);if(!c)fails++};
 let seed=7;const rnd=()=>{seed=(seed*1103515245+12345)%2147483648;return seed/2147483648};
 const gauss=()=>{let u=0;for(let i=0;i<12;i++)u+=rnd();return u-6};
@@ -31,6 +31,7 @@ ok(ctx.threeHat({tank,boiler:est.boiler,tado:gap},days)===null,'under 10 days wi
 const b2=ctx.blendUse({tank,boiler:est.boiler,tado:gap},v,days),d0=days[0];
 {const w=ctx.blendWeights(v,['tank','boiler']);ok(Math.abs(b2[d0]-(w.tank*tank[d0]+w.boiler*est.boiler[d0]))<1e-9&&Math.abs(w.tank+w.boiler-1)<1e-9,'a day without tado: blended from the two it has (tank '+Math.round(w.tank*100)+'%, burner '+Math.round(w.boiler*100)+'%)')}
 ok(Object.keys(ctx.blendUse({tank},null,days)).length===days.length&&ctx.blendUse({tank},null,days)[d0]===tank[d0],'no noise known: the tank as it is');
+{const x={};days.slice(3,20).forEach(d=>x[d]=2);const r=ctx.useRate(tank,x,days);ok(r&&r.f===days[3]&&r.n===17,'the rate says its first day counted (the Heating page named "the last 60 days" for 60 days read within 120, Codex)')}
 ok(ctx.useRate(tank,{},days)===null&&ctx.useRate(tank,Object.fromEntries(days.slice(0,5).map(t=>[t,3])),days)===null,'too few days or hours: no rate');
 // the errors not independent (two sources wrong together): no split (the tank alone), never most weight to the worst
 {const ds=days.slice(0,10),z=t=>(ds.indexOf(t)%2?1:-1),src={tank:{},boiler:{},tado:{}};for(const t of ds){src.tank[t]=10+z(t);src.boiler[t]=10+2*z(t);src.tado[t]=10+3*z(t)}
@@ -65,6 +66,8 @@ ok(ctx.useRate(tank,{},days)===null&&ctx.useRate(tank,Object.fromEntries(days.sl
  const sum=m=>Object.keys(m).filter(t=>tru[t]!=null).reduce((s,t)=>s+m[t],0);
  ok(Math.abs(sum(A1.days)-sum(A0.days))/sum(A0.days)<0.03,'the long run still the tank\'s: '+sum(A1.days).toFixed(0)+' L against '+sum(A0.days).toFixed(0));
  ok(Number.isFinite(A1.rate(tnow+30*86400))&&A1.rate(tnow+30*86400)>0,'a forecast from the blended days: '+A1.rate(tnow+30*86400).toFixed(1)+' L a day in a month');
+ {const nt=A1.blend&&ctx.blendNote(A1)[1];const want=ctx.fmtDM(ctx.addDays(ctx.addDays(ctx.midnight(tnow),-1),-22));ok(A1.blend&&A1.blend.rbFrom===ctx.addDays(ctx.addDays(ctx.midnight(tnow),-1),-22)&&nt.endsWith('(since '+want+': '+A1.blend.rates.boiler.toFixed(1)+' L a firing hour)'),'the blend note names the rate\'s days (not "lately": the Heating page and the forecast give theirs over other days, v1.3.216): '+(nt||'').slice(-50));
+  const B2=Object.assign({},A1.blend,{rbFrom:ctx.addDays(ctx.midnight(tnow),-80)});ok(ctx.blendNote({blend:B2})[1].endsWith('(since '+ctx.fmtDM(ctx.addDays(ctx.midnight(tnow),-80))+': '+B2.rates.boiler.toFixed(1)+' L a firing hour)'),'...and when the days around yesterday have too few, the 120 days')}
  const A2=ctx.analyse(pts,{now:tnow,blend:{boiler:fh}});ok(!A2.blend&&Object.keys(A2.days).every(t=>A2.days[t]===A0.days[t]),'without all three: the tank\'s own days, unchanged')}
 // a sudden loss (100 L gone, a leak or a theft) stays its day's: not smoothed away by the heating hours, nor taken as heating
 {const H=3600,t0=ctx.midnight(Date.UTC(2026,8,1)/1000)+H,pts=[],fh={},ah={};let L=2000;const dd=ctx.addDays(t0-H,60);
