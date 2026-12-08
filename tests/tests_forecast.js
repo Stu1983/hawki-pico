@@ -1,7 +1,7 @@
 // node tests/tests_forecast.js  - the seasonal model in firmware/common.js.html, without a browser
 const fs=require('fs'),vm=require('vm'),path=require('path');
 const ctx={};vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(path.join(__dirname,'..','firmware','common.js.html'),'utf8')+';this.analyse=analyse;this.hwShape=hwShape;this.heatShape=heatShape;this.wxHeat=wxHeat;this.windFit=windFit;this.wxParseW=wxParseW;this.wxKey=wxKey;this.WX_BASE=WX_BASE;this.WX_LAG=WX_LAG;this.howText=howText;this.howLines=howLines;this.likeText=likeText;this.hasFc=hasFc;this.yearFor=yearFor;this.fcBody=fcBody;this.combine=combine;this.holdIsolated=holdIsolated;this.flatten=flatten;',ctx);
+vm.runInContext(fs.readFileSync(path.join(__dirname,'..','firmware','common.js.html'),'utf8')+';this.analyse=analyse;this.hwShape=hwShape;this.heatShape=heatShape;this.wxHeat=wxHeat;this.windFit=windFit;this.wxParseW=wxParseW;this.wxKey=wxKey;this.WX_BASE=WX_BASE;this.WX_LAG=WX_LAG;this.burnerLine=burnerLine;this.howText=howText;this.howLines=howLines;this.likeText=likeText;this.hasFc=hasFc;this.yearFor=yearFor;this.fcBody=fcBody;this.combine=combine;this.holdIsolated=holdIsolated;this.flatten=flatten;',ctx);
 let fails=0;const ok=(c,m)=>{console.log((c?'ok   ':'FAIL ')+m);if(!c)fails++};
 const DAY=86400,H=3600,T=(y,m,d)=>new Date(y,m,d,12).getTime()/1000;
 // a household: hot water 0.85 L/day in August (+25 % in Feb), heating only Sep-May
@@ -163,6 +163,11 @@ function series(from,to,heat){const p=[];let L=1000;for(let t=from;t<to;t+=H){co
   {const nm=[9,8.5,7.5,5.5,3,1,0.3,0.4,1.5,4,6.5,8.5],rc={};for(let d=1;d<=20;d++){const m=now-d*DAY;rc[ctx.wxKey(m)]=[2,6]}const hp=ctx.wxHeat(rc,{},nm),P2=ctx.analyse(p,{now,yearL:2100,heat:hp,blend:{boiler:fh}});
    ok(P2.wxW>0&&P2.wxW<1&&P2.burner===null,'the weather\'s way still coming in (20 days of weather, '+Math.round(P2.wxW*100)+'%): no stand-ins (Codex: a mixed scale read 42% high)')}
   {const Q=ctx.analyse(p,{now,yearL:2100,blend:{boiler:burner(x=>0.2)}});ok(Q.burner===null&&Math.abs(mon(Q,2027,3)-n4)<1e-6,'last spring at a quarter of this year\'s level: too unlike, none (Codex: capped at x2 it read 40% low)')}
+  {const q=(y,m)=>({y,m,dim:new Date(y,m+1,0).getDate(),fc:100}),bl=(X,y,m,d1)=>ctx.burnerLine?ctx.burnerLine(X,q(y,m),d1||0):'';
+   ok(bl(A,2027,3)==="· Goes by last April (your burner's hours), scaled to now"&&bl(N,2027,3)===''&&bl(A,2027,0)===''&&bl(A,2027,6)==='','a month the stand-ins forecast says so on its tip (April 36% under an average year beside March\'s 15% had no reason, v1.3.214): '+bl(A,2027,3));
+   const fm={};for(const k in fh)if(+k>=new Date(2026,1,22).getTime()/1000)fm[k]=fh[k];const AM=ctx.analyse(p,{now,yearL:2100,blend:{boiler:fm}}),fb=bl(AM,2027,1);  /* (a burner record from 22 Feb: its days reach from the 21st, under half the month) */ok(/^· From \d+ Feb: by last February's burner hours, scaled to now$/.test(fb)&&bl(A,2027,3,25)==="· Goes by last April (your burner's hours), scaled to now",'part of a month: from the day they start ('+fb+'); a month under way: its days left')
+   const fe={};for(const k in fh)if(+k<new Date(2026,4,10).getTime()/1000||+k>=T(2026,7,6))fe[k]=fh[k];const AE=ctx.analyse(p,{now,yearL:2100,blend:{boiler:fe}}),me=bl(AE,2027,4);
+   ok(/^· 1–\d+ May: by last May's burner hours, scaled to now$/.test(me),'a burner record that ends in May: the days it covers, not "From 1 May" (Codex): '+me)}
   const yr={};for(let i=0;;i++){const m=new Date(2025,8,1+i).getTime()/1000;if(m>=now-DAY)break;let u=0;for(let h=0;h<24;h++){const x=m+h*H+H/2;u+=(hwD(x)+(summer(x)?0:(m<T(2026,7,6)-DAY?0.4:0.8)*heatD(x)))/24}yr[m]=u/3.3}
   const Y=ctx.analyse(p,{now,yearL:2100,blend:{boiler:yr}}),wj=truth(x=>0.8,2027,0),yj=mon(Y,2027,0);
   ok(Y.kS===N.kS&&Y.k==null&&Math.abs(yj-wj)<0.05*wj,'a burner year back to last September (at half this year\'s level): how you run now and how this year compares untouched (kS '+Y.kS.toFixed(3)+', k '+Y.k+'), January '+yj.toFixed(0)+' L (truth '+wj.toFixed(0)+'; Codex: the stand-ins took over the scale, 275 -> 172)')}

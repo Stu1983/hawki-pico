@@ -447,6 +447,7 @@ function analyse(pts,o){
   if(SBon){const sc=sc0;for(const t in SB){const m=+t+DAY/2;fd[t]=hwOk?Math.max(0,synHw(m)+(fd[t]-synHw(m))*sc):fd[t]*sc}out.burner.kB=kB;out.burner.sc=sc;
    let used=false;for(let t=tnow;t<tnow+400*DAY&&!used;t+=DAY){const h=ownHits(t,t-300*DAY,false);if(h&&h.some(x=>SB[x]))used=true}SBon=used}
   if(!SBon)out.burner=null}
+ out.byBurner=t=>{if(!SBon||!out.burner)return false;const h=ownHits(t,t-300*DAY,false);return!!(h&&h.some(x=>SB[x]))};  /* (a date the forecast takes from the burner's stand-ins: said on its month, v1.3.214) */
  /* earlier years x how this year compares (as ever); else, with a figure given: your own readings from the same time
     of year once that has happened (next February goes by this February, as it was, never the figure), else the
     figure x how you are running against it; with no figure, the model */
@@ -655,6 +656,10 @@ function mWxSplit(A,q){const wh=A&&A.wxh;if(!wh||!A.avgWx||!q.o||q.avg==null)ret
 const MONL=['January','February','March','April','May','June','July','August','September','October','November','December'];
 /* the weather line under a month's comparison: how much less or more it used than an average year in the weather it really had */
 function mWxLine(A,w,days){const x=1-w.u/w.e;return '· '+(Math.abs(x)<0.005?'the same':Math.round(Math.abs(x)*100)+'% '+(x>=0?'less':'more'))+' allowing for the weather ('+(Math.abs(w.r-1)<0.005?'as usual':Math.round(Math.abs(w.r-1)*100)+'% '+(w.r>=1?'colder':'milder'))+(w.n<days?', '+w.n+' days of readings':'')+')'}
+/* a month whose forecast mostly goes by the burner's stand-ins (last spring at how you run now, v1.3.213): said, so April's 36% under an
+   average year beside March's 15% has its reason on it (v1.3.214). From day d1+1 to the month's end. */
+function burnerLine(A,q,d1){if(!A||!A.byBurner||!(q.fc>0))return'';let n=0,f=0,l=0;for(let d=d1+1;d<=q.dim;d++)if(A.byBurner(new Date(q.y,q.m,d,12).getTime()/1000)){n++;f=f||d;l=d}
+ return n*2>=q.dim-d1?'· Goes by last '+MONL[q.m]+" (your burner's hours), scaled to now":n>=3?'· '+(l<q.dim?f+'–'+l:'From '+f)+' '+MON[q.m]+': by last '+MONL[q.m]+"'s burner hours, scaled to now":''}  /* (part of a month: from a day to its end, or the days they cover (a record ending mid-May: 1–10 May, Codex): February's 9% under beside January's 16%, Feb 2026's last days having run high) */
 function mSplitLines(lines,A,q,d1,pc,gbp0,w){const DAY=86400,M3=MON[q.m],rng=(a,b)=>a===b?a+' '+M3:a+'–'+b+' '+M3;let aS=0;for(let d=1;d<=d1;d++)aS+=A.avg(new Date(q.y,q.m,d,12).getTime()/1000);
  const sofar=q.used+q.est,aR=q.avg-aS,tot=sofar+Math.max(0,q.fc),cost=v=>pc!=null?' · ≈ '+gbp0(v*pc/100):'',vs=(u,a,what)=>{if(!(a>=0.5&&u>=0.5))return null;const v=vsAvg(u,a);return '· '+v+(v==='the same'?' as ':' than ')+what};
  lines.push('So far, '+rng(1,d1)+': '+L0(sofar)+cost(sofar));if(q.est>0.5)lines.push('· about '+L0(q.est)+' of it on '+q.miss+' day'+(q.miss===1?'':'s')+' without readings');
@@ -666,6 +671,7 @@ function mSplitLines(lines,A,q,d1,pc,gbp0,w){const DAY=86400,M3=MON[q.m],rng=(a,
      WEATHER, so the two parts compare like with like (v1.3.209: "19% less, its weather 7% milder" beside "13% less
      allowing for the weather" left the reader to work out that both are about 13-14%: Stu, 8 Dec 2026) */
   lines.push(v2);if(wh&&!own&&b2>0&&e2>0)lines.push(mWxLine(A,{u:Math.max(0,q.fc),e:e2,r:a2/b2,n:q.dim-d1},q.dim-d1))}
+ {const bl=burnerLine(A,q,d1);if(bl)lines.push(bl)}
  lines.push('Month total ≈ '+L0(tot)+cost(tot));
  const v3=vs(tot,q.avg,"an average year's "+MONL[q.m]+' ('+L0(q.avg)+')');if(v3)lines.push(v3)}
 function drawMonthsTo(ids,A,now,opt){opt=opt||{};const priceAt=opt.priceAt||(()=>null),gbp0=mGbp0,bar=mBar,fit=mFit,wxSplit=q=>mWxSplit(A,q),tbl=ids.tbl?$(ids.tbl):null;
@@ -701,7 +707,8 @@ function drawMonthsTo(ids,A,now,opt){opt=opt||{};const priceAt=opt.priceAt||(()=
   {const tot=q.used+q.est+Math.max(0,q.fc),parts=(q.used>=0.5?1:0)+(q.est>0.5?1:0)+(q.fc>0?1:0);  /* (as the table adds it up; a total only where it sums two lines shown) */  /* the month as a whole, against the average year (Stu, v1.3.174) */
    if(parts>1)lines.push((q.fc>0?'Month total ≈ ':'Month total ')+L0(tot)+(pc!=null?' · ≈ '+gbp0(tot*pc/100):''));
    if(q.avg!=null)lines.push(tot>=0.5&&q.avg>=0.5?(v=>'· '+v+(v==='the same'?' as ':' than ')+"an average year's "+MONL[q.m]+' ('+L0(q.avg)+')')(vsAvg(tot,q.avg)):'Average year '+L0(q.avg))}
-  {const w=wxSplit(q),dg=Math.min(q.dim,Math.round((midnight(now)-new Date(q.y,q.m,1).getTime()/1000)/DAY));if(w)lines.push(mWxLine(A,w,dg))}  /* (the days of readings named only when fewer than the month's days so far: on 8 Dec, '7 days' said nothing, Stu) */}
+  {const w=wxSplit(q),dg=Math.min(q.dim,Math.round((midnight(now)-new Date(q.y,q.m,1).getTime()/1000)/DAY));if(w)lines.push(mWxLine(A,w,dg))}
+  {const bl=burnerLine(A,q,Math.max(0,Math.min(q.dim,q.o?d1:0)));if(bl)lines.push(bl)}  /* (a month under way: only its days left, Codex) */  /* (the days of readings named only when fewer than the month's days so far: on 8 Dec, '7 days' said nothing, Stu) */}
   if(lines.length>1){const r=el('rect',{x:ml+i*gw,y:mt,width:gw,height:ph,fill:'transparent',class:'mhit',tabindex:0},svg);  /* (not 'bar': the dashboard's .bar is its progress bar, 12 px high) */
    r.addEventListener('pointermove',e=>showTip(e,lines));r.addEventListener('pointerdown',e=>showTip(e,lines));r.addEventListener('pointerleave',hideTip);r.addEventListener('focus',()=>{const b=r.getBoundingClientRect();showTip({clientX:b.right,clientY:b.top},lines)});r.addEventListener('blur',hideTip)}});
  const yl=A&&A.yearL?'the typical year you gave ('+Math.round(A.yearL).toLocaleString()+' L)':'',avgName=src.has('own')?(src.size>1?'Your earlier years; '+(src.has('given')?yl:'the usual weather')+' where there are none':'Your earlier years'):src.has('given')?yl[0].toUpperCase()+yl.slice(1):'Average year (usual weather)';
