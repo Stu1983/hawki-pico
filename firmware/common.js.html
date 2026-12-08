@@ -429,7 +429,7 @@ function analyse(pts,o){
  if(like){const c=sim(1,like.rate);out.like={r:like.r,seen:like.seen,ord:c.ord,dry:c.dry}}
  // forecast for each remaining month of this year
  out.fmonths={};let tt=tEnd;
- for(let d=0;d<400;d++){const dt=new Date(tt*1000),k2=dt.getFullYear()+'-'+dt.getMonth();(out.fmonths[k2]=(out.fmonths[k2]||0)+rate(tt));tt+=DAY}
+ for(let d=0;d<400;d++){const dt=new Date(tt*1000),k2=dt.getFullYear()+'-'+dt.getMonth();(out.fmonths[k2]=(out.fmonths[k2]||0)+rate(tt));{const d2=new Date(tt*1000);d2.setDate(d2.getDate()+1);tt=d2.getTime()/1000}}  /* (a calendar day, at the same clock time: adding 86400 s counted 25 Oct twice when the clocks went back, Codex) */
  return out}
 
 // Words for the forecast method, shared by both pages.
@@ -586,6 +586,21 @@ function mWxSplit(A,q){const wh=A&&A.wxh;if(!wh||!A.avgWx||!q.o||q.avg==null)ret
  for(let d=1;d<=q.dim;d++){const t=new Date(q.y,q.m,d).getTime()/1000,m=t+DAY/2,x=A.days[t];if(x==null||A.gap&&A.gap[t])continue;const v=A.avgWx(m);
   if(v==null)return null;u+=Math.max(0,x);e+=v;a+=wh(m);b+=wh.usual(m);n++}
  return n>=7&&b/n>=0.5&&e>0?{r:a/b,u,e,n}:null}
+/* the month under way, in its two parts, each against the same days of an average year: the days gone (measured, and
+   the weather they had) and the forecast for the rest, then the month as a whole. (It said "25% less" for the month, then
+   "2% milder" and "13% less" for the days gone alone, with nothing saying which days each was: Stu, 8 Dec 2026) */
+const MONL=['January','February','March','April','May','June','July','August','September','October','November','December'];
+/* the weather line under a month's comparison: how much less or more it used than an average year in the weather it really had */
+function mWxLine(A,w,days){const x=1-w.u/w.e;return '· '+(Math.abs(x)<0.005?'the same':Math.round(Math.abs(x)*100)+'% '+(x>=0?'less':'more'))+' allowing for the weather ('+(Math.abs(w.r-1)<0.005?'as usual':Math.round(Math.abs(w.r-1)*100)+'% '+(w.r>=1?'colder':'milder'))+(A.wind&&A.wind.k>0?', wind counted':'')+(w.n<days?', '+w.n+' days of readings':'')+')'}
+function mSplitLines(lines,A,q,d1,pc,gbp0,w){const DAY=86400,M3=MON[q.m],rng=(a,b)=>a===b?a+' '+M3:a+'–'+b+' '+M3;let aS=0;for(let d=1;d<=d1;d++)aS+=A.avg(new Date(q.y,q.m,d,12).getTime()/1000);
+ const sofar=q.used+q.est,aR=q.avg-aS,tot=sofar+Math.max(0,q.fc),cost=v=>pc!=null?' · ≈ '+gbp0(v*pc/100):'',vs=(u,a,what)=>{if(!(a>=0.5&&u>=0.5))return null;const v=vsAvg(u,a);return '· '+v+(v==='the same'?' as ':' than ')+what};
+ lines.push('So far, '+rng(1,d1)+': '+L0(sofar)+cost(sofar));if(q.est>0.5)lines.push('· about '+L0(q.est)+' of it on '+q.miss+' day'+(q.miss===1?'':'s')+' without readings');
+ const v1=vs(sofar,aS,"an average year's "+rng(1,d1));if(v1)lines.push(v1);
+ if(w)lines.push(mWxLine(A,w,d1));
+ lines.push('Forecast, '+rng(d1+1,q.dim)+': ≈ '+L0(q.fc)+cost(q.fc));
+ const v2=vs(q.fc,aR,"an average year's "+rng(d1+1,q.dim));if(v2)lines.push(v2);
+ lines.push('Month total ≈ '+L0(tot)+cost(tot));
+ const v3=vs(tot,q.avg,"an average year's "+MONL[q.m]+' ('+L0(q.avg)+')');if(v3)lines.push(v3)}
 function drawMonthsTo(ids,A,now,opt){opt=opt||{};const priceAt=opt.priceAt||(()=>null),gbp0=mGbp0,bar=mBar,fit=mFit,wxSplit=q=>mWxSplit(A,q),tbl=ids.tbl?$(ids.tbl):null;
  /* an oil year, July to June: the heating season in one piece and the forecast carried past December. Bars: this oil year (used, then forecast). The line across each month: an average year (A.avg) */
  const svg=$(ids.svg);svg.textContent='';$(ids.lg).textContent='';if(tbl)tbl.textContent='';$(ids.sum).textContent=' ';
@@ -611,14 +626,15 @@ function drawMonthsTo(ids,A,now,opt){opt=opt||{};const priceAt=opt.priceAt||(()=
   if(q.fc>0){const h=ph-(y(q.fc)-mt);el('rect',{x:bx+1,y:top-h+1,width:bw-2,height:Math.max(0,h-2),rx:3,fill:'none',stroke:C,'stroke-width':2,'stroke-dasharray':'4 3'},svg)}
   if(q.avg!=null){const ay=y(q.avg),a={x1:cx-gw*.42,x2:cx+gw*.42,y1:ay,y2:ay};el('line',Object.assign({stroke:'var(--card)','stroke-width':6},a),svg);el('line',Object.assign({stroke:'var(--fg)','stroke-width':2},a),svg)}
   const pc=priceAt(Math.min(now,new Date(q.y,q.m+1,0).getTime()/1000)),lines=[MON[q.m]+' '+q.y];
+  const d1=Math.round((upTo-new Date(q.y,q.m,1).getTime()/1000)/DAY),split2=q.cur&&q.fc>=0.5&&q.o&&q.avg!=null&&d1>=1&&d1<q.dim&&A.avg&&(q.o.days-(q.o.gapD||0)>0||Array.from({length:d1},(_,k)=>new Date(q.y,q.m,k+1).getTime()/1000).every(t=>A.days[t]!=null||A.fill&&A.fill[t]!=null));  /* (every day gone counted in 'so far': a month with only a gap's few days filled in said '1-22 Nov: 30 L, 83% less', Codex) */
+  if(split2){mSplitLines(lines,A,q,d1,pc,gbp0,wxSplit(q));}else{
   if(q.o)lines.push('Used '+L0(q.used)+(q.o.days-(q.o.gapD||0)<q.dim?' in '+(q.o.days-(q.o.gapD||0))+' days':'')+(pc!=null?' · ≈ '+gbp0(q.used*pc/100):''));
   if(q.est>0.5)lines.push('About '+L0(q.est)+' on '+q.miss+' day'+(q.miss===1?'':'s')+' without readings'+(pc!=null?' · ≈ '+gbp0(q.est*pc/100):''));
   if(q.fc>0)lines.push('Forecast ≈ '+L0(q.fc)+(q.o?' more':'')+(pc!=null?' · ≈ '+gbp0(q.fc*pc/100):''));
   {const tot=q.used+q.est+Math.max(0,q.fc),parts=(q.used>=0.5?1:0)+(q.est>0.5?1:0)+(q.fc>0?1:0);  /* (as the table adds it up; a total only where it sums two lines shown) */  /* the month as a whole, against the average year (Stu, v1.3.174) */
    if(parts>1)lines.push((q.fc>0?'Month total ≈ ':'Month total ')+L0(tot)+(pc!=null?' · ≈ '+gbp0(tot*pc/100):''));
-   if(q.avg!=null)lines.push('Average year '+L0(q.avg)+(tot>=0.5&&q.avg>=0.5?' · this month '+vsAvg(tot,q.avg):''))}
-  {const w=wxSplit(q),sf=q.cur?' so far':'';if(w)lines.push(  /* (the days of readings named only when fewer than the month's days so far: on 8 Dec, '7 days' said nothing, Stu) */  /* ('so far' while the month isn't over: these two lines are the days gone, the total above includes the forecast - "25% less yet milder?", Stu) */'Weather'+sf+': '+Math.round(Math.abs(w.r-1)*100)+'% '+(w.r>=1?'colder':'milder')+' than usual'+(A.wind&&A.wind.k>0?' (wind counted)':'')+(w.n<Math.min(q.dim,Math.round((midnight(now)-new Date(q.y,q.m,1).getTime()/1000)/DAY))?' over its '+w.n+' days of readings':''),
-   'Allowing for it'+(sf?', the days so far':'')+': '+Math.round(Math.abs(1-w.u/w.e)*100)+'% '+(w.u<=w.e?'less':'more')+' than the average year')}
+   if(q.avg!=null)lines.push(tot>=0.5&&q.avg>=0.5?(v=>'· '+v+(v==='the same'?' as ':' than ')+"an average year's "+MONL[q.m]+' ('+L0(q.avg)+')')(vsAvg(tot,q.avg)):'Average year '+L0(q.avg))}
+  {const w=wxSplit(q),dg=Math.min(q.dim,Math.round((midnight(now)-new Date(q.y,q.m,1).getTime()/1000)/DAY));if(w)lines.push(mWxLine(A,w,dg))}  /* (the days of readings named only when fewer than the month's days so far: on 8 Dec, '7 days' said nothing, Stu) */}
   if(lines.length>1){const r=el('rect',{x:ml+i*gw,y:mt,width:gw,height:ph,fill:'transparent',class:'mhit',tabindex:0},svg);  /* (not 'bar': the dashboard's .bar is its progress bar, 12 px high) */
    r.addEventListener('pointermove',e=>showTip(e,lines));r.addEventListener('pointerdown',e=>showTip(e,lines));r.addEventListener('pointerleave',hideTip);r.addEventListener('focus',()=>{const b=r.getBoundingClientRect();showTip({clientX:b.right,clientY:b.top},lines)});r.addEventListener('blur',hideTip)}});
  const yl=A&&A.yearL?'the typical year you gave ('+Math.round(A.yearL).toLocaleString()+' L)':'',avgName=src.has('own')?(src.size>1?'Your earlier years; '+(src.has('given')?yl:'the usual weather')+' where there are none':'Your earlier years'):src.has('given')?yl[0].toUpperCase()+yl.slice(1):'Average year (usual weather)';

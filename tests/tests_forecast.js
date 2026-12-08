@@ -271,4 +271,8 @@ function series(from,to,heat){const p=[];let L=1000;for(let t=from;t<to;t+=H){co
   ok(LW.some(x=>/^It is spread over the year by Coleraine's weather$/.test(x))&&LW.some(x=>/^Each 10 km\/h of wind over the usual for the time of year \(about 18 km\/h now\) counts like 2\.0 °C colder$/.test(x))&&LW.some(x=>/^Fitted to its last 58 heating days$/.test(x))&&LW.some(x=>/^It takes each day so far as it really was, then the 16-day forecast/.test(x)),'the weather and the wind each on lines of their own');
   const N={...A,wxFig:null,kSHw:false,kSDays:20,kS:0.9},LN=ctx.howLines(N);ok(LN.some(x=>/^It is scaled by how you are running against it: 90% over the 20 days/.test(x))&&!/, and it is/.test(ctx.howText(N)),'no hot water of your own measured: "It is scaled…" a sentence of its own');
   ok(L.every(x=>x.length<=112)&&LB.every(x=>x.length<=112),'the plain cases too')}
+// the forecast by month across the autumn clock change: each date once (86400 s steps counted 25 Oct twice, Codex 2026-12-08)
+{const now=new Date(2026,9,24,1,0).getTime()/1000,A=ctx.analyse(series(T(2026,7,1),now,6),{now});  /* (the last reading at 00:00 on 24 Oct) */
+ if(A.fmonths&&A.rate){let want=0;for(let d=24;d<=31;d++)want+=A.rate(new Date(2026,9,d,0,0).getTime()/1000);  /* (from the last reading, 24 Oct 00:00, at that clock time) */const got=A.fmonths['2026-9'];
+  ok(Math.abs(got-want)<0.01*want,'October forecast across the clock change: 8 dates (24-31 Oct) once each: '+(got&&got.toFixed(1))+' / '+want.toFixed(1)+(new Date(2026,9,25).getTimezoneOffset()!==new Date(2026,9,26).getTimezoneOffset()?'':' (no clock change in this time zone)'))}}
 process.exit(fails?1:0);
