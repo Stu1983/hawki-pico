@@ -58,7 +58,7 @@ function series(from,to,heat){const p=[];let L=1000;for(let t=from;t<to;t+=H){co
  ok(A.rate(tj)<B.rate(tj),'the cold fortnight is not taken as the new normal');
  const t5=now+5*DAY,w5=0.85/ctx.hwShape(T(2026,7,15))*ctx.hwShape(t5)+per*norm[10];
  ok(Math.abs(A.rate(t5)/w5-1)<0.15,'next week follows the forecast: '+A.rate(t5).toFixed(2)+' vs '+w5.toFixed(2));
- ok(/Coleraine's weather: the next 16 days/.test(ctx.howText(A))&&/typical UK year/.test(ctx.howText(B)),'the words name the source: '+ctx.howText(A).slice(0,160))}
+ ok(/Coleraine's weather: the 16-day forecast/.test(ctx.howText(A))&&/typical UK year/.test(ctx.howText(B)),'the words name the source: '+ctx.howText(A).slice(0,160))}
 // 9. recent days missing their weather: the fit would be skewed, so the built-in shape is used instead
 {const norm=[9,8.5,7.5,5.5,3,1,0.3,0.4,1.5,4,6.5,8.5],now=T(2026,10,16),rec={},fc={};
  for(let t=T(2026,5,1);t<now-7*DAY;t+=DAY)rec[ctx.wxKey(t)]=[2,8];
@@ -103,6 +103,36 @@ function series(from,to,heat){const p=[];let L=1000;for(let t=from;t<to;t+=H){co
  /* a house: hot water 0.9 L/day in August (more in winter), and the rest of 2,100 L a year on heating; under(f) = that heating x f */
  const hwD=t=>0.9*ctx.hwShape(t),heatD=t=>(2100-0.9*1.125*365)/365*ctx.heatShape(t),curve=t=>hwD(t)+heatD(t),summer=t=>{const m=new Date(t*1000).getMonth();return m>=5&&m<=7},under=f=>t=>hwD(t)+(summer(t)?0:f*heatD(t)),  /* (heating off June to August, so August is hot water alone) */plain=t=>2100/365*(0.15*ctx.hwShape(t)/1.125+0.85*ctx.heatShape(t));
  const run=(from,to,f)=>{const p=[];let L=9000;for(let t=from;t<=to;t+=H){L-=f(t)/24;p.push([t,L])}return p};
+ /* v1.3.206: a sudden loss (a theft, a leak) is not use: the forecast never learns from it - not the recent rate (100 L stolen
+    2 days ago made 8 L/day read 15 and the forecast twice the house's use), not the typical year's scale, not next year's
+    same dates */
+ {const now=T(2026,11,8),mkp=(from,f,theft)=>{let sd=3;const rnd=()=>{sd=(sd*16807)%2147483647;return sd/2147483647-0.5};const p=[];let L=9000;
+   for(let t=from;t<=now;t+=H){L-=f(t)/24;for(const th of theft)if(Math.abs(t-th)<H/2)L-=100;p.push([t,L+0.5*rnd()])}return p};
+  const flat=()=>8,th=[now-2.5*DAY];
+  for(const span of [40,4]){const A0=ctx.analyse(mkp(now-span*DAY,flat,[]),{now}),A1=ctx.analyse(mkp(now-span*DAY,flat,th),{now});
+   ok(/The (99|100|101) L lost suddenly in those days is left out/.test(ctx.howText(A1))&&!/lost suddenly/.test(ctx.howText(A0)),'...and the words say the loss was left out: '+(ctx.howText(A1).match(/[^.]*lost suddenly[^.]*/)||['(none)'])[0].slice(0,110));
+   ok(A1.drops.length===1&&Math.abs(A1.rate(now+3*DAY)/A0.rate(now+3*DAY)-1)<0.03,'100 L stolen 2 days ago, '+span+' days of readings: the forecast as without it ('+A1.rate(now+3*DAY).toFixed(2)+' vs '+A0.rate(now+3*DAY).toFixed(2)+' L/day)')}
+  const f=under(0.8),B0=ctx.analyse(mkp(T(2026,7,6),f,[]),{now,yearL:2100}),B1=ctx.analyse(mkp(T(2026,7,6),f,th),{now,yearL:2100});
+  ok(/The (99|100|101) L lost suddenly in those days is left out/.test(ctx.howText(B1))&&ctx.howLines(B1).every(x=>x.length<=112),'...and said, on a line a phone shows whole');
+  ok(B1.drops.length===1&&Math.abs(B1.kS-B0.kS)<0.01,'...with a typical year: the same scale ('+Math.round(B1.kS*100)+'% vs '+Math.round(B0.kS*100)+'%)');
+  const n2=T(2027,11,8),pp=(theft)=>{let sd=3;const rnd=()=>{sd=(sd*16807)%2147483647;return sd/2147483647-0.5};const p=[];let L=9000;for(let t=T(2025,7,6);t<=n2;t+=H){L-=f(t)/24;for(const x of theft)if(Math.abs(t-x)<H/2)L-=100;p.push([t,L+0.5*rnd()])}return p};
+  const C0=ctx.analyse(pp([]),{now:n2}),C1=ctx.analyse(pp([T(2026,11,20)]),{now:n2}),d=T(2027,11,20);
+  ok(C1.drops.length===1&&Math.abs(C1.rate(d)/C0.rate(d)-1)<0.03,'100 L stolen last 20 December: this 20 December\'s forecast as without it ('+C1.rate(d).toFixed(2)+' vs '+C0.rate(d).toFixed(2)+' L/day)')}
+ /* v1.3.206: every way the forecast explains itself, in lines a phone shows whole (no-figure ones ran to 145-236 characters) */
+ {const now=T(2026,11,8),mkp=from=>{const p=[];let L=9000;for(let t=from;t<=now;t+=H){L-=under(0.8)(t)/24;p.push([t,L])}return p};
+  const cs=[['no summer of your own',ctx.analyse(mkp(now-40*DAY),{now})],['a summer of your own',ctx.analyse(mkp(T(2026,7,6)),{now})]];
+  for(const [nm,A] of cs.slice())cs.push([nm+', with a place\'s weather',{...A,wx:'Newtownabbey'}]);
+  cs.push(['earlier years, with weather',{...cs[1][1],useOwn:true,k:0.93,kDays:120,ownWx:'Newtownabbey',wx:'Newtownabbey'}]);
+  for(const [nm,A] of cs){const L=ctx.howLines(A);ok(L.length>=2&&L.every(x=>x.length<=112)&&L.join('. ')+'.'===ctx.howText(A),nm+': '+L.length+' lines, the longest '+Math.max(...L.map(x=>x.length)))}}
+ /* v1.3.206: the scale from the tank's litres over those days, not the blend's: the burner's litres per hour went up in the
+    last three weeks (its and tado's hours read 15% under; the blend's days then came to 78.6%), so the blend's latest days read under until the weeks after come in; the
+    tank's total over 21 days is right on its own */
+ {let sd=7;const rnd=()=>{sd=(sd*16807)%2147483647;return sd/2147483647-0.5};const now=T(2026,11,8),f=under(0.8),p=[],fh={},ah={};let L=9000;
+  for(let t=T(2026,7,6);t<=now;t+=H){L-=f(t)/24;p.push([t,L+0.8*rnd()])}
+  for(let d=T(2026,7,6)-12*H;d<now-DAY;d+=DAY){const k=new Date(d*1000);const m=new Date(k.getFullYear(),k.getMonth(),k.getDate()).getTime()/1000;let u=0;for(let h=0;h<24;h++)u+=f(m+h*H+H/2)/24;
+   fh[m]=Math.max(0,u/3.3*(m>now-22*DAY?0.85:1)+0.25*rnd());ah[m]=Math.max(0,u/1.2*(m>now-22*DAY?0.85:1)+1.2*rnd())}
+  const A=ctx.analyse(p,{now,yearL:2100,blend:{boiler:fh,tado:ah}});
+  ok(A.blend&&Math.abs(A.kS-0.8)<0.006,'the burner\'s and tado\'s hours reading 15% under in the last three weeks: the scale still the tank\'s 80% ('+Math.round(A.kS*100)+'%, blend '+(A.blend?'on':'off')+')')}
  /* v1.3.205: how the house is running NOW - its last 21 days - not the season's average: 60% of the figure's heating until
     a month ago, 90% since: the forecast follows the 90% (the season's 69% made the rest of December 30% under an average
     year beside a first week 15% under, Stu 8 Dec 2026); too few recent heating days: the whole season, as before */
@@ -208,7 +238,7 @@ function series(from,to,heat){const p=[];let L=1000;for(let t=from;t<to;t+=H){co
   const t5=now+5*DAY;ok(Math.abs(A.rate(t5)/(hw0*ctx.hwShape(t5)+per*(norm[11]+2))-1)<0.1,'the next 16 days follow the forecast (still cold): '+A.rate(t5).toFixed(2));
   ok(Math.abs(A.rate(T(2027,6,15))-hw0*ctx.hwShape(T(2027,6,15)))<0.15,'summer: hot water as it was');
   ok(A.like&&A.like.ord<A.fc.ord,'"if it stays this cold" also on earlier years: '+(A.like&&new Date(A.like.ord*1000).toDateString()));
-  ok(/its heating put to X's weather/.test(ctx.howText(A)),'and the words say so')}
+  ok(/Their heating is put to X's weather/.test(ctx.howText(A)),'and the words say so')}
  {/* one year with a typical-year figure: next January goes by this January, put to the usual weather */
   const now=T(2026,10,15),cold=t=>t<T(2026,2,1)?3:0,{p,h}=mk(T(2025,11,1),now,cold);
   const A=ctx.analyse(p,{now,heat:h,wxName:'X',yearL:2500}),tj=T(2027,0,15);
