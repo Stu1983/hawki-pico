@@ -56,7 +56,7 @@ def add(mac, day, batt, temp):
             return False
     except OSError:
         pass
-    t = 0 if temp is None else max(-128, min(127, int(temp)))
+    t = 0 if temp is None else max(-64, min(63, int(temp)))  # (the advert's range, signed 7 bits: read() takes 64+ as kept unsigned before v1.3.207)
     with open(name(mac), 'ab') as f:
         f.write(struct.pack(REC, day, batt, t))
     return True
@@ -72,4 +72,8 @@ def read(mac, last=1100):
             b = f.read(min(n, last * SIZE))
     except OSError:
         return []
-    return [struct.unpack_from(REC, b, i) for i in range(0, len(b) - SIZE + 1, SIZE)]
+    out = []
+    for i in range(0, len(b) - SIZE + 1, SIZE):
+        d, bt, t = struct.unpack_from(REC, b, i)
+        out.append((d, bt, t - 128 if t >= 64 else t))  # (kept before v1.3.207 as the field read unsigned: 126 = -2 C)
+    return out

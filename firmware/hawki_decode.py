@@ -15,6 +15,13 @@ def volts(b):
     return None if b is None else round(2 + 1.2 * b / 100, 2)
 
 
+def s7(v):
+    """The temperature field is 7 bits, two's complement: 126 = -2 C. Read as 0-127 it put frosty nights at 126-127 C;
+    signed, the monitor's night readings follow the outside minimum (Stu's, 20 Nov - 7 Dec 2026: r 0.65, against -0.37
+    unsigned). An outdoor tank is never at 64 C or more."""
+    return v - 128 if v >= 64 else v
+
+
 def decode(d):
     d = bytes(d)
     n = len(d)
@@ -29,19 +36,19 @@ def decode(d):
         r['level'] = ((d[6] & 3) << 12) | (d[5] << 4) | (d[4] >> 4)
     if pt == 3:
         r['floatSensorData'] = (d[6] >> 2) & 3
-        r['temperature'] = ((d[7] & 7) << 4) | (d[6] >> 4)
+        r['temperature'] = s7(((d[7] & 7) << 4) | (d[6] >> 4))
         r['battery'] = ((d[8] & 3) << 5) | (d[7] >> 3)
         r['errorStatus'] = d[8] >> 2
         r['firmwareVersion'] = d[9] if n > 9 else None
     elif pt < 3:
-        r['temperature'] = ((d[7] & 1) << 6) | (d[6] >> 2)
+        r['temperature'] = s7(((d[7] & 1) << 6) | (d[6] >> 2))
         r['battery'] = d[7] >> 1
         r['errorStatus'] = d[8]
     elif pt == 4:
         r['packetId'] = ((d[1] & 0xF) << 4) | (d[0] >> 4)
         r['level'] = ((d[3] & 3) << 12) | (d[2] << 4) | (d[1] >> 4)
         r['floatSensorData'] = (d[3] >> 2) & 3
-        r['temperature'] = ((d[4] & 7) << 4) | (d[3] >> 4)
+        r['temperature'] = s7(((d[4] & 7) << 4) | (d[3] >> 4))
         r['battery'] = ((d[5] & 3) << 5) | (d[4] >> 3)
         r['errorStatus'] = d[5] >> 2
         r['firmwareVersion'] = d[6]

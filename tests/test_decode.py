@@ -13,6 +13,14 @@ def test_known():
         assert d['volts'] == round(2 + 1.2 * bat / 100, 2), d  # the battery field: % of 2.00-3.20 V (62 = 2.74 V)
     assert decode(bytes.fromhex('736891edcc4c30900213'))['battery'] == 82 and decode(bytes.fromhex('736891edcc4c30900213'))['volts'] == 2.98  # (that monitor said 2.99 V over Bluetooth)
 
+def test_temperature_signed():
+    # the 7-bit field is two's complement (v1.3.207): 126 = -2 C, 127 = -1 C, 63 the warmest it can say
+    k = decode(bytes.fromhex('438FA4AFD62B00F00113'))
+    f = decode(bytes.fromhex('438FA4AFD62BE0F70113'))  # temperature bits 1111110, all else as the Magnus log's advert
+    assert k['temperature'] == 0 and f['temperature'] == -2 and f['level'] == k['level'] and f['battery'] == k['battery'], (k, f)
+    assert decode(bytes.fromhex('438FA4AFD62BF0F70113'))['temperature'] == -1
+    assert decode(bytes.fromhex('438FA4AFD62BF0F30113'))['temperature'] == 63
+
 def test_matches_reference():
     ref = sys.argv[1] if len(sys.argv) > 1 else None
     if not ref:
@@ -31,4 +39,4 @@ def test_mfr():
     assert mfr_from_adv(adv).hex() == '438fa4afd62b00f00113'
 
 if __name__ == '__main__':
-    test_known(); test_matches_reference(); test_mfr(); print('all ok')
+    test_known(); test_temperature_signed(); test_matches_reference(); test_mfr(); print('all ok')

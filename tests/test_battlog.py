@@ -25,6 +25,20 @@ with open(battlog.name(M), 'ab') as f:
     f.write(b'\x5d')  # the power went mid-write: one stray byte
 ok(battlog.add(M, 9822, 97, 4) and battlog.read(M)[-1] == (9822, 97, 4) and os.path.getsize(battlog.name(M)) == 12 and battlog.add(M, 9823, 97, 4),
    'a record cut short is dropped before the next is added (never misaligned from then on)')
+battlog.add(M, 9823 + 0, 97, 4)
+with open(battlog.name(M), 'ab') as f:
+    f.write(battlog.struct.pack(battlog.REC, 9823, 96, 126))  # a frosty night as kept before v1.3.207 (the field read unsigned)
+ok(battlog.read(M)[-1] == (9823, 96, -2), 'a frosty night kept as 126 C before v1.3.207 reads -2 C')
+battlog.add(M, 9824, 95, 85)
+ok(battlog.read(M)[-1] == (9824, 95, 63), 'a temperature past the advert\'s range is kept as its end (63), never read back as frost')
+with open(battlog.name(M), 'rb') as f:
+    b1 = f.read()
+with open(battlog.name(M), 'wb') as f:
+    f.write(b1[:-battlog.SIZE])
+with open(battlog.name(M), 'rb') as f:
+    b0 = f.read()
+with open(battlog.name(M), 'wb') as f:
+    f.write(b0[:-battlog.SIZE])
 for d in range(9824, 11500):
     battlog.add(M, d, 90, 5)
 r = battlog.read(M)
