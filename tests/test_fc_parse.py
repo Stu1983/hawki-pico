@@ -20,7 +20,8 @@ def ok(c, m):
 M = 'c0:04:56:c4:0c:71'
 now = 1796604645
 mono = [0]
-g = {'time': types.SimpleNamespace(time=lambda: now), 'json': json, 'os': os, 'array': array, 'cfg': {'tanks': {M: {}}},
+V = '9.9.9'  # (the Pico's version in these tests: the dashboard's forecast carries the version it was loaded from)
+g = {'VERSION': V, 'time': types.SimpleNamespace(time=lambda: now), 'json': json, 'os': os, 'array': array, 'cfg': {'tanks': {M: {}}},
      'mono_s': lambda: mono[0], 'load_json': lambda n, bad: json.load(open(n))}
 exec(compile(ast.Module([n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in names
                          or isinstance(n, ast.Assign) and any(getattr(t, 'id', '') in names for t in n.targets)], []),
@@ -29,34 +30,34 @@ os.chdir(tempfile.mkdtemp())
 f32 = lambda x: array.array('f', [x])[0]
 
 cum = [round(4.8 + 2.9 * i + 0.003 * i * i, 2) for i in range(400)]
-body = json.dumps({'mac': M, 't0': now - 3600, 'cur': 351.49, 'reserve': 150, 'cum': cum}, separators=(',', ':')).encode()
+body = json.dumps({'v': V, 'mac': M, 't0': now - 3600, 'cur': 351.49, 'reserve': 150, 'cum': cum}, separators=(',', ':')).encode()
 b = g['fc_parse'](body)
 ok(isinstance(b['cum'], array.array) and b['cum'].typecode == 'f' and len(b['cum']) == 400, 'the totals come back as a float array of 400')
 ok(all(b['cum'][i] == f32(cum[i]) for i in range(400)), 'each total the same number (as a 4-byte float, as the Pico keeps it)')
 ok(b['mac'] == M and b['t0'] == now - 3600 and b['cur'] == 351.49 and b['reserve'] == 150, 'the other fields read by json as before')
-spaced = json.dumps({'mac': M, 't0': now, 'cur': 1, 'cum': [1, 2.5, 3e2]}).encode()  # (json.dumps' own spaces)
+spaced = json.dumps({'v': V, 'mac': M, 't0': now, 'cur': 1, 'cum': [1, 2.5, 3e2]}).encode()  # (json.dumps' own spaces)
 ok(list(g['fc_parse'](spaced)['cum']) == [1.0, 2.5, 300.0], 'spaces after the colon and commas, whole numbers and 3e2 read')
 ok(g['fc_parse'](b'{"mac":"all","t0":1}') == {'mac': 'all', 't0': 1}, 'no totals at all: plain json (set_forecast refuses it)')
-nb = b'{"mac":"%s","t0":%d,"cur":1,"cum":[1,2],"x":{"cum":[7]}}' % (M.encode(), now)
+nb = b'{"v":"9.9.9","mac":"%s","t0":%d,"cur":1,"cum":[1,2],"x":{"cum":[7]}}' % (M.encode(), now)
 ok(list(g['fc_parse'](nb)['cum']) == [1.0, 2.0], 'its own totals taken when another field after them has a "cum" too')
 ok(list(g['fc_parse'](b'{"note":"cum","mac":"%s","t0":%d,"cur":1,"cum":[1,2]}' % (M.encode(), now))['cum']) == [1, 2], '"cum" as some other text too: read whole by json, still taken')
 g['_fc_spare'][0] = None
 
-for why, bb in (('401 totals', json.dumps({'mac': M, 't0': now, 'cur': 1, 'cum': list(range(401))}).encode()),
-                ('none', b'{"mac":"%s","t0":%d,"cur":1,"cum":[]}' % (M.encode(), now)),
-                ('not a number', b'{"mac":"%s","t0":%d,"cur":1,"cum":["x"]}' % (M.encode(), now)),
-                ('a null', b'{"mac":"%s","t0":%d,"cur":1,"cum":[1,null]}' % (M.encode(), now)),
-                ('negative', b'{"mac":"%s","t0":%d,"cur":1,"cum":[-5]}' % (M.encode(), now)),
-                ('an empty place', b'{"mac":"%s","t0":%d,"cur":1,"cum":[1,,2]}' % (M.encode(), now)),
-                ('no closing bracket', b'{"mac":"%s","t0":%d,"cur":1,"cum":[1,2' % (M.encode(), now)),
-                ('no colon', b'{"mac":"%s","t0":%d,"cur":1,"cum" [1]}' % (M.encode(), now)),
-                ('going down', b'{"mac":"%s","t0":%d,"cur":1,"cum":[10,5]}' % (M.encode(), now)),
-                ('a "cum" inside another field first', b'{"mac":"%s","t0":%d,"cur":1,"x":{"cum":[1,2]},"cum":[[9]]}' % (M.encode(), now)),
-                ('a "cum" only inside another field', b'{"mac":"%s","t0":%d,"cur":1,"x":{"cum":[1,2]}}' % (M.encode(), now)),
-                ('a "cum" inside another field and its own null', b'{"mac":"%s","t0":%d,"cur":1,"x":{"cum":[1,2]},"cum":null}' % (M.encode(), now)),
-                ('its own written with an escape', b'{"mac":"%s","t0":%d,"cur":1,"x":{"cum":[1,2]},"\\u0063um":null}' % (M.encode(), now)),
-                ('a byte JSON has no place for by its colon', b'{"mac":"%s","t0":%d,"cur":1,"cum"\x0b:[1,2]}' % (M.encode(), now)),
-                ('broken json around it', b'{"mac":"%s","t0":%d,"cur":1,"cum":[1],}' % (M.encode(), now))):
+for why, bb in (('401 totals', json.dumps({'v': V, 'mac': M, 't0': now, 'cur': 1, 'cum': list(range(401))}).encode()),
+                ('none', b'{"v":"9.9.9","mac":"%s","t0":%d,"cur":1,"cum":[]}' % (M.encode(), now)),
+                ('not a number', b'{"v":"9.9.9","mac":"%s","t0":%d,"cur":1,"cum":["x"]}' % (M.encode(), now)),
+                ('a null', b'{"v":"9.9.9","mac":"%s","t0":%d,"cur":1,"cum":[1,null]}' % (M.encode(), now)),
+                ('negative', b'{"v":"9.9.9","mac":"%s","t0":%d,"cur":1,"cum":[-5]}' % (M.encode(), now)),
+                ('an empty place', b'{"v":"9.9.9","mac":"%s","t0":%d,"cur":1,"cum":[1,,2]}' % (M.encode(), now)),
+                ('no closing bracket', b'{"v":"9.9.9","mac":"%s","t0":%d,"cur":1,"cum":[1,2' % (M.encode(), now)),
+                ('no colon', b'{"v":"9.9.9","mac":"%s","t0":%d,"cur":1,"cum" [1]}' % (M.encode(), now)),
+                ('going down', b'{"v":"9.9.9","mac":"%s","t0":%d,"cur":1,"cum":[10,5]}' % (M.encode(), now)),
+                ('a "cum" inside another field first', b'{"v":"9.9.9","mac":"%s","t0":%d,"cur":1,"x":{"cum":[1,2]},"cum":[[9]]}' % (M.encode(), now)),
+                ('a "cum" only inside another field', b'{"v":"9.9.9","mac":"%s","t0":%d,"cur":1,"x":{"cum":[1,2]}}' % (M.encode(), now)),
+                ('a "cum" inside another field and its own null', b'{"v":"9.9.9","mac":"%s","t0":%d,"cur":1,"x":{"cum":[1,2]},"cum":null}' % (M.encode(), now)),
+                ('its own written with an escape', b'{"v":"9.9.9","mac":"%s","t0":%d,"cur":1,"x":{"cum":[1,2]},"\\u0063um":null}' % (M.encode(), now)),
+                ('a byte JSON has no place for by its colon', b'{"v":"9.9.9","mac":"%s","t0":%d,"cur":1,"cum"\x0b:[1,2]}' % (M.encode(), now)),
+                ('broken json around it', b'{"v":"9.9.9","mac":"%s","t0":%d,"cur":1,"cum":[1],}' % (M.encode(), now))):
     try:
         g['set_forecast'](bb)
         ok(False, 'refused: ' + why)
@@ -64,7 +65,7 @@ for why, bb in (('401 totals', json.dumps({'mac': M, 't0': now, 'cur': 1, 'cum':
         ok(True, 'refused: ' + why)
 ok(not g['forecasts'], 'nothing kept from any refused one')
 
-ok(len(list(range(400))) == 400 and g['set_forecast'](json.dumps({'mac': M, 't0': now, 'cur': 1, 'cum': list(range(400))}).encode()) is None, 'exactly 400 taken')
+ok(len(list(range(400))) == 400 and g['set_forecast'](json.dumps({'v': V, 'mac': M, 't0': now, 'cur': 1, 'cum': list(range(400))}).encode()) is None, 'exactly 400 taken')
 g['set_forecast'](body)  # (bytes: as webreq now passes it)
 f = g['forecasts'][M]
 ok(isinstance(f['cum'], array.array) and f['cur'] == 351.49 and f['at'] == now, 'set_forecast keeps the array')
@@ -103,7 +104,7 @@ ok(all(g['forecasts'][M]['cum'][i] == f32(cum[i]) for i in range(400)), 'with ev
 sp = g['_fc_spare'][0]
 for why, bb in (('mid-way', body.replace(b',9.', b',"x",', 1) if b',9.' in body else body.replace(b',', b',,', 1)),
                 ('unknown tank', body.replace(M.encode(), b'aa:bb:cc:dd:ee:ff')),
-                ('going down', json.dumps({'mac': M, 't0': now, 'cur': 1, 'cum': [5] * 399 + [1]}).encode())):
+                ('going down', json.dumps({'v': V, 'mac': M, 't0': now, 'cur': 1, 'cum': [5] * 399 + [1]}).encode())):
     try:
         g['set_forecast'](bb)
         ok(False, 'refused: ' + why)

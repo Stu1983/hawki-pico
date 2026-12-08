@@ -2161,6 +2161,8 @@ def _set_forecast(b):
     key = str(b.get('mac', '')).lower()
     if key != 'all' and key not in cfg['tanks']:
         raise ValueError('unknown tank')
+    if b.get('v') != VERSION:  # (only this version's page: one left open since before an update sent the old code's
+        raise ValueError('a page from another version')  # forecast, and HA's order date flipped between the two)
     now = time.time()
     t0 = int(b['t0'])  # (an int: single-precision floats would round it to 128 s)
     if now < 1700000000 or not now - 3 * 86400 <= t0 <= now + 3600:

@@ -25,12 +25,12 @@ const fs=require('fs'),vm=require('vm'),ctx={};vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(process.argv[1],'utf8')+';this.analyse=analyse;this.fcBody=fcBody',ctx);
 const DAY=86400,H=3600,now=+process.argv[2],perDay=+process.argv[3],start=+process.argv[4],out=[];
 const p=[];let L=start;for(let t=now-60*DAY;t<=now;t+=H){L-=perDay/24*(1+0.3*Math.cos(t/DAY));p.push([t,L])}
-const A=ctx.analyse(p,{now,reserve:200});const b=ctx.fcBody(A,process.argv[5],200);
+const A=ctx.analyse(p,{now,reserve:200});const b=Object.assign(ctx.fcBody(A,process.argv[5],200),{v:'9.9.9'});  /* (as the dashboard sends it: with the version it was loaded from) */
 console.log(JSON.stringify({body:b,ord:A.fc.ord,cur:A.cur}));
 """
 clock = [0]
 saved = []
-g = {'time': types.SimpleNamespace(time=lambda: clock[0], gmtime=time.gmtime), 'json': json, 'array': __import__('array'), 'os': os, 'cfg': {'tanks': {M: {}}},
+g = {'VERSION': '9.9.9', 'time': types.SimpleNamespace(time=lambda: clock[0], gmtime=time.gmtime), 'json': json, 'array': __import__('array'), 'os': os, 'cfg': {'tanks': {M: {}}},
      'mono_s': lambda: 0}
 exec(compile(ast.Module([n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in names
                          or isinstance(n, ast.Assign) and any(getattr(t, 'id', '') in names for t in n.targets)], []),
@@ -75,7 +75,7 @@ if have_node:
 
 # what the Pico accepts
 clock[0] = 1795400000
-good = {'mac': M, 't0': clock[0] - 3600, 'cur': 500, 'reserve': 200, 'cum': [5.0 * (i + 1) for i in range(400)]}
+good = {'v': '9.9.9', 'mac': M, 't0': clock[0] - 3600, 'cur': 500, 'reserve': 200, 'cum': [5.0 * (i + 1) for i in range(400)]}
 for label, b in (('an unknown tank', dict(good, mac='aa:aa:aa:aa:aa:aa')), ('a time 5 days old', dict(good, t0=clock[0] - 5 * 86400)),
                  ('running totals going down', dict(good, cum=[10, 5])), ('more than 400 days', dict(good, cum=list(range(401)))),
                  ('not numbers', dict(good, cum=['x'])), ('a negative total', dict(good, cum=[-5]))):
@@ -86,6 +86,16 @@ for label, b in (('an unknown tank', dict(good, mac='aa:aa:aa:aa:aa:aa')), ('a t
         ok(True, 'refused: ' + label)
 g['set_forecast'](good)
 f = g['forecasts'][M]
+# v1.3.220: only this version's page. A dashboard left open on a phone since before an update kept posting the old code's
+# forecast every 10 minutes, and HA's order date flipped between the two (1,190 changes in a week, up to 4 days apart)
+for label, b in (('a page from before v1.3.220 (no version)', {k: v for k, v in good.items() if k != 'v'}),
+                 ('a page from another version', dict(good, v='1.3.219', cum=[1.0] * 400))):
+    try:
+        g['set_forecast'](b)
+        ok(False, 'refused: ' + label)
+    except ValueError as ex:
+        ok('another version' in str(ex) and g['forecasts'][M] is f and f['cum'][0] == 5.0,
+           'refused: %s, and this version\'s forecast kept (%s)' % (label, ex))
 ok(type(f['t0']) is int and 'reserve' not in f, 'kept with an int time; the posted reorder level is never used (the Pico\'s own)')
 ok(g['order_by'](f, 150, clock[0], 200) == clock[0], 'already at or below the reorder level: today')
 ok(g['order_by'](f, 99999, clock[0], 200) is None, 'not within 400 days: no date')
