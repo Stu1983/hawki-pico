@@ -444,7 +444,7 @@ function analyse(pts,o){
   if(SBon)for(const t of Object.keys(SB).map(Number).sort((x,y)=>Math.abs(uH(x+DAY/2)-kSU)-Math.abs(uH(y+DAY/2)-kSU)||x-y).slice(0,KS_N)){const m=t+DAY/2;a+=fd[t];bw+=synHw(m);bh+=synHeatIn(hfB)(m)}
   const kB=SBon&&bh>0?(hwOk?(a-bw)/bh:a/(bw+bh)):null;SBon=SBon&&kB>=0.15;  /* (days that barely heated give no level to scale from: 0.01 made April 4,706 L, Codex) */
   const sc0=SBon?kNow/kB:0;SBon=SBon&&sc0>=0.5&&sc0<=2;  /* (a year that ran at under half or over twice this year's level: too unlike to borrow its shape from; capped, a spring at 20% against 80% now read 40% low, Codex) */
-  if(SBon){const sc=sc0;for(const t in SB){const m=+t+DAY/2;fd[t]=hwOk?Math.max(0,synHw(m)+(fd[t]-synHw(m))*sc):fd[t]*sc}out.burner.kB=kB;out.burner.sc=sc;
+  if(SBon){const sc=sc0;for(const t in SB){const m=+t+DAY/2;fd[t]=hwOk?Math.max(0,synHw(m)+(fd[t]-synHw(m))*sc):fd[t]*sc}out.burner.kB=kB;out.burner.sc=sc;out.burner.hw=!!hwOk;out.burner.wx=!!wh;
    let used=false;for(let t=tnow;t<tnow+400*DAY&&!used;t+=DAY){const h=ownHits(t,t-300*DAY,false);if(h&&h.some(x=>SB[x]))used=true}SBon=used}
   if(!SBon)out.burner=null}
  out.byBurner=t=>{if(!SBon||!out.burner)return false;const h=ownHits(t,t-300*DAY,false);return!!(h&&h.some(x=>SB[x]))};  /* (a date the forecast takes from the burner's stand-ins: said on its month, v1.3.214) */
@@ -489,7 +489,7 @@ function analyse(pts,o){
 // Words for the forecast method, shared by both pages.
 function howText(A){return howText0(A)+burnerHow(A)+lagHow(A)+windHow(A)+likeHow(A)}
 /* the burner's hours standing in for readings before the tank monitor (v1.3.213) */
-function burnerHow(A){const b=A&&A.burner;return b?' Before the tank monitor, your burner\'s firing hours stand in for its readings ('+fmtMonY(b.from)+' to '+fmtMonY(b.to)+'). They count '+b.r.toFixed(1)+' L a firing hour, as the tank has shown since. Their heating is scaled to how you run now ('+Math.round(b.sc*100)+'%).':''}
+function burnerHow(A){const b=A&&A.burner;return b?' Before the tank monitor, your burner\'s firing hours stand in for its readings ('+fmtMonY(b.from)+' to '+fmtMonY(b.to)+'). They count '+b.r.toFixed(1)+' L a firing hour, as the tank has shown since. '+(b.wx?'For the weather':'For the time of year')+', you now '+(b.hw?'heat ':'use ')+Math.round(b.sc*100)+'% as much as then, so their '+(b.hw?'heating is':'figures are')+' scaled to that.':''}  /* (not 'scaled to how you run now (83%)': read beside the line above, 'scaled by how you are running against it: 82%', it looked like the same figure, two ways; it is now against then, v1.3.215; without your own hot water the whole figure is scaled, and without weather it goes by the time of year, Codex) */
 function fmtMonY(t){const d=new Date(t*1000);return MON[d.getMonth()]+' '+d.getFullYear()}
 /* the warmth a house keeps (v1.3.211): said wherever the weather is used, so a mild day after a cold spell needing more than its own weather is explained */
 function lagHow(A){return A&&A.wxh?' A house keeps its warmth for a day or two. So each day counts half its own temperature, half the 2 days before.':''}
