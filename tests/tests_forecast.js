@@ -133,6 +133,39 @@ function series(from,to,heat){const p=[];let L=1000;for(let t=from;t<to;t+=H){co
    fh[m]=Math.max(0,u/3.3*(m>now-22*DAY?0.85:1)+0.25*rnd());ah[m]=Math.max(0,u/1.2*(m>now-22*DAY?0.85:1)+1.2*rnd())}
   const A=ctx.analyse(p,{now,yearL:2100,blend:{boiler:fh,tado:ah}});
   ok(A.blend&&Math.abs(A.kS-0.8)<0.006,'the burner\'s and tado\'s hours reading 15% under in the last three weeks: the scale still the tank\'s 80% ('+Math.round(A.kS*100)+'%, blend '+(A.blend?'on':'off')+')')}
+ /* v1.3.213: before the tank monitor, the burner's firing hours stand in as the house's own earlier days (for the forecast only).
+    Its tank readings start in August, its burner's hours in February. (1) A house like Stu's: last year at this year's level through
+    March, its heating at 60% of that in April and May; (2) last spring all at half this year's level (Codex: copied as it was, the
+    forecast read 40% low): the stand-ins carry the spring's shape at this year's level, measured on the days of like heating demand */
+ {const now=T(2026,11,8),f=under(0.8),p=[];let L=9000;for(let t=T(2026,7,6);t<=now;t+=H){L-=f(t)/24;p.push([t,L])}
+  const burner=lv=>{const fh={};for(let i=0;;i++){const m=new Date(2026,1,1+i).getTime()/1000;if(m>=now-DAY)break;let u=0;for(let h=0;h<24;h++){const x=m+h*H+H/2;u+=(hwD(x)+(summer(x)?0:(m<T(2026,7,6)-DAY?lv(x):0.8)*heatD(x)))/24}fh[m]=u/3.3}return fh};  /* (lv before the tank monitor only: since, the house as the tank has it, 80%) */
+  const mon=(X,y,mo)=>{let s=0;for(let d=new Date(y,mo,1).getTime()/1000+DAY/2;d<new Date(y,mo+1,1).getTime()/1000;d+=DAY)s+=X.rate(d);return s};
+  const truth=(lv,y,mo)=>{let s=0;for(let d=new Date(y,mo,1).getTime()/1000+DAY/2;d<new Date(y,mo+1,1).getTime()/1000;d+=DAY)s+=hwD(d)+(summer(d)?0:lv(d)*heatD(d));return s};
+  const stu=x=>{const mo=new Date(x*1000).getMonth();return mo===3||mo===4?0.48:0.8},fh=burner(stu);
+  const A=ctx.analyse(p,{now,yearL:2100,blend:{boiler:fh}}),N=ctx.analyse(p,{now,yearL:2100});
+  ok(A.burner&&Math.abs(A.burner.r-3.3)<0.1&&A.burner.fitDays>=14,'the burner\'s litres an hour from the tank over the heating-season days both have: '+(A.burner&&A.burner.r.toFixed(2))+' (true 3.3)');
+  const a4=mon(A,2027,3),n4=mon(N,2027,3),w4=truth(stu,2027,3),a3=mon(A,2027,2),w3=truth(stu,2027,2);
+  ok(Math.abs(a4-w4)<0.05*w4&&n4>a4*1.15&&Math.abs(a3-w3)<0.05*w3,'next April goes by last April\'s fall-off: '+a4.toFixed(0)+' L (truth '+w4.toFixed(0)+'; the figure\'s shape alone '+n4.toFixed(0)+'), March '+a3.toFixed(0)+' (truth '+w3.toFixed(0)+') [scaled '+(A.burner&&A.burner.sc.toFixed(2))+']');
+  const half=x=>0.4,B=ctx.analyse(p,{now,yearL:2100,blend:{boiler:burner(half)}}),w4b=truth(x=>0.8,2027,3),b4=mon(B,2027,3);
+  ok(Math.abs(b4-w4b)<0.05*w4b,'last spring at half this year\'s level: next April at this year\'s, '+b4.toFixed(0)+' L (truth '+w4b.toFixed(0)+'; as it was would be '+truth(half,2027,3).toFixed(0)+')');
+  ok(A.burner.to<new Date(2026,5,15).getTime()/1000&&A.burner.from>=new Date(2026,1,1).getTime()/1000,'only heating-season days stand in (a summer\'s short burns take more oil an hour): '+new Date(A.burner.from*1000).toDateString()+' to '+new Date(A.burner.to*1000).toDateString());
+  ok(JSON.stringify(A.months)===JSON.stringify(N.months)&&A.hw&&N.hw&&A.hw.perDay===N.hw.perDay&&Math.abs(A.avg(new Date(2027,3,10).getTime()/1000)-N.avg(new Date(2027,3,10).getTime()/1000))<1e-9&&A.kS===N.kS,'the months, the hot water, the average year and how you run now keep to the tank\'s readings');
+  ok(Math.abs(mon(A,2026,11)-mon(N,2026,11))<1e-6&&A.fc.ord===N.fc.ord,'nothing near: December and the order date as they were');
+  const L2=ctx.howLines(A);ok(L2.some(x=>/^Before the tank monitor, your burner's firing hours stand in for its readings \(Feb 2026 to (May|Jun) 2026\)$/.test(x))&&L2.some(x=>/^They count 3\.\d L a firing hour, as the tank has shown since$/.test(x))&&L2.some(x=>/^Their heating is scaled to how you run now \(\d+%\)$/.test(x))&&L2.every(x=>x.length<=112),'and the words say so: '+L2.filter(x=>/burner|firing|scaled to how/.test(x)).join(' / '));
+  const fh2={};for(const k in fh)if(+k<T(2026,7,6))fh2[k]=fh[k];
+  ok(ctx.analyse(p,{now,yearL:2100,blend:{boiler:fh2}}).burner===null,'no days both have: no rate, so no stand-ins');
+  ok(ctx.analyse(p,{now,yearL:2100,blend:{boiler:{}}}).burner===null,'no burner hours: none');
+  const Nf=ctx.analyse(p,{now,blend:{boiler:fh}});ok(Nf.burner===null&&!ctx.howLines(Nf).some(x=>/burner/.test(x)),'no figure (the model, never earlier days): no stand-ins, and no words about them (Codex)');
+  const late={};for(const k in fh)if(+k<new Date(2026,1,8).getTime()/1000||+k>=T(2026,7,6))late[k]=fh[k];
+  ok(ctx.analyse(p,{now,yearL:2100,blend:{boiler:late}}).burner===null,'7 stand-in days, too few to reach any date: none, and no words (Codex)')
+  const hwOnly=x=>{const mo=new Date(x*1000).getMonth();return mo<=2?0.01:0.4},H2=ctx.analyse(p,{now,yearL:2100,blend:{boiler:burner(hwOnly)}}),h4=mon(H2,2027,3);
+  ok(!H2.burner&&Math.abs(h4-n4)<1e-6||H2.burner&&H2.burner.sc<=2&&h4<2*n4,'reference days that barely heated (1% of the figure): no blow-up, April '+h4.toFixed(0)+' L (Codex: 4,706)');
+  {const nm=[9,8.5,7.5,5.5,3,1,0.3,0.4,1.5,4,6.5,8.5],rc={};for(let d=1;d<=20;d++){const m=now-d*DAY;rc[ctx.wxKey(m)]=[2,6]}const hp=ctx.wxHeat(rc,{},nm),P2=ctx.analyse(p,{now,yearL:2100,heat:hp,blend:{boiler:fh}});
+   ok(P2.wxW>0&&P2.wxW<1&&P2.burner===null,'the weather\'s way still coming in (20 days of weather, '+Math.round(P2.wxW*100)+'%): no stand-ins (Codex: a mixed scale read 42% high)')}
+  {const Q=ctx.analyse(p,{now,yearL:2100,blend:{boiler:burner(x=>0.2)}});ok(Q.burner===null&&Math.abs(mon(Q,2027,3)-n4)<1e-6,'last spring at a quarter of this year\'s level: too unlike, none (Codex: capped at x2 it read 40% low)')}
+  const yr={};for(let i=0;;i++){const m=new Date(2025,8,1+i).getTime()/1000;if(m>=now-DAY)break;let u=0;for(let h=0;h<24;h++){const x=m+h*H+H/2;u+=(hwD(x)+(summer(x)?0:(m<T(2026,7,6)-DAY?0.4:0.8)*heatD(x)))/24}yr[m]=u/3.3}
+  const Y=ctx.analyse(p,{now,yearL:2100,blend:{boiler:yr}}),wj=truth(x=>0.8,2027,0),yj=mon(Y,2027,0);
+  ok(Y.kS===N.kS&&Y.k==null&&Math.abs(yj-wj)<0.05*wj,'a burner year back to last September (at half this year\'s level): how you run now and how this year compares untouched (kS '+Y.kS.toFixed(3)+', k '+Y.k+'), January '+yj.toFixed(0)+' L (truth '+wj.toFixed(0)+'; Codex: the stand-ins took over the scale, 275 -> 172)')}
  /* v1.3.205: how the house is running NOW - its last 21 days (17 since v1.3.208) - not the season's average: 60% of the figure's heating until
     a month ago, 90% since: the forecast follows the 90% (the season's 69% made the rest of December 30% under an average
     year beside a first week 15% under, Stu 8 Dec 2026); too few recent heating days: the whole season, as before */
@@ -337,4 +370,12 @@ const lagT=(get,t)=>{const a=get(t),b=get(t-DAY),c=get(t-2*DAY);return b==null?a
 {const now=new Date(2026,9,24,1,0).getTime()/1000,A=ctx.analyse(series(T(2026,7,1),now,6),{now});  /* (the last reading at 00:00 on 24 Oct) */
  if(A.fmonths&&A.rate){let want=0;for(let d=24;d<=31;d++)want+=A.rate(new Date(2026,9,d,0,0).getTime()/1000);  /* (from the last reading, 24 Oct 00:00, at that clock time) */const got=A.fmonths['2026-9'];
   ok(Math.abs(got-want)<0.01*want,'October forecast across the clock change: 8 dates (24-31 Oct) once each: '+(got&&got.toFixed(1))+' / '+want.toFixed(1)+(new Date(2026,9,25).getTimezoneOffset()!==new Date(2026,9,26).getTimezoneOffset()?'':' (no clock change in this time zone)'))}}
-process.exit(fails?1:0);
+// v1.3.213: the loader passes the burner's days on alone (no tado): they stand in before the tank monitor (Codex)
+(async()=>{const c2={};vm.createContext(c2);vm.runInContext(fs.readFileSync(path.join(__dirname,'..','firmware','common.js.html'),'utf8'),c2);
+ c2.fetch=()=>Promise.resolve({ok:true,arrayBuffer:()=>Promise.resolve(new ArrayBuffer(0))});c2.boilParse=()=>({d:{1:1},e:{}});c2.tadoParse=()=>({});
+ let bo={},ta={};c2.heatDays=()=>({boiler:bo,tado:ta});
+ const run=async(b,tt,boot)=>{bo=b;ta=tt;return vm.runInContext('heatBlend',c2)({boiler:{on:true},update:{boot}})};
+ const r1=await run({100:2},{},'b1'),r2=await run({100:2},{100:5},'b2'),r3=await run({},{100:5},'b3');
+ ok(r1&&r1.boiler[100]===2&&r1.tado===null,'the burner\'s hours alone: passed on (tado null), so they can stand in before the tank monitor');
+ ok(r2&&r2.tado[100]===5,'both: as before');ok(r3===null,'tado alone: nothing (no stand-ins, no blend without the burner)');
+ process.exit(fails?1:0)})();
