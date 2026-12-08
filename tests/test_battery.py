@@ -2,17 +2,19 @@
 import ast, asyncio, os, sys, time
 src = open(os.path.join(os.path.dirname(__file__), '..', 'firmware', 'core.py')).read()
 tree = ast.parse(src)
-keep = [n for n in tree.body if isinstance(n, (ast.AsyncFunctionDef, ast.FunctionDef)) and n.name in ('battery_check', 'batt_of', 'starting')
-        or isinstance(n, ast.Assign) and any(getattr(t, 'id', '') in ('BATT_LOW', 'BATT_REARM', 'batt_seen') for t in n.targets)]
+keep = [n for n in tree.body if isinstance(n, (ast.AsyncFunctionDef, ast.FunctionDef)) and n.name in ('battery_check', 'batt_of', 'starting', 'deliver', 'is_due', 'undue', 'armed_any', 'save_alerts')
+        or isinstance(n, ast.Assign) and any(getattr(t, 'id', '') in ('BATT_LOW', 'BATT_REARM', 'batt_seen', 'due_unsaved') for t in n.targets)]
 sent, saves, msgs = [], [], []
 
 
-async def send_alert(title, msg, urgent=False, mark=None):
+async def send_alert(title, msg, urgent=False, mark=None, only=None):
     sent.append(title)
     msgs.append(msg)
     return {'ntfy': g['result']}
 
-g = {'time': time, 'cfg': {}, 'save_cfg': lambda c: saves.append(1), 'send_alert': send_alert, 'result': 'ok'}
+import types
+g = {'time': time, 'cfg': {}, 'save_cfg': lambda c: saves.append(1), 'send_alert': send_alert, 'result': 'ok',
+     'notify': types.SimpleNamespace(channels=lambda n: ['ntfy']), 'alert_redo': [None], 'rm': lambda n: None}
 exec(compile(ast.Module(keep, []), 'app.py', 'exec'), g)
 fails = 0
 
@@ -54,8 +56,9 @@ ok(len(sent) == 2, 'three in a row again: alerts again')
 sent.clear(); g['result'] = 'failed'; g['batt_seen'].clear()
 a = feed([55, 55, 55])
 ok(len(sent) == 1 and 'battery' not in a, 'send failed: not marked, so it tries again')
+ok((a.get('due') or {}).get('battery', {}).get('only') == ['ntfy'], '...kept as due for the channel it missed (alerts() tries it again: resend_due, test_alert_due.py)')
 feed([55], a=a)
-ok(len(sent) == 2, '... on the next check')
+ok(len(sent) == 1, "...the check itself doesn't send it again meanwhile (the retry is resend_due's, with the wait after a failure)")
 sent.clear(); g['result'] = 'ok'
 feed([50, 50, 50, 50], n={'ntfy_topic': 'x', 'battery': False})
 ok(sent == [], 'switched off: never')

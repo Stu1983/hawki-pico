@@ -25,7 +25,7 @@ for fn in ast.walk(tree):
                 s = n.left.value
                 if ' ' in s.strip() and ('\n' in s or s.endswith('.')) and len(s) > 25:
                     msgs.append(s)
-        if msgs and any(k in src[fn.col_offset:] for k in ('send_alert',)) and ('send_alert' in ast.unparse(fn) or fn.name == 'reorder_alert'):
+        if msgs and ('send_alert' in ast.unparse(fn) or 'deliver(' in ast.unparse(fn) or fn.name == 'reorder_alert'):  # (v1.3.202: deliver)
             found[fn.name] = msgs
 ok(set(found) >= set(k for k in WANT if k != 'drop_check') and sum(len(v) for v in found.values()) >= 6,
    'the alert messages found in core.py: %s' % dict((k, len(v)) for k, v in found.items()))

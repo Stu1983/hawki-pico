@@ -53,16 +53,24 @@ def _within(s, raw, t0, deadline, what, cap=15):
             pass
 
 
+def _late(t0, deadline, what):
+    if time.time() - t0 >= deadline:
+        raise OSError(what + ' took too long')
+
+
 def _post(host, path, body, headers, deadline=20):
     t0 = time.time()
     body = body.encode() if isinstance(body, str) else body
     ai = socket.getaddrinfo(host, 443, 0, socket.SOCK_STREAM)[0]
-    s = socket.socket(ai[0], socket.SOCK_STREAM, ai[2])
-    s.settimeout(15)
+    _late(t0, deadline, host)  # (each step only with time left: a slow address lookup then still connected and posted,
+    s = socket.socket(ai[0], socket.SOCK_STREAM, ai[2])  # after the deadline - Codex 2026-12-08)
+    s.settimeout(max(1, min(15, deadline - (time.time() - t0))))
     try:
         s.connect(ai[-1])
+        _within(s, s, t0, deadline, host)  # (the handshake: only the time left)
         ctx = _ctx()
         raw, s = s, tlsres.wrap(ctx, s, host, tlsres.ROOM)  # (the memory held for TLS used if it runs short)
+        _within(s, raw, t0, deadline, host)  # (the POST: the same)
         h = 'POST %s HTTP/1.0\r\nHost: %s\r\nUser-Agent: hawki-pico\r\nContent-Length: %d\r\nConnection: close\r\n' % (path, host, len(body))
         for k, v in headers.items():
             h += '%s: %s\r\n' % (k, _clean(v, 200))
@@ -128,12 +136,13 @@ def _oom(ex):
     return isinstance(ex, MemoryError) or isinstance(ex, OSError) and (getattr(ex, 'errno', None) == 12 or bool(ex.args and ex.args[0] == 12))
 
 
-def send(n, title, msg, urgent=False):
-    """Send to every channel set up. Returns {channel: 'ok' or the error}."""
+def send(n, title, msg, urgent=False, only=None):
+    """Send to every channel set up (only: just these - the ones an alert didn't reach before). Returns {channel: 'ok'
+    or the error}."""
     n = n or {}
     res = {}
     oom[0] = False
-    if n.get('po_user') and n.get('po_token'):
+    if n.get('po_user') and n.get('po_token') and (only is None or 'pushover' in only):
         try:
             form = 'token=%s&user=%s&title=%s&message=%s&priority=%d' % (
                 _q(n['po_token']), _q(n['po_user']), _q(title), _q(msg), 1 if urgent else 0)
@@ -142,7 +151,7 @@ def send(n, title, msg, urgent=False):
         except Exception as ex:
             res['pushover'] = str(ex) or repr(ex)
             oom[0] = oom[0] or _oom(ex)
-    if n.get('ntfy_topic'):
+    if n.get('ntfy_topic') and (only is None or 'ntfy' in only):
         try:
             _post(ok_host(n.get('ntfy_host')) or 'ntfy.sh', '/' + ok_topic(n['ntfy_topic']), msg,
                   {'Title': title, 'Priority': '5' if urgent else '3', 'Tags': 'warning' if urgent else 'droplet'})

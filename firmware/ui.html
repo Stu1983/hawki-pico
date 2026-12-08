@@ -222,6 +222,7 @@ dialog::backdrop{background:#0008}
 <label>ntfy topic<input id="n_nt" autocomplete="off" spellcheck="false"></label>
 <label>ntfy server<input id="n_nh" placeholder="ntfy.sh" spellcheck="false"></label>
 <div class="hint" style="grid-column:1/-1;margin-top:-4px"><a href="#" class="lnk" style="margin:0" onclick="newTopic();return false">Make up a topic</a> (anyone who knows it can read your alerts)</div>
+<div class="hint" style="grid-column:1/-1;margin-top:-4px;min-height:1.4em"><a href="#" class="lnk" id="n_rp" style="margin:0 14px 0 0;visibility:hidden" onclick="dropChannel('pushover');return false">Stop using Pushover</a><a href="#" class="lnk" id="n_rn" style="margin:0;visibility:hidden" onclick="dropChannel('ntfy');return false">Stop using ntfy</a></div>
 </div>
 <label style="display:flex;gap:8px;align-items:center;margin-top:10px;color:var(--fg)"><input type="checkbox" id="n_ro" style="width:auto;margin:0"> Tell me when a tank reaches its reorder level</label>
 <label style="display:flex;gap:8px;align-items:center;margin-top:8px;color:var(--fg)"><input type="checkbox" id="n_bt" style="width:auto;margin:0"> Tell me when a monitor's battery is low (2.78 V or less; a new one settles at about 3.0 V)</label>
@@ -716,8 +717,14 @@ function notifyRender(){const n=S.notify;if(!n||NDIRTY)return;
  $('n_pu').value='';$('n_pt').value='';$('n_nt').value='';$('n_nh').value=n.ntfy_host==='ntfy.sh'?'':n.ntfy_host;
  $('n_pu').placeholder=n.po_user?'saved (type to replace)':'';$('n_pt').placeholder=n.po_token?'saved (type to replace)':'';
  $('n_nt').placeholder=n.ntfy_topic?'saved: '+n.ntfy_topic+' (type to replace)':'';$('n_ro').checked=n.reorder!==false;$('n_bt').checked=n.battery!==false;$('n_sl').checked=n.silent!==false;$('n_dr').checked=n.drops!==false;$('n_bl').value=n.burner_lph&&n.burner_lph!=6?n.burner_lph:'';
+ $('n_rp').style.visibility=n.po_user||n.po_token?'visible':'hidden';$('n_rn').style.visibility=n.ntfy_topic?'visible':'hidden';
  if(!$('n_st').dataset.msg)$('n_st').textContent=n.channels.length?'Sending to '+n.channels.join(' and ')+'.':'Not set up yet.'}
 ['n_pu','n_pt','n_nt','n_nh','n_ro','n_bt','n_sl','n_dr','n_bl'].forEach(i=>$(i).addEventListener('input',()=>{NDIRTY=true}));
+/* a channel no longer wanted: its saved keys cleared (empty fields were left as they were, so a channel could never be removed, Codex 2026-12-08) */
+async function dropChannel(c){const st=$('n_st');if(NDIRTY){st.dataset.msg=1;st.textContent='Save or undo your other changes here first.';setTimeout(()=>{delete st.dataset.msg},8000);return}  /* (they'd be lost: the page reloads its settings after, Codex) */
+ if(!confirm('Stop sending alerts by '+(c==='ntfy'?'ntfy':'Pushover')+'? Its saved '+(c==='ntfy'?'topic':'keys')+' will be cleared.'))return;st.dataset.msg=1;
+ try{await api('/api/notify',c==='ntfy'?{ntfy_topic:'',ntfy_host:''}:{po_user:'',po_token:''});st.textContent=(c==='ntfy'?'ntfy':'Pushover')+' removed.';load()}catch(x){st.textContent=x.message.replace(/^"|"$/g,'')}
+ setTimeout(()=>{delete st.dataset.msg},8000)}
 function newTopic(){const a=new Uint8Array(12);crypto.getRandomValues(a);$('n_nt').value='oil-'+[...a].map(b=>'abcdefghijkmnpqrstuvwxyz23456789'[b%32]).join('');NDIRTY=true}
 async function saveNotify(){const b={reorder:$('n_ro').checked,battery:$('n_bt').checked,silent:$('n_sl').checked,drops:$('n_dr').checked,burner_lph:$('n_bl').value||6},v=i=>$(i).value.trim();
  if(v('n_pu'))b.po_user=v('n_pu');if(v('n_pt'))b.po_token=v('n_pt');if(v('n_nt'))b.ntfy_topic=v('n_nt');b.ntfy_host=v('n_nh');

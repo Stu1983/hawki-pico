@@ -31,7 +31,7 @@ up = [7200]
 log = []
 names = ('handle', 'serve1', '_conn', 'KA_IDLE_MS', 'KA_MOST', 'KA_REQS', 'SEND_CHUNK', '_rd', 'drained', 'CACHE_V', '_stamps', 'send', 'parse_q', 'jb', 'BadRequest', '_Req', '_Resp', 'LOADS', 'ICON_PATHS', 'WEB_MANIFEST', 'MUTATING', 'read_body_to',
          'is_oom', 'note_oom', 'leave_note', 'take_note', 'with_room', 'send_alert', '_send_alert', 'sending', 'BATT_LOW', 'boot_install', 'update_info', '_upd', 'UPD_KEEP_S',
-         'rm', 'OOM_UP_S', 'oom_run', 'alert_back', 'installing', 'manifest', 'resend_cut_off', 'read_note', 'redo_stale', 'batt_of', 'starting', 'REDO_SETTING', 'OOM_AGAIN_S')
+         'rm', 'OOM_UP_S', 'oom_run', 'alert_back', 'installing', 'manifest', 'resend_cut_off', 'read_note', 'redo_stale', 'batt_of', 'starting', 'REDO_SETTING', 'OOM_AGAIN_S', 'deliver', 'is_due', 'undue', 'armed_any', 'DUE_MAX_S', 'due_unsaved', 'save_alerts')
 T = types.SimpleNamespace(ticks_ms=lambda: 0, ticks_add=lambda a, b: a + b, ticks_diff=lambda a, b: a - b, time=lambda: 1795400000)
 
 
@@ -247,7 +247,7 @@ g['alert_redo'][0] = R('battery', t=NOW - 60)
 g['cfg']['alerted'] = {A: {}}
 up[0] = 100
 asyncio.run(g['resend_cut_off']())
-ok('battery' not in g['cfg']['alerted'][A] and g['alert_redo'][0], 'a replay that fails is not left marked sent; tried again later')
+ok('battery' not in g['cfg']['alerted'][A] and (g['alert_redo'][0] or (g['cfg']['alerted'][A].get('due') or {}).get('battery')), 'a replay that fails is not left marked sent; tried again later (v1.3.202: kept as due for its channels, if not as the replay)')
 notify.send = real_send
 notify._post = lambda *a: None
 open('alert.redo', 'w').write(json.dumps(R('reorder')))

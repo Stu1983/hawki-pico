@@ -2,16 +2,18 @@
 import ast, asyncio, os, sys
 src = open(os.path.join(os.path.dirname(__file__), '..', 'firmware', 'core.py')).read()
 keep = [n for n in ast.parse(src).body if isinstance(n, ast.AsyncFunctionDef) and n.name == 'silent_check'
-        or isinstance(n, ast.Assign) and any(getattr(t, 'id', '') in ('SILENT_H', 'quiet_clock') for t in n.targets)
-        or isinstance(n, ast.FunctionDef) and n.name == 'quiet_since_start']
+        or isinstance(n, ast.Assign) and any(getattr(t, 'id', '') in ('SILENT_H', 'quiet_clock', 'due_unsaved') for t in n.targets)
+        or isinstance(n, ast.FunctionDef) and n.name in ('quiet_since_start', 'is_due', 'undue', 'armed_any', 'save_alerts') or isinstance(n, ast.AsyncFunctionDef) and n.name == 'deliver']
 sent = []
 
 
-async def send_alert(title, msg, urgent=False, mark=None):
+async def send_alert(title, msg, urgent=False, mark=None, only=None):
     sent.append((title, msg))
     return {'pushover': g['result']}
 
-g = {'cfg': {}, 'save_cfg': lambda c: None, 'send_alert': send_alert, 'result': 'ok'}
+import types, time
+g = {'cfg': {}, 'save_cfg': lambda c: None, 'send_alert': send_alert, 'result': 'ok', 'time': time,
+     'notify': types.SimpleNamespace(channels=lambda n: ['pushover']), 'alert_redo': [None], 'rm': lambda n: None}
 exec(compile(ast.Module(keep, []), 'app.py', 'exec'), g)
 H, T0 = 3600, 1.8e9
 fails = 0
