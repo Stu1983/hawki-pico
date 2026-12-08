@@ -100,8 +100,21 @@ def set_location(b):
     save_cfg(cfg)
 
 
+def first_heat():
+    # the burner's first day (UTC days since 2000), or None: its hours reach back before the tank's first reading (from Home
+    # Assistant's history), and their weather lets the page put that time, last spring say, to the weather it really had
+    # (v1.3.212). Read afresh each archive pass (once a day once the weather is filled in; the file read through, 0.24 s on
+    # Stu's 293 days), as the burner's back-fill keeps reaching further back. A record years old still only pulls the weather
+    # back 10 years, as the tanks' readings do. (tado's hours: no further back on Stu's, and 0.64 s.)
+    try:
+        return boiler.first_day()
+    except Exception as ex:
+        print('first_heat', repr(ex))
+        return None
+
+
 def first_reading():
-    # the oldest saved reading across the tanks (the weather is filled in back to here)
+    # the oldest saved reading across the tanks, or the burner's first day if earlier (the weather is filled in back to here)
     best = None
     for mac in cfg['tanks']:
         try:
@@ -112,6 +125,10 @@ def first_reading():
                 best = t if best is None or t < best else best
         except OSError:
             pass
+    d = first_heat()
+    if d is not None:
+        t = 946684800 + d * 86400  # (days since 2000-01-01 UTC, as weather.day_of counts them)
+        best = t if best is None or t < best else best
     return best
 
 
@@ -151,6 +168,7 @@ async def weather_task():
             have = None
             try:
                 have, hw = weather.load(), weather.load_w()
+                await web_quiet()  # (first_reading reads the burner's hours file through, 0.24 s on Stu's: not while a page loads, Codex)
                 first = first_reading()
                 d0 = weather.day_of(first) if first else today - 30
                 todo = weather.plan(have, max(d0, today - 3650), today, wind=hw)  # (days from before the wind was kept: again)
