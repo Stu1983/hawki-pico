@@ -112,7 +112,7 @@ rawOff();
     2 days ago made 8 L/day read 15 and the forecast twice the house's use), not the typical year's scale, not next year's
     same dates */
  {const now=T(2026,11,8),mkp=(from,f,theft)=>{let sd=3;const rnd=()=>{sd=(sd*16807)%2147483647;return sd/2147483647-0.5};const p=[];let L=9000;
-   for(let t=from;t<=now;t+=H){L-=f(t)/24;for(const th of theft)if(Math.abs(t-th)<H/2)L-=100;p.push([t,L+0.5*rnd()])}return p};
+   for(let t=from;t<=now;t+=H){L-=f(t)/24;for(const th of theft)if(th<=t&&th>t-H)L-=100;p.push([t,L+0.5*rnd()])}return p};
   const flat=()=>8,th=[now-2.5*DAY];
   for(const span of [40,4]){const A0=ctx.analyse(mkp(now-span*DAY,flat,[]),{now}),A1=ctx.analyse(mkp(now-span*DAY,flat,th),{now});
    ok(/The (99|100|101) L lost suddenly in those days is left out/.test(ctx.howText(A1))&&!/lost suddenly/.test(ctx.howText(A0)),'...and the words say the loss was left out: '+(ctx.howText(A1).match(/[^.]*lost suddenly[^.]*/)||['(none)'])[0].slice(0,110));
@@ -120,7 +120,7 @@ rawOff();
   const f=under(0.8),B0=ctx.analyse(mkp(T(2026,7,6),f,[]),{now,yearL:2100}),B1=ctx.analyse(mkp(T(2026,7,6),f,th),{now,yearL:2100});
   ok(/The (99|100|101) L lost suddenly in those days is left out/.test(ctx.howText(B1))&&ctx.howLines(B1).every(x=>x.length<=112),'...and said, on a line a phone shows whole');
   ok(B1.drops.length===1&&Math.abs(B1.kS-B0.kS)<0.01,'...with a typical year: the same scale ('+Math.round(B1.kS*100)+'% vs '+Math.round(B0.kS*100)+'%)');
-  const n2=T(2027,11,8),pp=(theft)=>{let sd=3;const rnd=()=>{sd=(sd*16807)%2147483647;return sd/2147483647-0.5};const p=[];let L=9000;for(let t=T(2025,7,6);t<=n2;t+=H){L-=f(t)/24;for(const x of theft)if(Math.abs(t-x)<H/2)L-=100;p.push([t,L+0.5*rnd()])}return p};
+  const n2=T(2027,11,8),pp=(theft)=>{let sd=3;const rnd=()=>{sd=(sd*16807)%2147483647;return sd/2147483647-0.5};const p=[];let L=9000;for(let t=T(2025,7,6);t<=n2;t+=H){L-=f(t)/24;for(const x of theft)if(x<=t&&x>t-H)L-=100;p.push([t,L+0.5*rnd()])}return p};
   const C0=ctx.analyse(pp([]),{now:n2}),C1=ctx.analyse(pp([T(2026,11,20)]),{now:n2}),d=T(2027,11,20);
   ok(C1.drops.length===1&&Math.abs(C1.rate(d)/C0.rate(d)-1)<0.03,'100 L stolen last 20 December: this 20 December\'s forecast as without it ('+C1.rate(d).toFixed(2)+' vs '+C0.rate(d).toFixed(2)+' L/day)')}
  /* v1.3.206: every way the forecast explains itself, in lines a phone shows whole (no-figure ones ran to 145-236 characters) */
