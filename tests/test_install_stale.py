@@ -35,7 +35,7 @@ sys.modules['network'] = types.SimpleNamespace(STA_IF=0, WLAN=lambda i: types.Si
 sys.modules['version'] = types.SimpleNamespace(VERSION='1.3.192')
 g = {'json': json, 'gc': types.SimpleNamespace(collect=lambda: None), 'time': types.SimpleNamespace(sleep=sleeps.append),
      'machine': types.SimpleNamespace(reset=lambda: resets.append(1)), '_online': lambda cfg, wlan: None, '_oom': lambda ex: False,
-     'OOM_WHY': 'oom', '_leave': lambda k, v: left.append((k, v)), '_planned': lambda: None, '_trail': lambda c: None}
+     'OOM_WHY': 'oom', '_leave': lambda k, v: left.append((k, v)), '_planned': lambda: None, '_radio_off': lambda w: None, '_wd': [None, 7200, None], 'RADIO_OFF_WD_S': 10, '_trail': lambda c: None}
 exec(compile(ast.Module(fn, []), 'app.py', 'exec'), g)
 
 

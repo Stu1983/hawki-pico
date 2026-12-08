@@ -1707,8 +1707,9 @@ def save_pending():
 def radio_off():
     """The radio chip switched off before a planned restart. machine.reset() restarts the processor, not the radio chip
     (Wi-Fi, Bluetooth and the LED are on it): on 2026-12-05/06 three ordinary restarts of the running app left a Pico
-    that loaded the app and then sat with no Wi-Fi and no light until its plug was pulled, while every restart that ended
-    an install (app.py: Wi-Fi only, no Bluetooth, no setup network) came back. So: the scan stopped, Bluetooth off, the
+    that loaded the app and then sat with no Wi-Fi and no light until its plug was pulled (the restart that ends an
+    install, app.py's, came back then, but its next start hung in the first Wi-Fi scan twice: app._radio_off() does the
+    same since v1.3.196). So: the scan stopped, Bluetooth off, the
     Wi-Fi driver shut down (which takes the chip's power away), then its power pin held low for a moment: what pulling
     the plug does for it. Each step on its own: one that fails or is missing must not stop the restart."""
     ph_on(0)  # (calls into the radio: one that never comes back is restarted from after WD_RADIO_S, and on record)

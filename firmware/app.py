@@ -216,9 +216,38 @@ def install(w):
         except Exception:
             pass
         return
+    _wd[1] = RADIO_OFF_WD_S  # (fed a few seconds more, not the rest of the install's 2 h: a radio call that never
+    # comes back is restarted from soon, on record as a freeze 'starting up')
+    try:
+        _radio_off(wlan)
+    except Exception as ex:  # (out of memory even for that: restarted all the same)
+        print('radio off', repr(ex))
     _planned()
     _trail('i')  # (installed: this start ends here on purpose, 'ai', and the next one's 'ac' follows)
     machine.reset()
+
+
+def _radio_off(wlan):
+    """The radio chip switched off before the restart into the new version, as core.radio_off() does before every
+    planned restart of the app (machine.reset() restarts the processor, not the radio chip). Until v1.3.196 the
+    restart that ends an install left it on, and the first Wi-Fi scan of the new version's first start hung twice
+    (v1.3.121 and v1.3.195: watchdog record 'Wi-Fi scan', scratch 0x4B028004; the watchdog restarted it, the install
+    took 2.5 min instead of 75 s), while 216 ordinary restarts with the radio switched off had no such hang. The
+    Wi-Fi driver shut down, then the chip's power pin (GPIO23, WL_ON) held low a moment. Each step on its own: one
+    that fails must not stop the restart."""
+    for f in (lambda: wlan.deinit(), lambda: machine.Pin(23, machine.Pin.OUT, value=0)):
+        try:
+            f()
+        except Exception as ex:
+            print('radio off', repr(ex))
+    try:
+        time.sleep_ms(RADIO_OFF_MS)
+    except Exception:
+        pass
+
+
+RADIO_OFF_MS = 250  # (core.RADIO_OFF_MS)
+RADIO_OFF_WD_S = 10  # (the watchdog fed this long for it: a few calls and the pause take well under 1 s)
 
 
 B = 'b'  # the ready-built modules, searched before the sources (sys.path)
