@@ -67,7 +67,16 @@ if 'keep' in g:
     ok(slept == [10, 10], 'after a long healthy run the wait starts again at 10 s: %r' % slept)
 
 # --- wd_check(): restart only after WD_MINUTES without a beat
-g = pick('WD_MINUTES', 'beat', 'wd', 'wd_hold', 'wd_check', machine=types.SimpleNamespace(reset=reset))
+wdo = []  # what the stuck loop's restart did, in order
+
+
+def wd_reset():
+    wdo.append('reset')
+    reset()
+
+
+g = pick('WD_MINUTES', 'beat', 'wd', 'wd_hold', 'wd_check', machine=types.SimpleNamespace(reset=wd_reset),
+         radio_off=lambda: wdo.append('radio off'), wd_free=[False], ph_planned=lambda c=0xFE: wdo.append('planned %x' % c))
 ok('wd_check' in g, 'soft watchdog exists')
 if 'wd_check' in g:
     for _ in range(30):
@@ -82,6 +91,25 @@ if 'wd_check' in g:
             did = m
             break
     ok(did == g['WD_MINUTES'], 'stuck: restart after %s minutes (WD_MINUTES %s)' % (did, g['WD_MINUTES']))
+    ok(wdo == ['radio off', 'planned fd', 'reset'], 'the radio chip off first, as every planned restart (v1.3.197): %s' % wdo)
+    wdo.clear()
+    g['radio_off'] = lambda: (_ for _ in ()).throw(MemoryError())
+    g['wd'][1] = g['WD_MINUTES'] - 1
+    try:
+        g['wd_check']()
+    except Reset:
+        pass
+    ok(wdo == ['planned fd', 'reset'], 'switching it off failing (no memory): restarted all the same: %s' % wdo)
+    wdo.clear()
+    g['radio_off'] = lambda: wdo.append('radio off')
+    g['wd_free'][0] = True
+    g['wd'][1] = g['WD_MINUTES'] - 1
+    try:
+        g['wd_check']()
+    except Reset:
+        pass
+    g['wd_free'][0] = False
+    ok(wdo == ['planned fd', 'reset'], 'the app already stopped (its chip watchdog fed for good): no radio calls that could hang for good: %s' % wdo)
     g['wd'][1] = 0
     g['wd_hold'][0] = 1  # an update downloading slowly over weak Wi-Fi: the loop is blocked on purpose
     try:

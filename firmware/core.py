@@ -3666,6 +3666,11 @@ def wd_check(_t=None):
         return
     wd[1] += 1
     if wd[1] >= WD_MINUTES:
+        try:  # (the radio chip off first, as every planned restart has it: one left on can hang the next start's
+            if not wd_free[0]:  # first Wi-Fi scan - app._radio_off, v1.3.196. A call into it that never comes back:
+                radio_off()  # WD_RADIO_S, then the chip's watchdog, on record. Not once the app has stopped:
+        except Exception as ex:  # the chip's watchdog is fed for good then, so a hang there would be for good, Codex)
+            print('radio off', repr(ex))
         ph_planned(0xFD)
         machine.reset()
 
