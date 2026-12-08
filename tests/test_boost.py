@@ -24,7 +24,7 @@ TD.save_state(st)
 
 # the groups as the page sends them
 ok(B.load() == [], 'no file: no groups')
-g = B.save([{'n': '  Bedrooms ', 'r': ['1', 2, '2'], 't': 21, 'm': 60}, {'n': 'Hall', 'r': ['5'], 't': 40, 'm': 60}])
+g, v1 = B.save([{'n': '  Bedrooms ', 'r': ['1', 2, '2'], 't': 21, 'm': 60}, {'n': 'Hall', 'r': ['5'], 't': 40, 'm': 60}])
 ok(g == [{'n': 'Bedrooms', 'r': ['1', '2'], 't': 21.0, 'm': 60}, {'n': 'Hall', 'r': ['5'], 't': None, 'm': None}],
    'kept: name trimmed, rooms as ids once each, a start out of range dropped (both, not half) (%s)' % g)
 ok(B.load() == g, '...and read back the same')
@@ -195,6 +195,92 @@ s['home'] = 77
 TD.save_state(s)
 ok(B.load()[0]['n'] == 'Two', '...back on the first home: its groups again')
 
+# --- Codex's bug hunt (2026-12-08), each a sequence that went wrong in v1.3.193-197
+B.tado_call = lim_call
+s = TD.load_state(); s.update(home=77, gen='x', names=NAMES, used=[s['used'][0], 0], quota=[20000, 19000, int(time.time())]); TD.save_state(s)
+gs, v = B.save([{'n': 'Kids', 'r': ['1', '2']}, {'n': 'Hall', 'r': ['5']}])
+h0, v0, _ = B.state()
+ok(h0 == 77 and v0 == v, 'the page is told the home and how many saves so far (%s, %s)' % (h0, v0))
+# 1. a page still showing home 77's groups, tado switched to home 78 (which has a room 1 too): never saved or boosted there
+s['home'] = 78; TD.save_state(s)
+for what, f in (('saved', lambda: B.save([{'n': 'Kids', 'r': ['1']}], 77, v0)), ('boosted', lambda: asyncio.run(B.run('go', 0, 21, 30, 'Kids', ['1', '2'], 77)))):
+    sent.clear()
+    try:
+        f(); ok(False, 'a page showing another home: refused (%s)' % what)
+    except ValueError as ex:
+        ok(not sent and 'another home' in str(ex), "a page showing another home's groups: refused, nothing sent (%s: %s)" % (what, ex))
+ok(B._file().get('h') == 77, "...and home 77's groups untouched on flash")
+s['home'] = 77; TD.save_state(s)
+# ...away to home 78, a group saved there, and back: home 77's old page still refused (the count never starts again, Codex)
+ha, va, ga = B.state()
+s['home'] = 78; TD.save_state(s); B.save([{'n': 'Theirs', 'r': ['1']}], 78, B.state()[1])
+s['home'] = 77; TD.save_state(s); B.save([{'n': 'New here', 'r': ['2']}], 77, B.state()[1])
+try:
+    B.save([], 77, va); ok(False, 'a page from before a switch away and back: refused')
+except ValueError:
+    ok(B.load()[0]['n'] == 'New here', 'a page from before a switch to another home and back: its Delete refused (count %d, now %d)' % (va, B.state()[1]))
+B.save(ga, 77, B.state()[1])
+# 4. another page saved meanwhile: an old page's save refused (not saved over), and a boost's reply carries the groups as kept NOW
+v0 = B.state()[1]
+B.save([{'n': 'Kids', 'r': ['1', '2']}, {'n': 'Hall', 'r': ['5']}], 77, v0)
+try:
+    B.save([{'n': 'Old page', 'r': ['1']}], 77, v0); ok(False, 'a save from a page showing an older version: refused')
+except ValueError as ex:
+    ok('changed' in str(ex) and B.load()[0]['n'] == 'Kids', 'a save from a page showing an older version: refused, not saved over (%s)' % ex)
+async def rename_meanwhile(t):
+    naps.append(t)
+    if len(naps) == 1:
+        h, v, g2 = B.state(); g2[0]['n'] = 'Renamed on tab B'; B.save(g2, h, v)
+B.asyncio = type('A', (), {'sleep': staticmethod(rename_meanwhile)})
+naps.clear()
+r = asyncio.run(B.run('go', 0, 21, 30, 'Kids', ['1', '2'], 77))
+B.asyncio = type('A', (), {'sleep': staticmethod(fake_nap)})
+ok(r['groups'][0]['n'] == 'Renamed on tab B' and r['v'] == B.state()[1], "a boost's reply: the groups as kept now (renamed meanwhile on another page), with their save count (%s)" % r['groups'][0]['n'])
+# 2. tado took room 1 away: a change to another group still saves; the group with it keeps it until changed
+h, v, gs = B.state()
+s['names'] = {'2': 'B', '4': 'C', '5': 'D'}; TD.save_state(s)
+gs[1]['n'] = 'Landing'
+try:
+    gs2, v = B.save(gs, h, v)
+    ok(gs2[1]['n'] == 'Landing' and gs2[0]['r'] == ['1', '2'], "a room tado no longer has: other groups still change (%s)" % gs2)
+except ValueError as ex:
+    ok(False, "a room tado no longer has: other groups still change (%s)" % ex)
+try:
+    B.save(gs2 + [{'n': 'New', 'r': ['1']}], h, v); ok(False, '...but it is never put in a new group')
+except ValueError:
+    ok(True, '...but it is never put in a group that did not have it')
+try:
+    B.save([dict(gs2[0], n='Kids2')] + gs2[1:], h, v); ok(False, '...nor kept by a group renamed (a new group to the check)')
+except ValueError:
+    ok(True, '...a group renamed has to drop it (it counts as a new group)')
+s['names'] = {}; TD.save_state(s)  # (tado lists no rooms at all now)
+try:
+    B.save(B.load() + [{'n': 'Sneak', 'r': ['1']}], *B.state()[:2]); ok(False, 'tado lists no rooms: a new group with an old room refused')
+except ValueError:
+    ok(True, 'tado lists no rooms: a new group with an old room refused (Codex)')
+gs3, _ = B.save(B.load(), *B.state()[:2])
+ok(gs3[0]['r'] == ['1', '2'], '...the groups as they were still save (%s)' % gs3)
+s['names'] = NAMES; TD.save_state(s)
+# 5. boost.json damaged (good JSON, a bad group): that group left out, the rest kept and usable
+with open(B.FILE, 'w') as f:
+    json.dump({'h': 77, 'v': 9, 'g': [{'n': 'broken', 'r': None}, {'n': 'Fine', 'r': ['2']}, 7, {'n': 'fine', 'r': ['4']}]}, f)
+h, v, gs = B.state()
+ok(gs == [{'n': 'Fine', 'r': ['2'], 't': None, 'm': None}] and v == 9, 'a damaged group (no rooms), a number, a second "fine": left out, the rest kept (%s)' % gs)
+sent.clear()
+r = asyncio.run(B.run('go', 0, 21, 30))
+ok(r['ok'] == ['2'], '...and boosted all the same (%s)' % r)
+# 3. the boost went but reading the rooms back failed: the rooms' last reading says so, so the page shows it (and Stop)
+async def rooms_fail(s, today):
+    raise OSError('connection reset')
+tst['now'] = (int(time.time()) - 60, {'2': [19.0, 18.0, 0, 50, None]})
+B.tado_rooms = rooms_fail
+kept.clear()
+r = asyncio.run(B.run('go', 0, 21.5, 45))
+ok(tst['now'][1]['2'][4] == r['until'] and tst['now'][1]['2'][1] == 21.5 and kept, 'read back failed after a boost: the room shown boosted to 21.5 till its end all the same (%s)' % tst['now'][1]['2'])
+r = asyncio.run(B.run('stop', 0))
+ok(tst['now'][1]['2'][4] is None, '...and after a stop: back on its schedule (%s)' % tst['now'][1]['2'])
+B.tado_rooms = fake_rooms
+
 # heat: loaded only while used, the names it needs bound from heat, busy given back
 src = open(os.path.join(FW, 'heat.py')).read()
 tree = ast.parse(src)
@@ -222,7 +308,7 @@ hg = {'sys': sys, 'tado_st': {'busy': False}, 'tado_turn': turn, 'now_keep': kep
       'tado_call': lim_call, 'tado_rooms': fake_rooms, 'tado_token': lambda: 'T'}
 exec(compile(ast.Module(keep, []), 'heat.py', 'exec'), hg)
 sys.modules.pop('boost', None)
-ok(hg['boost_groups']()[0]['n'] == 'Two' and 'boost' not in sys.modules, 'the groups read through heat: boost.py let go after')
+ok(hg['boost_groups']()['groups'] == B.load() and B.load() and 'boost' not in sys.modules, 'the groups read through heat: boost.py let go after')
 s['gen'] = 'x'
 TD.save_state(s)
 r = asyncio.run(hg['tado_boost']('go', 0, 21, 30))

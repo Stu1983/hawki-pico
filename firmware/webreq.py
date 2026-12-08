@@ -396,14 +396,14 @@ async def serve1(r, w, me, buf, again):
             return await send(w, 400, json.dumps({'err': str(ex), 'room': str(bb.get('room')), 'schedule': ex.schedule}))
         except Exception as ex:
             return await send(w, 400, json.dumps(str(ex) or repr(ex)))
-    if path == '/api/tado/boost':  # boost groups (boost.py): GET the groups; POST {groups} kept, or {op: go|stop, i, t, m}
+    if path == '/api/tado/boost':  # boost groups (boost.py): GET the groups; POST {groups, h, v} kept, or {op: go|stop, i, t, m, n, r, h}
         try:
             if method != 'POST':
-                return await send(w, 200, json.dumps({'groups': boost_groups()}))
+                return await send(w, 200, json.dumps(boost_groups()))
             bb = jb(body)
             if 'groups' in bb:
-                return await send(w, 200, json.dumps({'groups': boost_groups(bb['groups'])}))
-            return await send(w, 200, json.dumps(await tado_boost(bb.get('op'), bb.get('i'), bb.get('t'), bb.get('m'), bb.get('n'), bb.get('r'))))
+                return await send(w, 200, json.dumps(boost_groups(bb['groups'], bb.get('h'), bb.get('v'))))
+            return await send(w, 200, json.dumps(await tado_boost(bb.get('op'), bb.get('i'), bb.get('t'), bb.get('m'), bb.get('n'), bb.get('r'), bb.get('h'))))
         except Exception as ex:
             return await send(w, 400, json.dumps(str(ex) or repr(ex)))
     if path == '/api/tado/schedule/read' and method == 'POST':  # the rooms asked for read again now: {rooms: [id]} (heat.tado_sched_read)

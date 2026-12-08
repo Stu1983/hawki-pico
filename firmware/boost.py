@@ -15,7 +15,7 @@ import tado, weather
 NEEDS = ('now_keep', 'quota_keep', 'tado_call', 'tado_rooms', 'tado_st', 'tado_token')  # (from heat: bind)
 now_keep = quota_keep = tado_call = tado_rooms = tado_st = tado_token = None
 
-FILE = 'boost.json'  # {'h': tado home, 'g': [{'n': name, 'r': [room id, ...], 't': °C last used or None, 'm': minutes or None}]}
+FILE = 'boost.json'  # {'h': tado home, 'v': saves so far, 'g': [{'n': name, 'r': [room id, ...], 't': °C last used or None, 'm': minutes or None}]}
 MAX_GROUPS = 8
 MAX_ROOMS = 30
 NAME_LEN = 24
@@ -29,21 +29,58 @@ def bind(g):
         globals()[k] = g[k]
 
 
-def load():
-    # the groups made for the tado home connected now: another home's (a new login) are never used on this one's rooms
+def _file():
     try:
         with open(FILE) as f:
             d = json.load(f)
-        g = d.get('g') if isinstance(d, dict) and d.get('h') == tado.load_state().get('home') else None
-        return g if isinstance(g, list) else []
+        return d if isinstance(d, dict) else {}
     except (OSError, ValueError):
-        return []
+        return {}
 
 
-def _save(gs):
+def _clean(g):
+    # the groups kept on flash, each checked as a save checks it (rooms not against tado's names: one tado no longer
+    # has stays until the group is changed); a damaged one left out rather than breaking the rest (Codex, 2026-12-08)
+    keep = []
+    for x in (g if isinstance(g, list) else ())[:MAX_GROUPS]:
+        try:
+            check(keep + [x], None)
+            keep.append(x)
+        except ValueError:
+            print('boost group left out', repr(x)[:60])
+    return check(keep, None)
+
+
+def state():
+    """-> (the tado home connected now, how many times its groups were saved, its groups). The page sends the first
+    two back with every change: one shown for another home, or before another page's change, is refused (Codex)."""
+    h = tado.load_state().get('home')
+    d = _file()
+    v = d.get('v')
+    v = v if isinstance(v, int) and not isinstance(v, bool) else 0  # (never starts again, whichever home: a page from
+    # before a switch to another home and back can't find its old count again, Codex)
+    if d.get('h') != h:  # (another home's groups, a new login: never used on this one's rooms)
+        return h, v, []
+    return h, v, _clean(d.get('g'))
+
+
+def load():
+    return state()[2]
+
+
+def _save(gs, h, v):
     with open(FILE + '.tmp', 'w') as f:
-        json.dump({'h': tado.load_state().get('home'), 'g': gs}, f)
+        json.dump({'h': h, 'v': v + 1, 'g': gs}, f)
     os.rename(FILE + '.tmp', FILE)
+    return v + 1
+
+
+def _same(h, v, h0, v0):
+    # what the page saw against what's kept now (None: not said - an older page)
+    if h is not None and h != h0:
+        raise ValueError('tado is connected to another home now: open the page again')
+    if v is not None and v != v0:
+        raise ValueError('the groups have changed (on another page?): open them again')
 
 
 def left(s, today):
@@ -93,7 +130,7 @@ def check(gs, names):
         rs = []
         for x in r:
             x = str(x)
-            if names and x not in names:
+            if names is not None and x not in names:  # (None: not checked - what's on flash, read back)
                 raise ValueError('"%s" has a room tado doesn\'t know' % n)
             if x not in rs:
                 rs.append(x)
@@ -107,10 +144,22 @@ def check(gs, names):
     return out
 
 
-def save(gs):
-    gs = check(gs, tado.load_state().get('names') or {})
-    _save(gs)
-    return gs
+def save(gs, h=None, v=None):
+    """The page's groups checked and kept -> (groups, v). Rooms only ones tado has, except one a group already had
+    (tado took it away since): kept as it was, so it doesn't block every other change (Codex)."""
+    h0, v0, old = state()
+    _same(h, v, h0, v0)
+    names = tado.load_state().get('names') or {}  # (none at all: only rooms a group already had, Codex)
+    if isinstance(gs, list):
+        had = {g['n'].lower(): g['r'] for g in old}
+        for g in gs:  # (each group against tado's rooms and the ones it had itself, by its name)
+            n = g.get('n') if isinstance(g, dict) else None
+            mine = dict(names)
+            for x in had.get(n.strip().lower(), ()) if isinstance(n, str) else ():
+                mine.setdefault(x, '')
+            check([g], mine)
+    gs = check(gs, None)
+    return gs, _save(gs, h0, v0)
 
 
 def _send(method, path, body, s, today):
@@ -131,23 +180,41 @@ def _send(method, path, body, s, today):
         return st
 
 
-def _group(i, n=None, r=None):
-    gs = load()
+def _group(gs, i, n=None, r=None):
     if (isinstance(i, bool) or not isinstance(i, int) or not 0 <= i < len(gs) or n is not None and gs[i]['n'] != n
             or r is not None and [str(x) for x in r] != gs[i]['r']):  # (n, r: the name and rooms the page showed)
         raise ValueError('that group has changed (on another page?): open it again')
-    return gs, gs[i]
+    return gs[i]
 
 
-async def run(op, i, t=None, m=None, n=None, r=None):
+def _patch(ok, op, t, until):
+    # rooms done but not read back (the read failed, or the allowance ran out for it): what was done put in the rooms'
+    # last reading, so the page shows the boost (and its Stop) or its end at once all the same (Codex)
+    nw = tado_st.get('now')
+    if not nw:
+        return
+    rooms = nw[1]
+    for r in ok:
+        x = rooms.get(r)
+        if isinstance(x, list) and len(x) > 4:
+            x[4] = until if op == 'go' else None
+            if op == 'go':
+                x[1] = t
+    now_keep(nw)
+
+
+async def run(op, i, t=None, m=None, n=None, r=None, h=None):
     """Boost group i (op 'go': t °C for m minutes) or hand it back to its schedules (op 'stop'), a room at a time.
-    -> {'ok': [room], 'bad': {room: why}, 'until': when the boost ends or None, 'groups': the groups}. Before anything
+    -> {'ok': [room], 'bad': {room: why}, 'until': when the boost ends or None, 'groups': the groups as kept now, 'h',
+    'v' (state())}. h: the home the page was showing (another home's group is never boosted on this one). Before anything
     is sent: ValueError (no such group, a temperature or time out of range), tado.Limit (not enough of the day's
     allowance left for every room). A room tado refuses is said and the rest carry on; out of allowance part-way, the
     rest are said as not done."""
     if r is not None and not isinstance(r, list):
         raise ValueError('that group has changed (on another page?): open it again')
-    gs, g = _group(i, n, r)
+    h0, v0, gs = state()
+    _same(h, None, h0, v0)
+    g = _group(gs, i, n, r)
     if op == 'go':
         t, m = temp(t), mins(m)
     elif op != 'stop':
@@ -161,7 +228,7 @@ async def run(op, i, t=None, m=None, n=None, r=None):
         raise tado.Limit('not enough of today\'s tado requests left for %d rooms (%d left)' % (len(g['r']), max(0, n)))
     if op == 'go':
         g['t'], g['m'] = t, m  # (kept as the group's next start, whatever tado then says)
-        _save(gs)
+        _save(gs, h0, v0)
         body = json.dumps({'setting': {'power': 'ON', 'temperature': {'value': t}}, 'termination': {'type': 'TIMER', 'durationInSeconds': m * 60}})
     else:
         body = None
@@ -188,4 +255,6 @@ async def run(op, i, t=None, m=None, n=None, r=None):
         now_keep((int(time.time()), tado.now_parse(rooms)))
     except Exception as ex:
         print('boost rooms', repr(ex))
-    return {'ok': ok, 'bad': bad, 'until': until, 'groups': gs}
+        _patch(ok, op, t, until)
+    h0, v0, gs = state()  # (as kept now: another page may have changed them while this went on, Codex)
+    return {'ok': ok, 'bad': bad, 'until': until, 'groups': gs, 'h': h0, 'v': v0}

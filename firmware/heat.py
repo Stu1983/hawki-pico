@@ -744,20 +744,26 @@ def _boost_mod():
     return boost
 
 
-async def tado_boost(op, i, t=None, m=None, n=None, r=None):
+async def tado_boost(op, i, t=None, m=None, n=None, r=None, h=None):
     await tado_turn()  # (tado's turn first, the state loaded after it: as tado_sched_set)
     try:
-        return await _boost_mod().run(op, i, t, m, n, r)
+        return await _boost_mod().run(op, i, t, m, n, r, h)
     finally:
         sys.modules.pop('boost', None)
         tado_st['busy'] = False
 
 
-def boost_groups(gs=None):
-    # the boost groups (None), or the page's groups checked and kept -> the groups kept. No request to tado.
+def boost_groups(gs=None, h=None, v=None):
+    # the boost groups (None), or the page's groups checked and kept (h, v: the home and save count the page saw) ->
+    # {'groups', 'h', 'v'} as kept. No request to tado.
     try:
         b = _boost_mod()
-        return b.load() if gs is None else b.save(gs)
+        if gs is None:
+            h, v, gs = b.state()
+        else:
+            gs, v = b.save(gs, h, v)
+            h = b.state()[0]
+        return {'groups': gs, 'h': h, 'v': v}
     finally:
         sys.modules.pop('boost', None)
 
