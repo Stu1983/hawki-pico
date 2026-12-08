@@ -389,7 +389,10 @@ function analyse(pts,o){
  const hwOk=!!(yearL&&hw),hwCap=hwOk&&hw.b0*HW_MEAN*365>0.6*yearL;  /* (never more than 60% of the figure: a figure that small is not this house's, but the forecast must not jump as it is crossed) */
  const hwYear=yearL?(hwOk?Math.min(hw.b0*HW_MEAN*365,0.6*yearL):HW_SHARE*yearL):0;
  const synHw=t=>hwYear/365*hwShape(t)/HW_MEAN,synHeatIn=hf=>t=>(yearL-hwYear)/365*hf(t),synHeat=synHeatIn(uH);
- const syn=yearL?t=>synHw(t)+synHeat(t):null;let kS=null,nS=0,kU=1,kW=1,wW=0;const KS_N=21;
+ const syn=yearL?t=>synHw(t)+synHeat(t):null;let kS=null,nS=0,kU=1,kW=1,wW=0;const KS_N=17;  /* (v1.3.208, from 21: on Stu's readings the next 7/14 days' error over every cut-off from 20 Oct 13.3/13.4% -> 10.7/10.4%,
+   from 10 Nov 9.2/10.9 -> 11.3/9.6%, as steady day to day; 7-12 days were noisy (up to 28% out, the scale jumping 0.2-0.7 in a
+   day). And it agrees with the days just gone: on 8 Dec the rest of December came to 17.5% under an average year in its own
+   weather beside 13.2% for 1-7 Dec; with 17 days 14.2%. Stu: a forecast very different from the days so far is a bug) */
  /* compared only over days in the heating season (the usual weather calls for half an average day's heating or more): summer days say nothing about the winter, and a figure's few litres of June heating against none burnt once cut a winter forecast to 30% */
  if(syn){
   /* w: against the weather each day really had, over the days the Pico has it for (a day without it would skew the comparison
@@ -404,7 +407,7 @@ function analyse(pts,o){
       -> 14.2/13.2% over every cut-off from 20 Oct, 12.7/13.7% -> 10.9/10.8% from 10 Nov (14 and 17 days much the same). */
    /* the litres: the tank's own over the days (a sudden loss taken out), not the blend's: the blend's latest days follow the
       burner's litres-per-hour of the weeks behind them and are put right later as the weeks after come in (on Stu's readings
-      its last week read 4% under at the time, the tank's not at all: rev.js 8 Dec 2026), and over 21 days the tank's total
+      its last week read 4% under at the time, the tank's not at all: rev.js 8 Dec 2026), and over KS_N days the tank's total
       is good on its own */
    const tkU=t=>(out.tankDays&&out.tankDays[t]!=null?out.tankDays[t]:out.days[t])-(LOST[t]||0);
    const cmp=w=>{const D=[];for(const t in out.days){const tt=+t;if(tt<tEnd-365*DAY||tt>=tEnd||uH(tt+DAY/2)<0.5||ownBy(tt,tt-300*DAY,true)!=null||w&&!wh.has(tt+DAY/2))continue;D.push(tt)}

@@ -126,23 +126,23 @@ function series(from,to,heat){const p=[];let L=1000;for(let t=from;t<to;t+=H){co
   for(const [nm,A] of cs){const L=ctx.howLines(A);ok(L.length>=2&&L.every(x=>x.length<=112)&&L.join('. ')+'.'===ctx.howText(A),nm+': '+L.length+' lines, the longest '+Math.max(...L.map(x=>x.length)))}}
  /* v1.3.206: the scale from the tank's litres over those days, not the blend's: the burner's litres per hour went up in the
     last three weeks (its and tado's hours read 15% under; the blend's days then came to 78.6%), so the blend's latest days read under until the weeks after come in; the
-    tank's total over 21 days is right on its own */
+    tank's total over those days (17 since v1.3.208) is right on its own */
  {let sd=7;const rnd=()=>{sd=(sd*16807)%2147483647;return sd/2147483647-0.5};const now=T(2026,11,8),f=under(0.8),p=[],fh={},ah={};let L=9000;
   for(let t=T(2026,7,6);t<=now;t+=H){L-=f(t)/24;p.push([t,L+0.8*rnd()])}
   for(let d=T(2026,7,6)-12*H;d<now-DAY;d+=DAY){const k=new Date(d*1000);const m=new Date(k.getFullYear(),k.getMonth(),k.getDate()).getTime()/1000;let u=0;for(let h=0;h<24;h++)u+=f(m+h*H+H/2)/24;
    fh[m]=Math.max(0,u/3.3*(m>now-22*DAY?0.85:1)+0.25*rnd());ah[m]=Math.max(0,u/1.2*(m>now-22*DAY?0.85:1)+1.2*rnd())}
   const A=ctx.analyse(p,{now,yearL:2100,blend:{boiler:fh,tado:ah}});
   ok(A.blend&&Math.abs(A.kS-0.8)<0.006,'the burner\'s and tado\'s hours reading 15% under in the last three weeks: the scale still the tank\'s 80% ('+Math.round(A.kS*100)+'%, blend '+(A.blend?'on':'off')+')')}
- /* v1.3.205: how the house is running NOW - its last 21 days - not the season's average: 60% of the figure's heating until
+ /* v1.3.205: how the house is running NOW - its last 21 days (17 since v1.3.208) - not the season's average: 60% of the figure's heating until
     a month ago, 90% since: the forecast follows the 90% (the season's 69% made the rest of December 30% under an average
     year beside a first week 15% under, Stu 8 Dec 2026); too few recent heating days: the whole season, as before */
  {const now=T(2026,11,8),sw=now-30*DAY,f=t=>t<sw?under(0.6)(t):under(0.9)(t),A=ctx.analyse(run(T(2026,7,6),now,f),{now,yearL:2100});
   const nxt=t=>A.rate(t)/under(0.9)(t);
-  ok(Math.abs(A.kS-0.9)<0.04&&A.kSDays<=21&&Math.abs(nxt(now+10*DAY)-1)<0.05,'heating up from 60% to 90% of the figure a month ago: the forecast goes by the 90% ('+Math.round(A.kS*100)+'% over '+A.kSDays+' days; next week '+Math.round(nxt(now+10*DAY)*100)+'% of that house)');
+  ok(Math.abs(A.kS-0.9)<0.04&&A.kSDays===17&&Math.abs(nxt(now+10*DAY)-1)<0.05,'heating up from 60% to 90% of the figure a month ago: the forecast goes by the 90% ('+Math.round(A.kS*100)+'% over '+A.kSDays+' days; next week '+Math.round(nxt(now+10*DAY)*100)+'% of that house)');
   const n2=T(2026,9,28),B=ctx.analyse(run(T(2026,7,6),n2,t=>under(0.7)(t)),{now:n2,yearL:2100});
-  ok(B.kSDays>=14&&Math.abs(B.kS-0.7)<0.04,'late October, three weeks of heating: the same 70% (the window is the season so far) ('+Math.round(B.kS*100)+'% over '+B.kSDays+' days)')}
+  ok(B.kSDays>=14&&Math.abs(B.kS-0.7)<0.04,'late October, three weeks of heating: the same 70% (its last 17 heating days) ('+Math.round(B.kS*100)+'% over '+B.kSDays+' days)')}
  {const now=T(2026,10,18),A=ctx.analyse(run(T(2026,7,6),now,t=>under(0.8)(t)),{now,yearL:2100}),A0=ctx.analyse(run(T(2026,7,6),now,t=>under(0.8)(t)),{now});
-  ok(Math.abs(A.kS-0.8)<0.03&&A.kSHw&&Math.abs(A.hw.perDay-0.9)<0.05&&A.kSDays>=14&&A.kSDays<=21,'hot water measured in August (0.9 L/day), heating a fifth under the figure since: '+Math.round(A.kS*100)+'% over '+A.kSDays+' days');
+  ok(Math.abs(A.kS-0.8)<0.03&&A.kSHw&&Math.abs(A.hw.perDay-0.9)<0.05&&A.kSDays===17,'hot water measured in August (0.9 L/day), heating a fifth under the figure since: '+Math.round(A.kS*100)+'% over '+A.kSDays+' days');
   const jan=monthSum(A.rate,2027,0),fig=monthSum(curve,2027,0);
   ok(Math.abs(jan-monthSum(under(0.8),2027,0))<8&&jan<0.83*fig,'January: your hot water as it is + four fifths of the figure\'s heating: '+Math.round(jan)+' L (figure '+Math.round(fig)+')');
   ok(Math.abs(monthSum(A.avg,2027,0)-fig)<2&&A.avgSrc(J(2027))==='given','the average-year line is the figure itself: '+Math.round(monthSum(A.avg,2027,0)));
