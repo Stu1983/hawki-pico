@@ -4,8 +4,8 @@ code isn't held for good. Runs on MicroPython (the Pico); sched_day_body runs an
 import asyncio, gc, json, os, time
 import tado, weather
 
-NEEDS = ('SchedError', '_sedit', 'quota_keep', 'tado_call', 'tado_get', 'tado_sched', 'tado_st', 'tado_token')  # (from heat: bind)
-SchedError = _sedit = quota_keep = tado_call = tado_get = tado_sched = tado_st = tado_token = None
+NEEDS = ('SchedError', '_sedit', 'quota_keep', 'tado_call', 'tado_get', 'tado_sched', 'tado_sent', 'tado_st', 'tado_token')  # (from heat: bind)
+SchedError = _sedit = quota_keep = tado_call = tado_get = tado_sched = tado_sent = tado_st = tado_token = None
 
 
 def bind(g):
@@ -62,7 +62,7 @@ def _post(host, path, body, s):
     # one POST, what its reply said of tado's allowance kept (heat.quota_keep: a 429's refill time too; v1.3.192)
     tado.QUOTA[1] = tado.QUOTA[2] = None
     try:
-        return tado_call(tado.req, host, 'POST', path, body, tado_token(), 25, 4000, 'application/json')
+        return tado_sent(s, lambda tk: tado_call(tado.req, host, 'POST', path, body, tk, 25, 4000, 'application/json'))
     finally:
         quota_keep(s)
 

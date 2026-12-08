@@ -12,8 +12,8 @@ same path -> 204, back on its schedule."""
 import asyncio, gc, json, os, time
 import tado, weather
 
-NEEDS = ('now_keep', 'quota_keep', 'tado_call', 'tado_rooms', 'tado_st', 'tado_token')  # (from heat: bind)
-now_keep = quota_keep = tado_call = tado_rooms = tado_st = tado_token = None
+NEEDS = ('now_keep', 'quota_keep', 'tado_call', 'tado_rooms', 'tado_sent', 'tado_st', 'tado_token')  # (from heat: bind)
+now_keep = quota_keep = tado_call = tado_rooms = tado_sent = tado_st = tado_token = None
 
 FILE = 'boost.json'  # {'h': tado home, 'v': saves so far, 'g': [{'n': name, 'r': [room id, ...], 't': °C last used or None, 'm': minutes or None}]}
 MAX_GROUPS = 8
@@ -163,7 +163,7 @@ def _send(method, path, body, s, today):
         gc.collect()
         tado.QUOTA[1] = tado.QUOTA[2] = None
         try:
-            st, b = tado_call(tado.req, tado.HOPS, method, path, body, tado_token(), 25, 2000, 'application/json')
+            st, b = tado_sent(s, lambda tk: tado_call(tado.req, tado.HOPS, method, path, body, tk, 25, 2000, 'application/json'))
         finally:
             quota_keep(s)
         if st == 401 and not k:

@@ -225,9 +225,11 @@ log = []
 
 class _S:  # a kept-open connection that can fetch ahead
     extra = 0
+    ready = None
 
     async def pre(self, path, tok):
         log.append(('pre', path, tok))
+        self.ready = (path, tok, 200, {})  # (fetched ahead: the plain way not needed)
 
 
 class _TD:
@@ -240,6 +242,13 @@ class _TD:
     @staticmethod
     def save_state(s):
         log.append('save')
+
+    @staticmethod
+    def may(s, today, n=1):
+        log.append(('may', n))
+
+    Limit = TD.Limit
+    unsent = staticmethod(lambda s, n=1: log.append('unsent'))
 
 
 def _tg(host, path, s, today, sess=None, raw=False, spent=False):
@@ -256,12 +265,13 @@ class _A2:
 
 
 g2 = {'tado': _TD, 'tado_get': _tg, 'tado_st': {'tok': ('TOK', NOW[0] + 300)}, 'time': g['time'], 'asyncio': _A2,
-      'ph_on': lambda n: log.append('busy'), 'ph_off': lambda n: log.append('idle'), 'make_room': lambda: log.append('room')}
+      'ph_on': lambda n: log.append('busy'), 'ph_off': lambda n: log.append('idle'), 'make_room': lambda: log.append('room'),
+      'quota_keep': lambda s: log.append('qkeep')}
 exec(compile(ast.Module([x for x in ast.parse(src).body if isinstance(x, ast.AsyncFunctionDef) and x.name == 'tado_get_q' or isinstance(x, ast.FunctionDef) and x.name == '_extra'
                          or isinstance(x, ast.Assign) and getattr(x.targets[0], 'id', '') == 'NIGHT_GAP'], []), 'heat.py', 'exec'), g2)
 r = asyncio.run(g2['tado_get_q']('h', '/dayReport?x', {}, 5, _S()))
-ok(r == {'rep': '/dayReport?x'} and log == ['spend', 'save', 'room', 'busy', ('pre', '/dayReport?x', 'TOK'), 'idle', ('nap', g2['NIGHT_GAP']), ('get', '/dayReport?x', True), ('nap', g2['NIGHT_GAP'])],
-   'tado_get_q: counted and saved first, fetched ahead, a moment for the pages, worked out (not counted again), a moment more (%s)' % log)
+ok(r == {'rep': '/dayReport?x'} and log == ['spend', 'save', 'room', 'busy', ('pre', '/dayReport?x', 'TOK'), 'idle', 'qkeep', ('nap', g2['NIGHT_GAP']), ('get', '/dayReport?x', True), ('nap', g2['NIGHT_GAP'])],
+   'tado_get_q: counted and saved first, fetched ahead, what its reply said of the allowance kept, a moment for the pages, worked out (not counted again), a moment more (%s)' % log)
 ok(0.05 <= g2['NIGHT_GAP'] <= 0.5, 'the moment is long enough for a page to be answered, short enough not to slow the night (%.2f s)' % g2['NIGHT_GAP'])
 del log[:]
 g2['tado_st']['tok'] = ('TOK', NOW[0] + 20)

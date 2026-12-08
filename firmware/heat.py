@@ -150,7 +150,7 @@ def tado_view():
     if _tv[0] != key:  # (the file read only when it has changed, the day has, or tado was connected or let go)
         s = tado.load_state()
         _tv[1] = {'rooms': len(s.get('names') or {}),
-                  'days': tado.done_n(s), 'used': s['used'][1] if s['used'][0] == today else 0 if time.time() > 1.7e9 else None,  # (clock not set yet: not known)
+                  'days': tado.done_n(s), 'used': tado.used(s, today) if time.time() > 1.7e9 else None,  # (clock not set yet: not known)
                   'budget': tado.budget(s),
                   'quota': (s.get('quota') or [None])[0], 'now_every': now_every(s), 'sched_every': sched_every(s),
                   'sched_err': s.get('sched_err'),
@@ -220,8 +220,25 @@ async def tado_get_q(host, path, s, today, sess=None):
             await sess.pre(path, t[0])
         finally:
             ph_off(6)
-            _extra(s, sess)  # (asked more than once: counted now, whatever becomes of the rest)
-        await asyncio.sleep(NIGHT_GAP)
+            x = getattr(sess, 'xh', 0)  # (asked again before the reply that came: counted first, so the count kept with
+            if x:                       # what it says is right - else it came off what tado said twice, Codex 2026-12-08)
+                s['used'][1] += x
+                sess.extra -= x
+            quota_keep(s)  # (what its reply said, if one came, kept now with the count it belongs to; then cleared: a later
+            tado.QUOTA[1] = None  # request's reply, or none, says the next - never this one again with a later count, which
+            _extra(s, sess)  # gave back that request; its refill time stays for a 429's own message. asked more than once:
+                             # counted now, whatever
+        await asyncio.sleep(NIGHT_GAP)  # becomes of the rest)
+        t = tado_st.get('tok')
+        if sess.ready is not None and not (t and time.time() + 40 < t[1]):  # (the login about to be renewed: tado_get
+            sess.close()  # would shut it for that (its 30 s), the reply with it - done here first (10 s more, so it never
+        if sess.ready is None:  # does after) so the plain way's request below is checked like any other, Codex)  # (no reply to hand over - pre() failed, or the connection was shut meanwhile and the reply
+            _extra(s, sess)     # with it: the plain way asks again. never past the budget, nor after tado said none are
+            try:                # left: a 429 whose body then failed was asked again at once, Codex 2026-12-08)
+                tado.may(s, today, 0)
+            except tado.Limit:
+                tado.unsent(s)  # (its count given back: it isn't sent)
+                raise
     try:
         return tado_get(host, path, s, today, sess, spent=True) if spent else tado_get(host, path, s, today, sess)
     finally:
@@ -246,10 +263,26 @@ def quota_keep(s):
     # what's left (with when tado says its day starts again, only given when it's all but used up). Nothing kept when no
     # reply came (tado_get clears the count first). [allowance, left, when, starts again at or None]
     q = tado.QUOTA
-    if q[0] and q[1] is not None:
+    q0 = q[0] or (s.get('quota') or [None])[0]  # (a reply without the policy header: the allowance known before - its
+    if q0 and q[1] is not None:                 # count of what's left was dropped, Codex 2026-12-08)
         now = int(time.time())
-        s['quota'] = [q[0], q[1], now, now + min(q[2], 86400) if q[2] is not None else None]  # (never more than its own day ahead)
-        tado.save_state(s)
+        s['quota'] = [q0, q[1], now, now + min(q[2], 86400) if q[2] is not None else None, list(s['used'])]  # (never more
+        tado.save_state(s)  # than its own day ahead; the count here when tado said it: the ones since come off it, tado._qheld)
+
+
+def tado_sent(s, call):
+    # call(token): one request to tado, counted already. Given back if it never left (no login renewed, no address,
+    # no connection: tado.NotSent) - a failure before sending used up the day's budget for nothing (Codex 2026-12-08)
+    try:
+        tk = tado_token()
+    except Exception:
+        tado.unsent(s)
+        raise
+    try:
+        return call(tk)
+    except tado.NotSent:
+        tado.unsent(s)
+        raise
 
 
 def tado_get(host, path, s, today, sess=None, raw=False, spent=False):
@@ -267,16 +300,17 @@ def tado_get(host, path, s, today, sess=None, raw=False, spent=False):
         tado.QUOTA[1] = tado.QUOTA[2] = None  # tado_get_q, which cleared it before - pre() has read this reply's already)
     try:
         try:
-            r = tado_call(fn, host, path, tado_token())
+            r = tado_sent(s, lambda tk: tado_call(fn, host, path, tk))
         except tado.Expired:
             tado_st['tok'] = None  # (renewed once, then asked again)
             if sess:
                 sess.close()
+            _extra(s, sess)  # (asked again before the refusal came: counted first, so the count kept with it is right, Codex)
             quota_keep(s)  # (what the refusal said of tado's allowance, before the retry is counted against it)
             tado.QUOTA[1] = tado.QUOTA[2] = None
             tado.spend(s, today)
             tado.save_state(s)
-            r = tado_call(fn, host, path, tado_token())
+            r = tado_sent(s, lambda tk: tado_call(fn, host, path, tk))
     finally:
         _extra(s, sess)  # (asked again after tado closed an idle connection: it may have counted the first too)
         quota_keep(s)  # (in the finally: a 429's own count and refill time are kept too - v1.3.192)
@@ -409,7 +443,7 @@ async def tado_q_fill(s, today, sess=None):
     for day in range(today - 1, today - tado.DAYS - 1, -1):
         if day in have or not tado.done_has(s, day):
             continue
-        if tado.budget(s) - (s['used'][1] if s['used'][0] == today else 0) < per + 20:  # (some kept for the day's 'now' readings)
+        if tado.budget(s) - tado.used(s, today) < per + 20:  # (some kept for the day's 'now' readings)
             return
         qb, a = [], None
         nb = s.get('none') or {}
@@ -473,7 +507,7 @@ async def tado_hours_fill(s, today, sess=None, most=HOURS_FILL_DAYS):
             return 'more'
         if not fill_hour(time.time()):
             return 'wait'  # (the night over: the rest tomorrow night)
-        if tado.budget(s) - (s['used'][1] if s['used'][0] == today else 0) < per + 50:  # (some kept for the day's 'now' readings)
+        if tado.budget(s) - tado.used(s, today) < per + 50:  # (some kept for the day's 'now' readings)
             return 'wait'
         n += 1
         got, ab = {}, None
@@ -523,7 +557,7 @@ def now_gap(s, now, today):
     # early (v1.3.191: on tado's free 100 a day, the night's day reports and the week's schedules left too few for the
     # rest of that day, and the readings stopped in the evening; on the big allowance, the night's hours fill left ~63
     # for ~72 readings). None: none left to spend.
-    left = tado.budget(s) - (s['used'][1] if s['used'][0] == today else 0) - NOW_KEEP
+    left = tado.budget(s) - tado.used(s, today) - NOW_KEEP
     if left <= 0:
         return None
     return max(now_every(s), (weather.D2000 + (today + 1) * 86400 - now) / left)
@@ -544,7 +578,7 @@ async def tado_sched(s, today, only=None, user=False):
     if s.get('gen') != 'x' or only is None and (user or today - (s.get('sched_at') or 0) < sched_every(s)):
         return  # (from the page: always a list of rooms)
     rooms = sorted((r for r in (only if only is not None else s['names']) if r in s['names']), key=int)
-    if not rooms or not user and tado.budget(s) - (s['used'][1] if s['used'][0] == today else 0) < len(rooms) + 10:
+    if not rooms or not user and tado.budget(s) - tado.used(s, today) < len(rooms) + 10:
         return
     got, bad, left, t0, why = [], [], [], _sedit[0], None
     tmp = tado.SCHED + '.new'  # (each room written here as it comes, never all of them held at once: v1.3.164, 18
@@ -773,7 +807,7 @@ async def tado_kinds(s, today):
     # in the schedules' file as '_kinds' for the Rooms page (a room's calls read differently by its kind)
     if today - (s.get('kinds_at') or 0) < 7 or s.get('gen') != 'x':
         return
-    if tado.budget(s) - (s['used'][1] if s['used'][0] == today else 0) < 10:
+    if tado.budget(s) - tado.used(s, today) < 10:
         return
     s['kinds_at'] = today  # (tried this week, whatever comes of it)
     tado.save_state(s)

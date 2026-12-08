@@ -75,10 +75,22 @@ async def fake_rooms(s, today):
     roomreads.append(today)
     return [{'id': 1, 'setting': {'power': 'ON', 'temperature': {'value': 22.0}}, 'manualControlTermination': {'type': 'TIMER', 'projectedExpiry': '2030-01-01T00:00:00Z'}}]
 
+import ast as _ast
+
+
+def real_sent(tok=lambda: 'T'):
+    # heat.tado_sent itself (the count given back for a request that never left), bound to a token stand-in
+    hs = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'firmware', 'heat.py')).read()
+    fn = [x for x in _ast.parse(hs).body if isinstance(x, _ast.FunctionDef) and x.name == 'tado_sent']
+    d = {'tado': TD, 'tado_token': tok}
+    exec(compile(_ast.Module(fn, []), 'heat.py', 'exec'), d)
+    return d['tado_sent']
+
+
 kept = []
 tst = {'tok': ('T', time.time() + 600)}
 B.bind({'now_keep': kept.append, 'quota_keep': lambda s: kept.append('quota'), 'tado_call': fake_call, 'tado_rooms': fake_rooms,
-        'tado_st': tst, 'tado_token': lambda: 'T'})
+        'tado_st': tst, 'tado_token': lambda: 'T', 'tado_sent': real_sent()})
 B.asyncio = type('A', (), {'sleep': staticmethod(fake_nap)})
 
 r = asyncio.run(B.run('go', 0, 22, 90))
@@ -313,7 +325,7 @@ async def turn():
     hg['tado_st']['busy'] = True
 
 hg = {'sys': sys, 'tado_st': {'busy': False}, 'tado_turn': turn, 'now_keep': kept.append, 'quota_keep': lambda s: None,
-      'tado_call': lim_call, 'tado_rooms': fake_rooms, 'tado_token': lambda: 'T'}
+      'tado_call': lim_call, 'tado_rooms': fake_rooms, 'tado_token': lambda: 'T', 'tado_sent': real_sent()}
 exec(compile(ast.Module(keep, []), 'heat.py', 'exec'), hg)
 sys.modules.pop('boost', None)
 ok(hg['boost_groups']()['groups'] == B.load() and B.load() and 'boost' not in sys.modules, 'the groups read through heat: boost.py let go after')

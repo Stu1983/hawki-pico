@@ -56,6 +56,10 @@ class Limit(Exception):
     pass
 
 
+class NotSent(OSError):
+    pass  # (a request that never left: no address, no connection, no handshake - its count is given back, heat.tado_sent)
+
+
 class Expired(Exception):
     pass
 
@@ -870,14 +874,9 @@ def left(s, today):
     """Requests that can still go today: the Pico's own budget, and what tado last said it has left (its reserve of 3
     kept, as spend() keeps it) while that still holds - so a boost group or a schedule too big for either is refused
     before anything's sent (boost v1.3.193; the schedule editor since v1.3.199: it checked only the first, Codex)."""
-    n = budget(s) - (s['used'][1] if s['used'][0] == today else 0)
-    q = s.get('quota') or []
-    if len(q) > 2 and q[1] is not None:
-        until = q[3] if len(q) > 3 else None
-        t = time.time()
-        if until and t < until <= t + 86400 or not until and q[2] // 86400 - 10957 == today:  # (exactly as spend()
-            n = min(n, q[1] - 3)  # holds it back: a refill time more than a day ahead - a clock gone back - lets them go, Codex)
-    return n
+    n = budget(s) - used(s, today)
+    h = _qheld(s, today)  # (exactly as spend() holds it back: may())
+    return n if h is None else min(n, h - 3)
 
 
 class BadFile(ValueError):
@@ -1237,7 +1236,7 @@ def plan(s, today, room_n):
     """The days to fetch now, newest first: yesterday, then earlier days back to BACK days before the first one
     (a year with a bigger allowance), as many as today's budget leaves room for (each costs a request per room; one
     more for the room list)."""
-    left = budget(s) - (s['used'][1] if s['used'][0] == today else 0) - 1 - min(24, budget(s) // 4)  # (some kept for the day's 'now' readings)
+    left = budget(s) - used(s, today) - 1 - min(24, budget(s) // 4)  # (some kept for the day's 'now' readings)
     per = max(1, room_n)
     first = s.get('first') or today - 1
     back = 365 if budget(s) >= 1000 else BACK
@@ -1251,18 +1250,58 @@ def plan(s, today, room_n):
     return out
 
 
-def spend(s, today, n=1):
-    if s['used'][0] != today:
-        s['used'] = [today, 0]
-    if s['used'][1] + n > budget(s):
-        raise Limit('today\'s allowance of tado requests is used up: it carries on after midnight (UTC)')
+def used(s, today):
+    """Requests counted today. The count only ever moves on to a later day: a clock that went back (or one not set yet,
+    the year 2000) keeps the day's count, never starts it again from nothing (Codex, 2026-12-08)."""
+    u = s['used']
+    return u[1] if u[0] >= today else 0
+
+
+def _qheld(s, today):
+    # what tado last said it has left, less the requests counted here since (one whose answer was lost too: tado had it
+    # all the same, Codex 2026-12-08), while that still holds (its refill time ahead, at most a day; with none given, on
+    # the day it was said) -> requests left, or None if nothing tado said still holds
     q = s.get('quota') or []
-    if len(q) > 2 and q[1] is not None and q[1] <= 3:  # (tado says next to none left: other things on the account too)
-        until = q[3] if len(q) > 3 else None  # (v1.3.192: when tado said its day starts again, where it said: its day isn't
-        t = time.time()
-        if until and t < until <= t + 86400 or not until and (q[2] // 86400 - 10957) == today:  # midnight UTC, so the
-            raise Limit("tado says its requests are all but used up: it carries on %s" % again(until))  # Pico's own day
-    s['used'][1] += n                                                                                  # can't tell it
+    if len(q) < 3 or q[1] is None:
+        return None
+    until = q[3] if len(q) > 3 else None  # (v1.3.192: when tado said its day starts again, where it said: its day isn't
+    t = time.time()                       # midnight UTC, so the Pico's own day can't tell it)
+    if not (until and t < until <= t + 86400 or not until and (q[2] // 86400 - 10957) == today):
+        return None
+    w = q[4] if len(q) > 4 and isinstance(q[4], list) and len(q[4]) == 2 else None  # (the count when it was said)
+    u = s['used']
+    since = 0 if w is None else u[1] - w[1] if u[0] == w[0] else u[1] if u[0] > w[0] else 0
+    return q[1] - max(0, since)
+
+
+def may(s, today, n=1):
+    """Limit if n more requests can't go now: the Pico's own budget, or tado's own count (its reserve of 3 kept)."""
+    if used(s, today) + n > budget(s):
+        raise Limit('today\'s allowance of tado requests is used up: it carries on after midnight (UTC)')
+    h = _qheld(s, today)
+    if h is not None and h - n < 3:  # (tado says next to none left: other things on the account too)
+        q = s['quota']
+        raise Limit("tado says its requests are all but used up: it carries on %s" % again(q[3] if len(q) > 3 else None))
+
+
+def spend(s, today, n=1):
+    if s['used'][0] < today:
+        q = s.get('quota')
+        if q and len(q) > 4 and q[1] is not None and isinstance(q[4], list) and len(q[4]) == 2 and q[4][0] == s['used'][0]:
+            q[1] -= max(0, s['used'][1] - q[4][1])  # (the ones since tado said it, the day's count about to start again:
+            q[4] = [today, 0]                       # taken off it now - its day doesn't end at midnight UTC, Codex)
+        s['used'] = [today, 0]
+    may(s, today, n)
+    s['used'][1] += n
+
+
+def unsent(s, n=1):
+    # n requests counted that never left (NotSent): given back
+    s['used'][1] = max(0, s['used'][1] - n)
+    try:
+        save_state(s)
+    except Exception as ex:
+        print('tado state not saved', repr(ex))
 
 
 def again(until):
@@ -1273,24 +1312,43 @@ def again(until):
     return 'in about %d minutes' % m if m < 90 else 'in about %d hours' % ((m + 30) // 60)
 
 
+def _hnum(e, k):
+    # the number after k= in one policy's part of a RateLimit header (b'"perday";r=0;t=12'), or None
+    for p in e.split(b';'):
+        p = p.replace(b' ', b'').replace(b'\t', b'')  # (b' r = 7 ' too)
+        if p.startswith(k + b'='):
+            p = p[len(k) + 1:].strip()
+            i = 0
+            while i < len(p) and 48 <= p[i] <= 57:
+                i += 1
+            return int(p[:i]) if i else None
+    return None
+
+
+def _hpart(l):
+    # the policy that counts out of a RateLimit header line ("perday" where it names one, else the first; several are
+    # comma-separated: '"perday";r=0, "short";r=20;t=60' once read as r='0, "short"' - dropped, Codex 2026-12-08)
+    es = l.split(b':', 1)[1].split(b',')
+    for e in es:
+        if b'"perday"' in e:
+            return e
+    return es[0]
+
+
 def quota(head):
     """tado's RateLimit headers -> QUOTA [allowance, left today, seconds till it starts again or None] (each reply says them)."""
     for ln in head.split(b'\r\n'):
         l = ln.lower()
-        if l.startswith(b'ratelimit-policy:') and b'q=' in l:
-            try:
-                QUOTA[0] = int(l.split(b'q=')[1].split(b';')[0])
-            except ValueError:
-                pass
-        elif l.startswith(b'ratelimit:') and b'r=' in l:
-            try:
-                QUOTA[1] = int(l.split(b'r=')[1].split(b';')[0])
-            except ValueError:
-                pass
-            try:  # ('"perday";r=0;t=123': all used, 123 s till it starts again - tado says t only then)
-                QUOTA[2] = int(l.split(b't=')[1].split(b';')[0]) if b't=' in l else None
-            except ValueError:
-                QUOTA[2] = None
+        if l.startswith(b'ratelimit-policy:'):
+            v = _hnum(_hpart(l), b'q')
+            if v is not None:
+                QUOTA[0] = v
+        elif l.startswith(b'ratelimit:'):
+            e = _hpart(l)
+            v = _hnum(e, b'r')
+            if v is not None:
+                QUOTA[1] = v
+                QUOTA[2] = _hnum(e, b't')  # ('"perday";r=0;t=123': all used, 123 s till it starts again - tado says t only then)
 
 
 # ---------- talking to tado ----------
@@ -1343,12 +1401,18 @@ def req(host, method, path, body=None, token=None, deadline=25, cap=90000, ctype
     """One HTTPS request, checked against tado's roots (ca_tado.pem). -> (status, body bytes)"""
     import socket, weather
     t0 = time.time()
-    ai = socket.getaddrinfo(host, 443, 0, socket.SOCK_STREAM)[0]
-    s = socket.socket(ai[0], socket.SOCK_STREAM, ai[2])
+    try:
+        ai = socket.getaddrinfo(host, 443, 0, socket.SOCK_STREAM)[0]
+        s = socket.socket(ai[0], socket.SOCK_STREAM, ai[2])
+    except OSError as ex:
+        raise NotSent(*ex.args)  # (nothing sent: the count given back)
     s.settimeout(15)
     try:
-        s.connect(ai[-1])
-        raw, s = s, _tls(s, host)
+        try:
+            s.connect(ai[-1])
+            raw, s = s, _tls(s, host)
+        except OSError as ex:
+            raise NotSent(*ex.args)
         b = body.encode() if isinstance(body, str) else (body or b'')
         h = '%s %s HTTP/1.0\r\nHost: %s\r\nUser-Agent: hawki-pico\r\nConnection: close\r\n' % (method, path, host)
         if token:
@@ -1374,13 +1438,13 @@ def req(host, method, path, body=None, token=None, deadline=25, cap=90000, ctype
             if k >= 0:
                 parts.append(head[k + 4:])
                 head = head[:k + 4]
+                quota(head)  # (kept as soon as they're here: a body that then fails or is too big - a 429's own count lost, Codex)
     finally:
         s.close()
     try:
         st = int(head.split(b' ', 2)[1])
     except (IndexError, ValueError):
         raise OSError('no reply from ' + host)
-    quota(head)
     out = b''.join(parts)
     parts = None
     return st, out
@@ -1590,12 +1654,18 @@ def get_json(host, path, token, deadline=60):
     """GET a day report (or the hops room list: keep_for), read straight from the connection keeping only what parse() uses: never held whole (24 KB),
     nor decoded into the thousands of small objects that left a Pico's memory full of holes. -> (status, report or None)"""
     import socket
-    ai = socket.getaddrinfo(host, 443, 0, socket.SOCK_STREAM)[0]
-    s = socket.socket(ai[0], socket.SOCK_STREAM, ai[2])
+    try:
+        ai = socket.getaddrinfo(host, 443, 0, socket.SOCK_STREAM)[0]
+        s = socket.socket(ai[0], socket.SOCK_STREAM, ai[2])
+    except OSError as ex:
+        raise NotSent(*ex.args)  # (nothing sent: the count given back)
     s.settimeout(15)
     try:
-        s.connect(ai[-1])
-        s = _tls(s, host)
+        try:
+            s.connect(ai[-1])
+            s = _tls(s, host)
+        except OSError as ex:
+            raise NotSent(*ex.args)
         (s.write if hasattr(s, 'write') else s.sendall)(('GET %s HTTP/1.0\r\nHost: %s\r\nUser-Agent: hawki-pico\r\n'
                                                          'Authorization: Bearer %s\r\nConnection: close\r\n\r\n' % (path, host, token)).encode())
         rd = s.read if hasattr(s, 'read') else s.recv
@@ -1686,6 +1756,7 @@ class Session:
     def __init__(self, host):
         self.host, self.s, self.extra = host, None, 0  # (extra: requests sent again, for the caller to count)
         self.ready = None  # (a reply fetched ahead by pre(): (path, token, status, the report or decoded JSON, or None))
+        self.xh = 0  # (of extra: those before the reply pre() had - pre())
 
     def close(self):
         if self.s:
@@ -1749,6 +1820,7 @@ class Session:
         error: the connection is dropped and get() does it all the plain way (asked twice: counted in extra)."""
         import asyncio
         self.ready = None
+        self.xh = 0  # (asked again before the reply that came: tado counted it before what that reply says it has left)
         sent = False
         try:
             for k in (0, 1):
@@ -1768,6 +1840,7 @@ class Session:
                     raise OSError('no reply from ' + self.host)
                 self.close()  # (tado closed it while it was idle: opened again, asked again)
                 self.extra += 1
+            self.xh = self.extra
             st, hl, body = self._frame(head, rd, t0, deadline)
             head = out = None
             if st == 200 and keep_for(path):
@@ -1808,7 +1881,10 @@ class Session:
             r = None
         for k in (0, 1):
             if self.s is None:
-                self._open()
+                try:
+                    self._open()
+                except OSError as ex:
+                    raise NotSent(*ex.args)  # (this one never left: its count given back)
             try:
                 rd = self._send(path, token)
                 t0 = time.time()
