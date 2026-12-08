@@ -42,4 +42,18 @@ function open(oct){return new JSDOM(pg,{url:'http://pico/history?mac='+M,runScri
   ok(m&&+m[2]<=200&&+m[1]+ +m[3]<=330,'readings stopped 4 days ago: the days since are only forecast, not filled in too: '+nov)}
  {const w=open('gap');await wait(900);const d=w.document,tips=[];w.showTip=(e,l)=>tips.push(l.join('|'));[...d.querySelectorAll('#c2 .mhit')].forEach(h=>h.dispatchEvent(new w.Event('pointerdown')));
   const tn=tips.find(t=>t.startsWith('Nov '))||'';ok(tn&&!/So far, 1–/.test(tn),"two readings 4 days apart, nothing measured a whole day: no 'so far, 1-22 Nov' for the few days filled in (it said '1-22 Nov: 30 L, 83% less', Codex): "+tn)}
- process.exit(fails?1:0)})();
+ /* v1.3.209: the forecast part of the month under way gets the same "allowing for the weather" line as the days so far,
+   so the two compare like with like (they said 13% less allowing for the weather, then 19% less with "its weather 7%
+   milder": Stu, 8 Dec 2026); never when the forecast doesn't go by the weather (wxW 0) */
+ {const vm=require('vm'),c={};vm.createContext(c);vm.runInContext(common+';this.mSplitLines=mSplitLines;this.L0=null;',c);c.L0=v=>Math.round(v)+' L';
+  const DAYn=86400,dim=31,d1=7,avgD=10,wx=t=>{const d=new Date(t*1000).getDate();return d<=7?0.98:d<=23?0.93:1},A={avg:()=>avgD,wxW:1,wxh:Object.assign(t=>wx(t),{usual:()=>1,has:t=>new Date(t*1000).getDate()<=23}),avgWx:t=>new Date(t*1000).getDate()<=23?avgD*wx(t):null};
+  const q={y:2026,m:11,dim,used:0.87*avgD*0.98*d1,est:0,miss:0,fc:0.86*avgD*(16*0.93+8),avg:avgD*dim},w={u:q.used,e:avgD*0.98*d1,r:0.98,n:d1};
+  const L=[];vm.runInContext('mSplitLines',c)(L,A,q,d1,null,v=>v,w);const T=L.join('|');
+  ok(/· 13% less allowing for the weather \(2% milder\)\|Forecast, 8–31 Dec[^|]*\|· \d+% less than an average year's 8–31 Dec\|· 14% less allowing for the weather \(5% milder\)\|Month total/.test(T),'the forecast part allowing for its weather too, beside the days so far: '+L.slice(2,6).join(' / '));
+  const L2=[];vm.runInContext('mSplitLines',c)(L2,{...A,wxW:0},q,d1,null,v=>v,w);
+  ok(L2.filter(x=>/allowing for the weather/.test(x)).length===1&&!/milder than usual/.test(L2.join('|')),'no weather used by the forecast (wxW 0): only the days so far get the line')
+  const L3=[];vm.runInContext('mSplitLines',c)(L3,{...A,avgWx:t=>new Date(t*1000).getDate()>20?null:A.avgWx(t),avgSrc:t=>new Date(t*1000).getDate()>20?'own':'given'},q,d1,null,v=>v,w);
+  const L4=[];vm.runInContext('mSplitLines',c)(L4,{...A,avgWx:t=>new Date(t*1000).getDate()>23?null:A.avgWx(t),avgSrc:t=>new Date(t*1000).getDate()>23?'own':'given'},q,d1,null,v=>v,w);
+  ok(L4.filter(x=>/allowing for the weather/.test(x)).length===1,'your own earlier readings past the 16-day forecast (their own year\'s weather): no line either (Codex)');
+  ok(L3.filter(x=>/allowing for the weather/.test(x)).length===1,'an average year partly from your own earlier readings (no weather to put them to): no "allowing for the weather" for the forecast part')}
+process.exit(fails?1:0)})();

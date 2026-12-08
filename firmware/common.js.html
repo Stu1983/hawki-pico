@@ -632,9 +632,11 @@ function mSplitLines(lines,A,q,d1,pc,gbp0,w){const DAY=86400,M3=MON[q.m],rng=(a,
  const v1=vs(sofar,aS,"an average year's "+rng(1,d1));if(v1)lines.push(v1);
  if(w)lines.push(mWxLine(A,w,d1));
  lines.push('Forecast, '+rng(d1+1,q.dim)+': ≈ '+L0(q.fc)+cost(q.fc));
- const v2=vs(q.fc,aR,"an average year's "+rng(d1+1,q.dim));if(v2){let a2=0,b2=0;const wh=A.wxW>0&&A.wxh;  /* (only when the forecast goes by the weather at all: a cold forecast with no weather history to fit it to was named, not used, Codex) */if(wh)for(let d=d1+1;d<=q.dim;d++){const m=new Date(q.y,q.m,d,12).getTime()/1000;a2+=wh(m);b2+=wh.usual(m)}
-  /* the weather it expects, so a gap between the two parts explains itself: the 16-day forecast, then the usual (Stu, 8 Dec 2026: "what weather would we need for 30%?") */
-  lines.push(v2+(wh&&b2>0?' ('+(Math.abs(a2/b2-1)<0.005?'the usual weather':'its weather '+Math.round(Math.abs(a2/b2-1)*100)+'% '+(a2>b2?'colder':'milder')+' than usual')+')':''))}
+ const v2=vs(q.fc,aR,"an average year's "+rng(d1+1,q.dim));if(v2){let a2=0,b2=0;const wh=A.wxW>0&&A.wxh;  /* (only when the forecast goes by the weather at all: a cold forecast with no weather history to fit it to was named, not used, Codex) */let e2=0,own=false;if(wh)for(let d=d1+1;d<=q.dim;d++){const m=new Date(q.y,q.m,d,12).getTime()/1000;a2+=wh(m);b2+=wh.usual(m);const v=A.avgWx(m);if(v==null&&wh.has&&wh.has(m)||A.avgSrc&&A.avgSrc(m)==='own')own=true;e2+=v??A.avg(m)}  /* (past the 16-day forecast the usual weather: the average year as it is; a day with weather the average year can't be put to - your own earlier readings, or a model not on this weather's usual year - means no line, and so does any day the average year takes from your own readings, which keep their own year's weather, Codex) */
+  /* the weather it expects, and then the same line as the days so far have: how much less than an average year IN THAT
+     WEATHER, so the two parts compare like with like (v1.3.209: "19% less, its weather 7% milder" beside "13% less
+     allowing for the weather" left the reader to work out that both are about 13-14%: Stu, 8 Dec 2026) */
+  lines.push(v2);if(wh&&!own&&b2>0&&e2>0)lines.push(mWxLine(A,{u:Math.max(0,q.fc),e:e2,r:a2/b2,n:q.dim-d1},q.dim-d1))}
  lines.push('Month total ≈ '+L0(tot)+cost(tot));
  const v3=vs(tot,q.avg,"an average year's "+MONL[q.m]+' ('+L0(q.avg)+')');if(v3)lines.push(v3)}
 function drawMonthsTo(ids,A,now,opt){opt=opt||{};const priceAt=opt.priceAt||(()=>null),gbp0=mGbp0,bar=mBar,fit=mFit,wxSplit=q=>mWxSplit(A,q),tbl=ids.tbl?$(ids.tbl):null;
