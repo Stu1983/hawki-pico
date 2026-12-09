@@ -1349,8 +1349,9 @@ wifi_round = [None]  # ms spent inside the radio's calls in the try under way (n
 
 
 def wifi_at(step):
-    # (the keeper moving: 1 a try begun, 2 its scan, 3 its join, 4 each look, 5 the try over, 6 the wait between tries,
-    # 7 on the Wi-Fi)
+    # (the keeper moving: 1 a try begun, 2 its scan, 3 its join, 4 each look (isconnected), 8 the half second after it,
+    # 5 the try over, 6 the wait between tries, 9 its half seconds, 7 on the Wi-Fi. 2026-12-09 boot 726: stopped at 4 for
+    # 151 s: the look itself or the sleep after it never came back - 8 tells them apart)
     wifi_beat[0] = mono_s()
     wifi_beat[1] = step
 
@@ -1529,6 +1530,7 @@ async def wifi_keeper_run():
                 ms += d_r
                 if wifi_round[0] is not None:
                     wifi_round[0] += d_r
+                wifi_at(8)
                 await asyncio.sleep(0.5)
             wifi_at(5)
             if not wlan.isconnected() and not joining():
@@ -1574,6 +1576,7 @@ async def wifi_keeper_run():
             wifi_at(6)
             if joining():
                 break
+            wifi_at(9)
             await asyncio.sleep(0.5)
 
 
