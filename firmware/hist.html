@@ -182,7 +182,7 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);co
  <div id="tdRooms"></div>
  <div class="mut key" style="margin-top:10px">
   <div><b>Now</b>: tado's latest, <span id="rmEvery">about once an hour</span>.</div>
-  <div><b>Bar</b>: time below target, against the room below longest.</div>
+  <div><b>Bar</b>: time below target a day (on the days measured), against the room with the most.</div>
   <div><b>Calling for heat</b>: any call, 1 to 3 bars. Counted the same for valves and wall thermostats.</div>
  </div>
 </div>
@@ -484,7 +484,7 @@ function drawTado(){if(!TD)return;const st=S&&S.tado||{},has=Object.keys(TD.h).l
  /* the last 7 days, in figures (all four over the same days: those with tado and the boiler both) */
  {let a=0,on=0,f=0,n=0;for(const t of last7()){const x=tdDay(t),b=bo?boilDay(t):null;if(!x||x.n<(b?b.n:24)-1||bo&&(!b||b.est||b.hr<b.n-1))continue;a+=x.h;n++;if(b){on+=b.h+b.p;f+=b.h}}  /* (whole days both have: hours read, not fractions added up) */
   $('tdC').textContent=span7()+(n<7?' ('+n+' of 7 days read)':'');
-  tiles2('tdS',[['tado asked for heat',hmS(a),'rooms wanting the boiler']].concat(bo?[['Heating on',hmS(on),'the pump running'],['Burner firing',hmS(f),''],['Firing ÷ asked',a?Math.round(100*f/a)+'%':'–','of the time tado asked']]:[]));
+  tiles2('tdS',[['tado asked for heat',hmS(a),'rooms wanting the boiler']].concat(bo?[['Heating on',hmS(on),'the pump running'],['Burner firing',hmS(f),''],['Firing vs asking',a?Math.round(100*f/a)+'%':'–','firing time against the time tado asked']]:[]));
   const yd=tdDay(addDays(midnight(now),-1));$('tdW').textContent=!yd&&st.err?'tado: '+st.err:''}}  /* (a message only when yesterday is missing) */
 /* each room over the days chosen (from each room's day: tado.py's tador.bin) */
 let ROOM=null,RQ={},RS=null,RN=null,RSP=null;  /* the room open (its page), each room's 15 minutes as fetched (by room), the schedules, each room now */
@@ -615,7 +615,7 @@ async function drawOil(){const box=$('rmOil');if(!box)return;if(!box.dataset.n){
  lines('rmOilN',['Burner fired '+hmS(o.tot/3600)+(k?': '+(o.tot*k).toFixed(0)+' L at '+R.r.toFixed(1)+' L an hour':''),
   o.days<nd?o.days+' of the '+nd+' days read so far':null,
   'Shared by each room\'s minutes of heating',
-  o.none>0?'No room on (hot water, say): '+(k?(o.none*k).toFixed(1)+' L':hmS(o.none/3600))+' left out':null,
+  o.none>0?'Firing with no room heating (hot water, say): '+(k?(o.none*k).toFixed(1)+' L':hmS(o.none/3600))+', not shared out to rooms':null,
   o.unk>0?hmS(o.unk/3600)+' on days tado has no report for: left out':null])}
 /* each room's heating on, hour by hour, every day read (/api/tado?f=o, v1.3.96: blocks <H day><I start><B hours>
    <B rooms> then each room <H room><I hours its calls cover, a bit each> and a nibble an hour, minutes on / 4) ->

@@ -30,7 +30,7 @@ ok(not any(w in D + RP for w in ("'Asking the boiler", "Asking for its zone", "V
 ok("bn<dn?'\\nmeasured on '+bn+' of '+dn+' days'" in RP and "if(dl>0)A.push([t,Math.min(1,(x+lw)/dl)])" in RP, "the room's page says on how many days below target was measured; its daily bars never past full (a 25-hour day) nor NaN (Codex)")
 ok("['Below its target',bn?hmS(b):'–'" in RP and "['Calling for heat',hmS(a+l)" in RP and "(c[1]>=2?A:Lw)" not in RP,
    "the room's page: below its target and calling for heat (any level) in its tiles; its strip one shade for any call")
-ok('Rooms by time below their own target temperature. Most first.' in H and '<b>Bar</b>: time below target, against the room below longest.' in H and 'Light bar' not in H and 'by time asking' not in H, 'the card and its key say the same')
+ok('Rooms by time below their own target temperature. Most first.' in H and '<b>Bar</b>: time below target a day (on the days measured), against the room with the most.' in H and 'Light bar' not in H and 'by time asking' not in H, 'the card and its key say the same')
 # the ranking itself, as the page's own expression, on rooms like Stu's
 rooms = [('wall A', 41700, 18720, 40500), ('wall B', 39420, 64440, 45900), ('wall C', 25800, 19320, 33300), ('valves K', 22320, 90900, 64800),
          ('valves T', 21840, 94140, 65700), ('valves S', 2100, 136620, 47700), ('none', 0, 0, 0), ('valves same', 100, 5, 47700), ('unmeasured', 90000, 0, 0, 0), ('3 days', 0, 0, 30000, 3)]  # (a, l, b seconds: his 7 days)
