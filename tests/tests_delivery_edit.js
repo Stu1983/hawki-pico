@@ -26,4 +26,5 @@ const w=new JSDOM(html,{url:'http://pico/history#deliveries',runScripts:'dangero
  ok(d.getElementById('d_l').value==='487','...which fills it in: '+d.getElementById('d_l').value);
  d.getElementById('d_p').value='60';d.getElementById('d_p').dispatchEvent(new w.Event('input'));
  ok(d.getElementById('d_c').value==='292.20','...and then the total follows: '+d.getElementById('d_c').value);
+ {const H=fs.readFileSync(path.join(dir,'hist.html'),'utf8');ok(H.includes("'readings: '+fr+' L before, '+(fr+ad)+' L after: +'+ad+' L'")&&!H.includes("L = ('+to"),'the list says what the sensor saw in words, not as a sum (v1.3.238)')}
  process.exit(fails?1:0)})();

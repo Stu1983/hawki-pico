@@ -1225,7 +1225,7 @@ function renderDeliveries(){const f=$('fills');f.textContent='';const list=deliv
   const mk=(cls,txt)=>{const d=document.createElement('div');if(cls)d.className=cls;if(txt!=null)d.textContent=txt;return d};
   const top=mk('row'),b=document.createElement('b'),l=litresOf(x);b.textContent=l==null?'–':'+'+L0(l);
   const tn=T.all?(S.tanks.find(t=>t.mac===x.mac)||{}).name:null;top.append(mk('',fmtDY(x.t)+(r&&r.supplier?' · '+r.supplier:'')),b);row.append(top);if(tn)row.append(mk('mut',tn));
-  if(x.f){const fr=Math.round(x.f.from),to=Math.round(x.f.to);const s1=mk('mut sum','sensor saw '+fr+' L → '+to+' L = ('+to+' − '+fr+') = '+(to-fr)+' L');row.append(s1)}
+  if(x.f){const fr=Math.round(x.f.from),ad=Math.round(x.f.add);const s1=mk('mut sum','readings: '+fr+' L before, '+(fr+ad)+' L after: +'+ad+' L');row.append(s1)}  /* (the rise rounded once, so it is the +N at the top when there is no receipt: 500.4 -> 1000.6 read 500 -> 1001 = +501 under +500, Codex) */
   const bits=[];if(r&&r.litres!=null&&x.f)bits.push(L0(r.litres)+' on the receipt');
   const p=pplOf(x),tot=totalOf(x);if(tot!=null)bits.push(gbp(tot));if(p!=null)bits.push(p.toFixed(1)+'p/L');
   if(r&&r.note)bits.push(r.note);if(tot==null)bits.push('add the price with Edit');

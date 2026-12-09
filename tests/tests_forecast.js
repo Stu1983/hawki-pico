@@ -424,4 +424,8 @@ rawOff();
  const r1=await run({100:2},{},'b1'),r2=await run({100:2},{100:5},'b2'),r3=await run({},{100:5},'b3');
  ok(r1&&r1.boiler[100]===2&&r1.tado===null,'the burner\'s hours alone: passed on (tado null), so they can stand in before the tank monitor');
  ok(r2&&r2.tado[100]===5,'both: as before');ok(r3===null,'tado alone: nothing (no stand-ins, no blend without the burner)');
+ {const T0=1796000000,F=L=>ctx.analyse(L.map((v,i)=>[T0+i*3600,v]),{now:T0+10*3600}).fills;
+  ok(F([500,700,700,400,400]).length===0&&F([500,700,700,500,500]).length===0,'a rise that falls back within hours is no delivery: never one of -100 L or 0 L (Codex v1.3.238)');
+  const f=F([500,1000,1000,1000,1000]);ok(f.length===1&&f[0].add===500,'a real one still is: '+JSON.stringify(f));
+  const a=ctx.analyse([500,700,700,400,400,390,380].map((v,i)=>[T0+i*3600,v]),{now:T0+10*3600});ok(a.fills.length===0,'...and nothing added back to the use for it')}
  process.exit(fails?1:0)})();

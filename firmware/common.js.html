@@ -222,8 +222,9 @@ function analyse(pts,o){
    const bw=near(i-1,0,-1),before=med(bw.length?bw.slice(0,3):[L[i-1]]),after=near(i,0,1);
    if(L[i]-before>REFILL_L&&med(after)-before>REFILL_L&&(L[i]-before>30||after.length>=3)){  /* (under 30 L, a jerry can say: only once 2 more readings within 6 h confirm it, so a single misread, or the newest reading alone, is never a delivery) */
     const later=near(i+1,0,1),amt=med(later.length?later:after)-before;
+    if(amt>REFILL_L){  /* (sized on the later readings it can come out a fall: 500, 700, 700, 400 L gave a delivery of -100 L, which also added 100 L back to the use; a rise that falls back to REFILL_L or less within hours is not counted as a delivery (a misread, or one too small to tell from use, as any under REFILL_L), left to the never-rising day line, Codex v1.3.238) */
     out.fills.push({t:pts[i][0],add:amt,from:before,to:before+amt});off-=amt;
-    const skip=Math.max(1,after.length);for(let j=i;j<Math.min(n,i+skip);j++)adj[j]=L[j]+off;i+=skip;continue}}
+    const skip=Math.max(1,after.length);for(let j=i;j<Math.min(n,i+skip);j++)adj[j]=L[j]+off;i+=skip;continue}}}
   i++}
  // adj = oil that would be left if nothing had been delivered. The level through it: one straight line a day, joined
  // at the midnights, never rising (dayFit(), which says why), so a day's figure is the fall of that day's line: every
