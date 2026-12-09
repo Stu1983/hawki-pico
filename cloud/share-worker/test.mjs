@@ -283,9 +283,10 @@ globalThis.fetch = realFetch;
   ok(r.status === 200 && JSON.stringify(await r.json()) === '{}', 'boost groups in a backup: none, quietly (no 404)');
   { const {inject} = await import('./src/share.js'), h = inject('<html><head></head><body><div id="roomList"><h2>Boost</h2><div class="card"><div id="bstL"></div></div><h2>Rooms</h2><div class="card" id="rl"></div></div></body></html>', SID, {at: T, fw: '1.3.240', files: {}}, {});
     let JS = null; try { JS = createRequire(import.meta.url)('jsdom'); } catch (e) {}
-    if (JS) { const w = new JS.JSDOM(h, {runScripts: 'dangerously', url: 'https://share.test/v/' + SID + '/heating'}).window; await new Promise(r => setTimeout(r, 50));
+    const ERRS = [];  // (a window with fetch, as every browser has: without it the read-only layer stopped at its first line)
+    if (JS) { const w = new JS.JSDOM(h, {runScripts: 'dangerously', url: 'https://share.test/v/' + SID + '/heating', beforeParse(w) { w.fetch = async () => new Response('{}'); w.onerror = e => ERRS.push(String(e)); }}).window; await new Promise(r => setTimeout(r, 50));
       const d = w.document, c = d.getElementById('bstL').closest('.card');
-      ok(c.style.display === 'none' && c.previousElementSibling.style.display === 'none' && d.getElementById('rl').style.display === '' && d.querySelectorAll('h2')[1].style.display === '', 'the Boost heading and card hidden by the script too (no :has), nothing else'); }
+      ok(c.style.display === 'none' && c.previousElementSibling.style.display === 'none' && d.getElementById('rl').style.display === '' && d.querySelectorAll('h2')[1].style.display === '', 'the Boost heading and card hidden by the script too (no :has), nothing else'); ok(!ERRS.length, '...and no script error on the way (' + ERRS.join(' ; ').slice(0, 120) + ')'); }
     else ok(h.includes("getElementById('bstL')"), 'the :has-free fallback is in the page'); }
   r = await call('PUT', '/u/' + SID + '/rooms', R1, {'X-Key': K1, 'Content-Length': String(5e6)});
   ok(r.status === 429 || r.status === 413, 'too large or too soon: refused'); }

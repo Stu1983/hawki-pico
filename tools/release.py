@@ -220,7 +220,8 @@ def js_args(name, src):
 def js_tests():
     """Every tests/test*.js. Those that need jsdom (a page drawn) run when HAWKI_JSDOM names a node_modules holding it;
     without it they are listed as skipped, not quietly passed. A failure: a non-zero exit or a FAIL line (some of the
-    older tests only print theirs). Until v1.3.244 eleven were named here one by one and the rest never ran in a release."""
+    older tests only print theirs). Until v1.3.244 eleven were named here one by one and the rest never ran in a release. And the online backup's
+    server test (cloud/share-worker/test.mjs)."""
     jsd = os.environ.get('HAWKI_JSDOM')
     env = dict(os.environ, TZ='Europe/London')
     if jsd:
@@ -238,6 +239,14 @@ def js_tests():
         fails = [l for l in (r.stdout + r.stderr).split('\n') if l.startswith('FAIL')]
         if r.returncode or fails:
             bad.append('%s (exit %s): %s' % (t, r.returncode, ' | '.join(fails[:3]) or (r.stderr or r.stdout)[-300:]))
+    # the online backup's server: it draws these very pages (the backup's own version of them) for a backup's
+    # viewers, so a page change can break the backup view without any page test noticing (with HAWKI_JSDOM, drawn)
+    w = os.path.join(ROOT, 'cloud', 'share-worker', 'test.mjs')
+    if os.path.exists(w):
+        r = subprocess.run(['node', w], env=env, cwd=os.path.dirname(w), capture_output=True, text=True, timeout=900)
+        fails = [l for l in (r.stdout + r.stderr).split('\n') if l.startswith('FAIL')]
+        if r.returncode or fails:
+            bad.append('share-worker/test.mjs (exit %s): %s' % (r.returncode, ' | '.join(fails[:3]) or (r.stderr or r.stdout)[-300:]))
     if skipped:
         print('JS tests skipped (no HAWKI_JSDOM): ' + ', '.join(skipped))
     if bad:
