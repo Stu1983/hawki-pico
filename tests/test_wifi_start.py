@@ -17,7 +17,7 @@ def ok(c, m):
 
 
 clock, status = [100], [1]
-g = {'json': json, 'open': open, 'installing': [False], 'mono_s': lambda: clock[0], 'BOOT': 257, 'VERSION': '1.3.141', 'print': lambda *a: None,
+g = {'binascii': __import__('binascii'), 'json': json, 'open': open, 'installing': [False], 'mono_s': lambda: clock[0], 'BOOT': 257, 'VERSION': '1.3.141', 'print': lambda *a: None,
      'wlan': type('w', (), {'status': staticmethod(lambda: status[0])})}
 exec(compile(ast.Module([n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in names
                          or isinstance(n, ast.Assign) and any(getattr(t, 'id', '') in names for t in n.targets)], []), 'core.py', 'exec'), g)
@@ -64,8 +64,8 @@ for k in range(1, 31):
     if k == 12:
         second = json.load(open(g['WIFI_FILE']))
         os.remove(g['WIFI_FILE'])
-ok(first['tries'] == 4 and len(first['log']) == 4 and first['boot'] == 257 and first['v'] == '1.3.141' and first['log'][0] == [120, 7, 2, -61, -1],
-   'the 4th failed try: the spell so far kept in %s (when, networks heard, ours among them, the signal of the one tried, status)' % g['WIFI_FILE'])
+ok(first['tries'] == 4 and len(first['log']) == 4 and first['boot'] == 257 and first['v'] == '1.3.141' and first['log'][0] == [120, 7, 2, -61, -1, '78'] and first['log'][2][5] is None,
+   'the 4th failed try: the spell so far kept in %s (when, networks heard, ours among them, the signal of the one tried, status, then the access point tried (v1.3.228: its address\'s last 6, None for anytus)' % g['WIFI_FILE'])
 ok(second['tries'] == 12 and len(second['log']) == 12 and not os.path.exists(g['WIFI_FILE']), 'the 12th: again; never after (30 tries: two writes)')
 ok(len(g['wifi_dbg']) == 12 and g['wifi_dbg'][-1][0] == clock[0] and g['wifi_dbg'][-1][3] is None, 'the last 12 tries are held, no more')
 ok(g['wifi_said']() == ' (30 tries; the last: 7 networks heard, 2 of them this network, status 1)', 'in words for the update check: %s' % g['wifi_said']())

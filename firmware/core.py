@@ -1246,7 +1246,8 @@ WIFI_RST_TRIES = (9, 27, 81, 400)  # (~3, 10, 30 minutes, then every 2.4 hours: 
 WIFI_QUIET_S = 300  # (long enough to type a Wi-Fi password in)
 req_s = [None]  # mono_s() of the last request answered (handle)
 wifi_dbg = []  # this spell's failed tries, the last 12: (mono_s, networks heard (-1: the scan failed), ours among them,
-#                the signal of the one tried or None, wlan.status() after the wait)
+#                the signal of the one tried or None, wlan.status() after the wait, its address's last 6 or None:
+#                v1.3.228; wifi_broke's rows have the first five)
 wifi_up_once = [False]
 wifi_kept = [0]  # the count of tries WIFI_FILE was last written at (0: not this spell)
 wifi_rst_prev = [None]  # the note the last start left if it restarted for this (read where the start's notes are: boot_why)
@@ -1257,7 +1258,11 @@ def wifi_fail(heard, ours, hit):
         st = wlan.status()
     except Exception:
         st = None
-    wifi_dbg.append((mono_s(), heard, ours, hit[0] if hit else None, st))
+    try:  # (which access point the try went to, its address's last 6: 2026-12-09, each failed first try had gone to
+        ap = binascii.hexlify(hit[2]).decode()[-6:] if hit else None  # the strongest point, 10 dB over the one kept)
+    except Exception:
+        ap = None
+    wifi_dbg.append((mono_s(), heard, ours, hit[0] if hit else None, st, ap))
     if len(wifi_dbg) > 12:
         del wifi_dbg[0]
     if wifi_try[0] in (4, 12) and wifi_kept[0] != wifi_try[0]:  # (twice a spell at most: the flash isn't written at
