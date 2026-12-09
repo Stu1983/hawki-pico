@@ -9,7 +9,7 @@ import ast, json, os, subprocess, time, types
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 src = open(os.path.join(ROOT, 'firmware', 'core.py')).read()
 tree = ast.parse(src)
-names = ('forecasts', 'fc_saved', 'FC_FILE', 'num', 'set_forecast', 'fc_save', 'fc_parse', '_fc_spare', '_fc_fill', '_set_forecast', 'FC_DAYS', 'order_by', 'REFILL_L', '_level_now', 'MODES', 'mode_of', 'reserve_of', 'active_tanks', 'order_by_iso', '_ob')
+names = ('forecasts', 'fc_saved', 'fc_dirty', 'FC_FILE', 'num', 'set_forecast', 'fc_save', 'fc_parse', '_fc_spare', '_fc_fill', '_set_forecast', 'FC_DAYS', 'order_by', 'REFILL_L', '_level_now', 'MODES', 'mode_of', 'reserve_of', 'active_tanks', 'order_by_iso', '_ob')
 fails = 0
 
 
@@ -84,6 +84,7 @@ for label, b in (('an unknown tank', dict(good, mac='aa:aa:aa:aa:aa:aa')), ('a t
         ok(False, 'refused: ' + label)
     except (ValueError, KeyError, TypeError):
         ok(True, 'refused: ' + label)
+g['forecasts'].clear()  # (the scenarios above ran at later times)
 g['set_forecast'](good)
 f = g['forecasts'][M]
 # v1.3.220: only this version's page. A dashboard left open on a phone since before an update kept posting the old code's
@@ -96,6 +97,14 @@ for label, b in (('a page from before v1.3.220 (no version)', {k: v for k, v in 
     except ValueError as ex:
         ok('another version' in str(ex) and g['forecasts'][M] is f and f['cum'][0] == 5.0,
            'refused: %s, and this version\'s forecast kept (%s)' % (label, ex))
+try:  # v1.3.222: from older readings than the one held (a phone whose history hadn't caught up): never replaces it (Codex)
+    g['set_forecast'](dict(good, t0=good['t0'] - 600, cum=[1.0] * 400))
+    ok(False, 'refused: a forecast from older readings')
+except ValueError as ex:
+    ok('older' in str(ex) and g['forecasts'][M] is f, 'refused: a forecast from older readings than the one held, which is kept (%s)' % ex)
+g['set_forecast'](dict(good, cum=[5.0 * (i + 1) for i in range(400)]))
+f = g['forecasts'][M]
+ok(f['t0'] == good['t0'], '...the same readings again: taken (a second phone, or the next refresh)')
 ok(type(f['t0']) is int and 'reserve' not in f, 'kept with an int time; the posted reorder level is never used (the Pico\'s own)')
 ok(g['order_by'](f, 150, clock[0], 200) == clock[0], 'already at or below the reorder level: today')
 ok(g['order_by'](f, 99999, clock[0], 200) is None, 'not within 400 days: no date')

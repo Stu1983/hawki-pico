@@ -1711,6 +1711,12 @@ def save_pending():
     # write queued readings now, a planned restart is coming (the recorder only gets to them every 10 s, and after
     # the restart the same reading is only a baseline: that hour would be missing)
     save_clk()
+    try:  # (the newest forecast, not the one written up to an hour ago: HA's date stays where it was. Any error here,
+        if fc_dirty[0]:  # the readings below are written all the same: Codex)
+            fc_save()
+            fc_dirty[0] = False
+    except Exception as ex:
+        print('fc save err', ex)
     while pending:
         mac, t, lvl = pending.pop(0)
         if t >= 1700000000 and mac in cfg['tanks']:
@@ -2070,7 +2076,10 @@ FC_FILE = 'fc.json'
 forecasts = {}  # 'all' or a tank's mac -> {'t0', 'cur' (the dashboard's start level), 'cum': [...], 'at'}
 _fc_spare = [None]  # a float array no forecast uses any more, for fc_parse to fill (v1.3.161)
 FC_DAYS = 400  # (the running totals the dashboard sends: common.js fcBody)
-fc_saved = [0]  # mono_s() of the last save (at most hourly: the dashboard sends every 10 minutes while open)
+fc_saved = [-86400]  # mono_s() of the last save (at most hourly: the dashboard sends every 10 minutes while open). Not 0:
+# mono_s() counts from the start, so nothing was saved in a start's first hour, and a restart in it brought back an older
+# forecast (2026-12-09: HA's order date 30 Dec -> 2 Jan after each restart, the one saved at 22:59 from a stale page)
+fc_dirty = [False]  # a forecast taken but not written yet: written by save_pending() before any planned restart
 
 
 def load_forecasts():
@@ -2183,14 +2192,18 @@ def _set_forecast(b):
     # someone on the Wi-Fi can't set it)
     cur = num(b['cur'], 0, 1000000)
     old = forecasts.get(key)
+    if old and t0 < old['t0']:  # (from older readings than the one held - a phone whose history hadn't caught up, a post
+        raise ValueError('older than the forecast held')  # held up - never replaces it: Codex, v1.3.222)
     forecasts[key] = {'t0': t0, 'cur': cur, 'cum': cum, 'at': int(now)}
     if old and isinstance(old.get('cum'), array.array) and not any(f['cum'] is old['cum'] for f in forecasts.values()):
         _fc_spare[0] = old['cum']  # (the one it replaced: the next forecast is read into it)
     if key == 'all':  # (which tanks it covers: switch one off or delete it, and it no longer applies)
         forecasts[key]['tanks'] = active_tanks()
+    fc_dirty[0] = True  # (until written: a save that fails leaves it for save_pending, Codex)
     if new or mono_s() - fc_saved[0] > 3600:
         fc_save()
         fc_saved[0] = mono_s()
+        fc_dirty[0] = False
 
 
 def fc_save():

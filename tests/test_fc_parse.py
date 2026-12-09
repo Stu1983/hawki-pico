@@ -6,7 +6,7 @@ import array, ast, json, os, tempfile, time, types
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 src = open(os.path.join(ROOT, 'firmware', 'core.py')).read()
 tree = ast.parse(src)
-names = ('forecasts', 'fc_saved', 'FC_FILE', 'num', 'fc_parse', 'set_forecast', '_fc_spare', '_fc_fill', '_set_forecast', 'FC_DAYS', 'fc_save', 'load_forecasts', 'MODES', 'mode_of',
+names = ('forecasts', 'fc_saved', 'fc_dirty', 'save_pending', 'FC_FILE', 'num', 'fc_parse', 'set_forecast', '_fc_spare', '_fc_fill', '_set_forecast', 'FC_DAYS', 'fc_save', 'load_forecasts', 'MODES', 'mode_of',
          'active_tanks', 'order_by')
 fails = 0
 
@@ -21,7 +21,7 @@ M = 'c0:04:56:c4:0c:71'
 now = 1796604645
 mono = [0]
 V = '9.9.9'  # (the Pico's version in these tests: the dashboard's forecast carries the version it was loaded from)
-g = {'VERSION': V, 'time': types.SimpleNamespace(time=lambda: now), 'json': json, 'os': os, 'array': array, 'cfg': {'tanks': {M: {}}},
+g = {'phased': lambda k, is_async=False: (lambda fn: fn), 'VERSION': V, 'time': types.SimpleNamespace(time=lambda: now), 'json': json, 'os': os, 'array': array, 'cfg': {'tanks': {M: {}}},
      'mono_s': lambda: mono[0], 'load_json': lambda n, bad: json.load(open(n))}
 exec(compile(ast.Module([n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in names
                          or isinstance(n, ast.Assign) and any(getattr(t, 'id', '') in names for t in n.targets)], []),
@@ -66,6 +66,7 @@ for why, bb in (('401 totals', json.dumps({'v': V, 'mac': M, 't0': now, 'cur': 1
 ok(not g['forecasts'], 'nothing kept from any refused one')
 
 ok(len(list(range(400))) == 400 and g['set_forecast'](json.dumps({'v': V, 'mac': M, 't0': now, 'cur': 1, 'cum': list(range(400))}).encode()) is None, 'exactly 400 taken')
+g['forecasts'].clear()  # (the one above is for now; this one from an hour before: taken only with nothing newer held, v1.3.222)
 g['set_forecast'](body)  # (bytes: as webreq now passes it)
 f = g['forecasts'][M]
 ok(isinstance(f['cum'], array.array) and f['cur'] == 351.49 and f['at'] == now, 'set_forecast keeps the array')
@@ -116,5 +117,38 @@ ok(g['_fc_spare'][0] is not first, 'an array another forecast still uses is neve
 g['forecasts'].clear()
 wr = open(os.path.join(ROOT, 'firmware', 'webreq.py')).read()
 ok('set_forecast(body)' in wr and 'set_forecast(json.loads(body))' not in wr, 'webreq passes the bytes, not json.loads of them')
+# v1.3.222: a start's first forecast written at once; a later one before any planned restart (save_pending), so the
+# next start brings back the newest, not one from up to an hour before (HA's order date jumped 30 Dec -> 2 Jan after
+# each restart on 2026-12-08/09: the forecast it brought back was a stale page's, saved at 22:59)
+g.update(save_clk=lambda: None, pending=[], pending_unset=[], fc_saved=[-86400], fc_dirty=[False])
+exec(compile(ast.Module([n for n in tree.body if isinstance(n, ast.Assign) and any(getattr(t, 'id', '') in ('fc_saved', 'fc_dirty') for t in n.targets)], []), 'core.py', 'exec'), g)
+ok(g['fc_saved'] == [-86400] and g['fc_dirty'] == [False], 'core starts with no save counted against the first hour')
+g['forecasts'][M] = {'t0': now - 7200, 'cur': 310.0, 'cum': array.array('f', [1.0] * 400), 'at': now - 7200}  # (brought back at the start: not a new tank)
+mono[0] = 5
+def post(cur):
+    g['set_forecast'](json.dumps({'v': V, 'mac': M, 't0': now - 60, 'cur': cur, 'cum': [float(i + 1) for i in range(400)]}).encode())
+post(300.5)
+ok(json.load(open('fc.json'))[M]['cur'] == 300.5 and not g['fc_dirty'][0], "a start's first forecast is written at once, though the tank had one already")
+mono[0] = 605
+post(290.25)
+ok(json.load(open('fc.json'))[M]['cur'] == 300.5 and g['fc_dirty'][0], '...one 10 minutes later is kept, not written yet (at most hourly)')
+g['save_pending']()
+ok(json.load(open('fc.json'))[M]['cur'] == 290.25 and not g['fc_dirty'][0], '...and written before a planned restart (save_pending)')
+g['forecasts'].clear()
+g['load_forecasts']()
+ok(g['forecasts'][M]['cur'] == 290.25, 'the next start brings back the newest forecast (%s)' % g['forecasts'][M]['cur'])
+g['save_pending']()
+ok(not g['fc_dirty'][0], 'nothing new: save_pending writes nothing more')
+real_save = g['fc_save']
+g['fc_save'] = lambda: (_ for _ in ()).throw(OSError(28))
+g['fc_saved'][0] = -86400
+try:
+    post(280.0)
+except OSError:
+    pass
+g['fc_save'] = real_save
+ok(g['forecasts'][M]['cur'] == 280.0 and g['fc_dirty'][0], 'a save that fails (flash full): kept as not yet written (Codex)')
+g['save_pending']()
+ok(json.load(open('fc.json'))[M]['cur'] == 280.0 and not g['fc_dirty'][0], '...and written before the next planned restart')
 print('all passed' if not fails else '%d failed' % fails)
 raise SystemExit(1 if fails else 0)
