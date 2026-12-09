@@ -4,7 +4,7 @@ came about on the Pico), later each time, and not under somebody using its pages
 import ast, asyncio, json, os, sys, tempfile, types, binascii
 src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'firmware', 'core.py')).read()
 tree = ast.parse(src)
-names = ('wifi_keeper', 'WIFI_SLOW_MS', 'WIFI_SLOW_RST', 'wifi_slow_n', 'wifi_slow', 'wifi_keeper_run', 'wifi_err', 'wifi_restart_check', 'wifi_broke', 'wifi_stuck_due', 'wifi_stuck_check', 'WIFI_STUCK_S', 'WIFI_FILE', 'WIFI_RST_TRIES', 'WIFI_QUIET_S', 'req_s', 'wifi_dbg', 'wifi_up_once', 'wifi_rst_prev', 'wifi_kept', 'wifi_fail', 'wifi_keep', 'wifi_said',
+names = ('wifi_at', 'wifi_beat', 'wifi_stall_due', 'WIFI_STALL_S', 'wifi_keeper', 'WIFI_SLOW_MS', 'WIFI_SLOW_RST', 'wifi_slow_n', 'wifi_slow', 'wifi_keeper_run', 'wifi_err', 'wifi_restart_check', 'wifi_broke', 'wifi_stuck_due', 'wifi_stuck_check', 'WIFI_STUCK_S', 'WIFI_FILE', 'WIFI_RST_TRIES', 'WIFI_QUIET_S', 'req_s', 'wifi_dbg', 'wifi_up_once', 'wifi_rst_prev', 'wifi_kept', 'wifi_fail', 'wifi_keep', 'wifi_said',
          'wifi_restart_due', 'wifi_try', 'wifi_joined', 'wifi_rst_blocked', 'wifi_rst_n', 'wifi_rst_next', 'note_seen', 'wifi_seen', 'SEEN_S', 'aps_of', 'best_ap', 'STICK_DB', 'pick_ap', 'keep_ap',
          'keeper_hit', 'join_wifi', 'joining', 'join', 'ap_hold', 'ap_channel', 'ap_on', 'boot_grace_over', 'leave_note', 'AP_NAME', 'AP_PASSWORD', 'setup_restart_ok', 'wifi_round', 'wifi_round_check', 'wifi_round_due', 'WIFI_ROUND_S')
 
@@ -139,7 +139,9 @@ for _ in range(50):
     g9['wifi_restart_check']('broke')
 ok(writes == [], 'the note that spaces the restarts cannot be written: no restart, and the record is not written at every try either (Codex)')
 ks = src[src.index('async def wifi_keeper():'):src.index('async def wifi_keeper_run():')]
-ok('except Exception as ex:' in ks and 'wifi_broke(ex)' in ks and 'await asyncio.sleep(10)' in ks and 'BaseException' not in ks, 'the keeper: every error caught here (not left to the task restarter and its growing waits)')
+kb = ks[ks.index('except BaseException'):ks.index('await asyncio.sleep(10)')] if 'except BaseException' in ks else ''
+ok('except Exception as ex:' in ks and 'wifi_broke(ex)' in ks and 'await asyncio.sleep(10)' in ks and ks.index('except Exception') < ks.index('except BaseException')
+   and kb.rstrip().endswith('raise') and kb.count('wifi_err[0] =') == 1, 'the keeper: every error caught here (not left to the task restarter and its growing waits)')
 
 # a radio that answers, but takes many seconds over every call (2026-12-06, on record: 2 tries in 20 minutes, no error)
 r = drive(lambda t, ap: [HOME], slow=lambda t: 30)
@@ -181,11 +183,11 @@ class Stop(BaseException):
     pass
 
 
-def stuck_check(up, tries=0, blocked=False, joining=False, note_ok=True):
+def stuck_check(up, tries=0, blocked=False, joining=False, note_ok=True, still=0, prev=None):
     os.chdir(tempfile.mkdtemp())
     g2 = dict(g)
-    exec(compile(ast.Module([n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name in ('wifi_stuck_check', 'wifi_stuck_due', 'wifi_keep', 'wifi_rst_n', 'wifi_rst_next')], []), 'core.py', 'exec'), g2)
-    g2.update(mono_s=lambda: up, wifi_try=[tries], wifi_up_once=[False], req_s=[None], wifi_rst_prev=[None], wifi_dbg=[], wifi_err=[None, 0],
+    exec(compile(ast.Module([n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name in ('wifi_stuck_check', 'wifi_stuck_due', 'wifi_stall_due', 'wifi_keep', 'wifi_rst_n', 'wifi_rst_next')], []), 'core.py', 'exec'), g2)
+    g2.update(mono_s=lambda: up, wifi_try=[tries], wifi_up_once=[False], req_s=[None], wifi_rst_prev=[prev], wifi_beat=[up - still, 3], wifi_dbg=[], wifi_err=[None, 0],
               wifi_rst_blocked=lambda: blocked, joining=lambda: joining, restart=lambda: (_ for _ in ()).throw(Stop()),
               leave_note=(g['leave_note'] if note_ok else lambda *a: False))
     try:
@@ -195,6 +197,16 @@ def stuck_check(up, tries=0, blocked=False, joining=False, note_ok=True):
     return None, os.listdir('.')
 
 
+# v1.3.224: the keeper not moving for WIFI_STALL_S (2026-12-09 boot 679: try 2 counted, then 19 minutes of nothing)
+r = stuck_check(200, tries=2, still=130)
+ok(r == ('restart', {'boot': 5, 'tries': 2, 'n': 1}, 'stalled'), 'the keeper still for 130 s, never on the Wi-Fi: restarted, the note left, the record says why %s' % (r,))
+wj = json.load(open('wifi.json'))
+ok(wj.get('step') == 3 and wj.get('still') == 130, '...the step it stopped at and for how long on record (%s, %s)' % (wj.get('step'), wj.get('still')))
+ok(stuck_check(200, tries=2, still=100)[0] is None, '...not after 100 s (every step of a try moves it within seconds)')
+ok(stuck_check(200, still=130, blocked=True)[0] is None and stuck_check(200, still=130, joining=True)[0] is None
+   and stuck_check(200, still=130, prev={'n': 3})[0] is None, '...not during an install, the setup screen joining, nor after WIFI_SLOW_RST restarts in a row (the 20-minute rule after that)')
+r = stuck_check(1300, still=1300, prev={'n': 3})
+ok(r[0] == 'restart' and r[2] == 'stuck', '...and that 20-minute rule still there behind it (%s)' % (r,))
 r = stuck_check(1300)
 ok(r == ('restart', {'boot': 5, 'tries': 0, 'n': 1}, 'stuck'), 'the main loop\'s check, 21 minutes up with nothing tried: the record kept, the note left, a restart %s' % (r,))
 ok(stuck_check(600)[0] is None and stuck_check(1300, tries=40)[0] is None, '...not at 10 minutes, not with a keeper that is trying')

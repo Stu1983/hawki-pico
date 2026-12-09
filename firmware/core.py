@@ -1296,7 +1296,7 @@ def wifi_rst_blocked():
 def wifi_keep(why=None):
     try:
         with open(WIFI_FILE, 'w') as f:
-            json.dump({'boot': BOOT, 'v': VERSION, 'tries': wifi_try[0], 'up_once': wifi_up_once[0], 'why': why, 'n': wifi_rst_n(), 'err': wifi_err[0], 'errs': wifi_err[1], 'slow': wifi_slow_n[0], 'log': wifi_dbg}, f)
+            json.dump({'boot': BOOT, 'v': VERSION, 'tries': wifi_try[0], 'up_once': wifi_up_once[0], 'why': why, 'n': wifi_rst_n(), 'err': wifi_err[0], 'errs': wifi_err[1], 'slow': wifi_slow_n[0], 'step': wifi_beat[1], 'still': mono_s() - wifi_beat[0], 'log': wifi_dbg}, f)
     except Exception as ex:
         print('wifi note', ex)
 
@@ -1341,9 +1341,27 @@ WIFI_STUCK_S = 1200
 WIFI_SLOW_MS = 20000  # (in one try, the 20 looks at the radio, whether it is on and the light, take a few ms together)
 WIFI_SLOW_RST = 3  # (restarts in a row for it at most: after that the slower rules, WIFI_RST_TRIES and WIFI_STUCK_S)
 wifi_slow_n = [0]  # tries in a row that took over WIFI_SLOW_S
+WIFI_STALL_S = 120  # (the keeper not moving at all this long, never on the Wi-Fi this start: wifi_stall_due)
+wifi_beat = [0, 0]  # mono_s() the keeper last moved, and the step it was at then (wifi_at; kept with a restart's record)
 WIFI_ROUND_S = 60  # (seconds inside the radio's calls in one try: scan ~2 s, the rest a few ms)
 wifi_round = [None]  # ms spent inside the radio's calls in the try under way (no awaits in them: another task holding
                      # the loop up is never counted); None between tries
+
+
+def wifi_at(step):
+    # (the keeper moving: 1 a try begun, 2 its scan, 3 its join, 4 each look, 5 the try over, 6 the wait between tries,
+    # 7 on the Wi-Fi)
+    wifi_beat[0] = mono_s()
+    wifi_beat[1] = step
+
+
+def wifi_stall_due(still, up_once, has_ssid, idle):
+    """The keeper not moving for WIFI_STALL_S on a start never yet on the Wi-Fi. 2026-12-09 boot 679 (v1.3.223, a test
+    restart): the first join ended status -1, the second try was counted and then nothing for 19 minutes, the main loop
+    turning, no radio call long (no watchdog, no 'slow try'): only the 20-minute stuck rule restarted it, as on 12-07
+    (boot 506). Every step of a try moves it within seconds (scan and join are held to WIFI_ROUND_S), so two minutes
+    still is a keeper that has stopped: restarted then, the step it stopped at on record."""
+    return bool(has_ssid) and not up_once and still >= WIFI_STALL_S and not (idle is not None and 0 <= idle < WIFI_QUIET_S)
 
 
 def wifi_round_due(ms, idle):
@@ -1417,6 +1435,11 @@ def wifi_stuck_due(up, up_once, tries, has_ssid, idle):
 
 def wifi_stuck_check():
     # (the main loop asks this every minute)
+    if (wifi_stall_due(mono_s() - wifi_beat[0], wifi_up_once[0], cfg.get('ssid'), None if req_s[0] is None else mono_s() - req_s[0])
+            and wifi_rst_n() < WIFI_SLOW_RST and not wifi_rst_blocked() and not joining()):
+        if leave_note('wifi.rst', {'boot': BOOT, 'tries': wifi_try[0], 'n': wifi_rst_n() + 1}):
+            wifi_keep('stalled')
+            restart()
     if wifi_stuck_due(mono_s(), wifi_up_once[0], wifi_try[0], cfg.get('ssid'),
                       None if req_s[0] is None else mono_s() - req_s[0]) and not wifi_rst_blocked() and not joining():
         if leave_note('wifi.rst', {'boot': BOOT, 'tries': wifi_try[0], 'n': wifi_rst_next(wifi_rst_n(), False)}):
@@ -1433,6 +1456,12 @@ async def wifi_keeper():
             print('wifi keeper', repr(ex))
             wifi_round[0] = None  # (that try is over: wifi_broke counts it)
             wifi_broke(ex)
+        except BaseException as ex:  # (not an Exception: keep() can't start it again - on record for the stall rule's
+            try:  # restart, wifi_keep, which says how it ended; the text failing, no memory: still the same one raised)
+                wifi_err[0] = ('ended: ' + repr(ex))[:80]
+            except Exception:
+                pass
+            raise
         await asyncio.sleep(10)
 
 
@@ -1441,7 +1470,7 @@ async def wifi_keeper_run():
     wlan.config(pm=0xa11140)  # power-save off: steadier for BLE coexistence + HTTP
     net_apply()
     while True:
-        mono_s()
+        wifi_at(1)
         if joining():
             await try_join(join[0])
         if cfg.get('ssid') and not wlan.isconnected():
@@ -1452,6 +1481,7 @@ async def wifi_keeper_run():
             try:
                 wlan.disconnect()  # (a connect still under way from the last try: never a second on top)
                 net_apply()
+                wifi_at(2)
                 ph_on(2)
                 try:
                     nets = wlan.scan()  # (~2 s: which of its access points is nearest, before every join)
@@ -1464,6 +1494,7 @@ async def wifi_keeper_run():
                     print('scan err', ex)
                 ph_off(2)
                 wifi_try[0] += 1
+                wifi_at(3)
                 if wifi_try[0] % 3 == 0:  # (every third try: any access point, in case the nearest one is the trouble)
                     keeper_hit[:] = [None, True]
                     join_wifi(cfg['ssid'], cfg.get('pw', ''), None)
@@ -1474,6 +1505,7 @@ async def wifi_keeper_run():
                 print('wifi err', ex)
             wifi_round[0] += time.ticks_diff(time.ticks_ms(), t_c)  # (disconnect, scan, join: no await among them)
             for _ in range(20):
+                wifi_at(4)
                 if joining():
                     break  # (the setup screen's network goes first; try_join drops this attempt)
                 t_r = time.ticks_ms()
@@ -1498,6 +1530,7 @@ async def wifi_keeper_run():
                 if wifi_round[0] is not None:
                     wifi_round[0] += d_r
                 await asyncio.sleep(0.5)
+            wifi_at(5)
             if not wlan.isconnected() and not joining():
                 wifi_fail(heard, ours, keeper_hit[0])
                 if ms <= WIFI_SLOW_MS:
@@ -1508,6 +1541,7 @@ async def wifi_keeper_run():
         if join[0] and join[0]['state'] == 'ok' and (not wlan.isconnected() or mono_s() >= ap_hold[0]):
             join[0] = None  # (that setup is over: never shown again as "connected" later)
         if wlan.isconnected():
+            wifi_at(7)
             wifi_round[0] = None
             led.value(1)
             wifi_joined()  # (however late the join came: it worked)
@@ -1537,6 +1571,7 @@ async def wifi_keeper_run():
                 wifi_round_check()  # (here too: the main loop can't look while a call holds everything up)
             wifi_round[0] = None  # (the try and what follows it done: the wait before the next is no try)
         for _ in range(20):
+            wifi_at(6)
             if joining():
                 break
             await asyncio.sleep(0.5)

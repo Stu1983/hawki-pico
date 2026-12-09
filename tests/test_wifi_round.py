@@ -6,7 +6,7 @@ import ast, asyncio, json, os, sys, tempfile, types, binascii
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'firmware', 'core.py')).read()
 tree = ast.parse(src)
-names = ('wifi_keeper', 'WIFI_SLOW_MS', 'WIFI_SLOW_RST', 'wifi_slow_n', 'wifi_slow', 'wifi_keeper_run', 'wifi_err', 'wifi_restart_check', 'wifi_broke', 'wifi_stuck_due', 'wifi_stuck_check', 'WIFI_STUCK_S', 'WIFI_FILE', 'WIFI_RST_TRIES', 'WIFI_QUIET_S', 'req_s', 'wifi_dbg', 'wifi_up_once', 'wifi_rst_prev', 'wifi_kept', 'wifi_fail', 'wifi_keep', 'wifi_said',
+names = ('wifi_at', 'wifi_beat', 'wifi_stall_due', 'WIFI_STALL_S', 'wifi_keeper', 'WIFI_SLOW_MS', 'WIFI_SLOW_RST', 'wifi_slow_n', 'wifi_slow', 'wifi_keeper_run', 'wifi_err', 'wifi_restart_check', 'wifi_broke', 'wifi_stuck_due', 'wifi_stuck_check', 'WIFI_STUCK_S', 'WIFI_FILE', 'WIFI_RST_TRIES', 'WIFI_QUIET_S', 'req_s', 'wifi_dbg', 'wifi_up_once', 'wifi_rst_prev', 'wifi_kept', 'wifi_fail', 'wifi_keep', 'wifi_said',
          'wifi_restart_due', 'wifi_try', 'wifi_joined', 'wifi_rst_blocked', 'wifi_rst_n', 'wifi_rst_next', 'note_seen', 'wifi_seen', 'SEEN_S', 'aps_of', 'best_ap', 'STICK_DB', 'pick_ap', 'keep_ap',
          'keeper_hit', 'join_wifi', 'joining', 'join', 'ap_hold', 'ap_channel', 'ap_on', 'boot_grace_over', 'leave_note', 'AP_NAME', 'AP_PASSWORD', 'setup_restart_ok',
          'WIFI_ROUND_S', 'wifi_round', 'wifi_round_due', 'wifi_round_check')
@@ -30,7 +30,7 @@ async def nocheck():
 HOME = (b'Home', b'\x01\x02\x03\x04\x05\x06', 6, -60, 5, 0)
 
 
-def drive(scan_s, prev=None, req=None, connect_at=None, most=3600, raise_at=None, blocked=False, held=0, look_s=0):
+def drive(scan_s, prev=None, req=None, connect_at=None, most=3600, raise_at=None, blocked=False, held=0, look_s=0, stall_at=None):
     """The keeper, and the main loop's minute check every 60 s of the clock between the keeper's awaits (never inside a
     call: on the Pico a call into the radio holds everything up). held: another task's seconds at every await."""
     os.chdir(tempfile.mkdtemp())
@@ -44,10 +44,17 @@ def drive(scan_s, prev=None, req=None, connect_at=None, most=3600, raise_at=None
             raise Reset('gave up')
 
     async def nap(s):
+        if stall_at is not None and clock[0] >= stall_at and g['wifi_try'][0] >= 2:
+            while True:  # (this await never comes back: the rest of the loop goes on turning)
+                tick(60)
+                nxt[0] += 60
+                g['wifi_round_check']()
+                g['wifi_stuck_check']()
         tick(s + held)
         while nxt[0] <= clock[0]:  # (the main loop's minute check: only when the keeper lets the loop go)
             nxt[0] += 60
             g['wifi_round_check']()
+            g['wifi_stuck_check']()
 
     class Wlan:
         def active(self, *a): return True
@@ -115,6 +122,13 @@ r = drive(lambda t: 2)
 ok(r[0] == 'restart' and r[4]['why'] != 'slow try', 'ordinary tries (joins failing): never this rule, the usual one after its tries (%s at %d s, %s)' % (r[0], r[1], r[4]['why']))
 r = drive(lambda t: 2, held=3, most=2000)
 ok(r[4] is None or r[4]['why'] != 'slow try', 'other tasks holding the loop 3 s at every await (Codex): never counted, never this rule (%s)' % (r[4] and r[4]['why']))
+r = drive(lambda t: 2, stall_at=20)
+ok(r[0] == 'restart' and r[4]['why'] == 'stalled' and 140 <= r[1] <= 200, 'v1.3.224: the keeper\'s await never coming back on its second try (2026-12-09 boot 679: 19 minutes): the main loop restarts it %d s in (was 20 minutes)' % r[1])
+ok(r[3] == {'boot': 5, 'tries': 2, 'n': 1} and r[4]['step'] == 4 and r[4]['still'] >= 120, '...the note spaces it out, the record says where it stopped (step %s, %s s)' % (r[4]['step'], r[4]['still']))
+r = drive(lambda t: 2, stall_at=20, connect_at=10, most=900)
+ok(r[0] == 'gave up', '...never once it has been on the Wi-Fi this start')
+r = drive(lambda t: 2, held=8, most=2000)
+ok(r[4] is None or r[4]['why'] != 'stalled', '...nor other tasks holding the loop 8 s at every await: the keeper still moves (%s)' % (r[4] and r[4]['why']))
 r = drive(lambda t: 2, connect_at=30, most=900)
 ok(r[0] == 'gave up', 'on the Wi-Fi: nothing restarts it')
 r = drive(ill, prev={'n': 3}, most=1500)

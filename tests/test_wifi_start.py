@@ -6,7 +6,7 @@ import ast, json, os, sys, tempfile
 FW = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'firmware')
 src = open(os.path.join(FW, 'core.py')).read()
 tree = ast.parse(src)
-names = ('wifi_err', 'wifi_slow_n', 'WIFI_FILE', 'WIFI_RST_TRIES', 'wifi_dbg', 'wifi_up_once', 'wifi_rst_prev', 'wifi_kept', 'wifi_fail', 'wifi_keep', 'wifi_said', 'wifi_restart_due', 'wifi_try', 'wifi_joined', 'wifi_rst_blocked', 'wifi_rst_n', 'wifi_rst_next', 'WIFI_QUIET_S', 'req_s')
+names = ('wifi_at', 'wifi_beat', 'wifi_stall_due', 'WIFI_STALL_S', 'wifi_err', 'wifi_slow_n', 'WIFI_FILE', 'WIFI_RST_TRIES', 'wifi_dbg', 'wifi_up_once', 'wifi_rst_prev', 'wifi_kept', 'wifi_fail', 'wifi_keep', 'wifi_said', 'wifi_restart_due', 'wifi_try', 'wifi_joined', 'wifi_rst_blocked', 'wifi_rst_n', 'wifi_rst_next', 'WIFI_QUIET_S', 'req_s')
 fails = 0
 
 

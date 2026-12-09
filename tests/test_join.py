@@ -51,7 +51,7 @@ async def nosleep(s):
 
 
 T = types.SimpleNamespace(ticks_ms=lambda: 0, ticks_add=lambda a, b: a + b, ticks_diff=lambda a, b: a - b, time=lambda: 1795400000)
-names = ('setup_restart_ok', 'ap_channel', 'note_seen', 'wifi_seen', 'SEEN_S', 'aps_of', 'best_ap', 'STICK_DB', 'pick_ap', 'keep_ap', 'keeper_hit', 'join_wifi', 'try_join', 'join_view', 'joining', 'join', 'ap_hold', 'handle', 'serve1', '_conn', 'KA_IDLE_MS', 'KA_MOST', 'KA_REQS', 'SEND_CHUNK', '_rd', 'CACHE_V', '_stamps', 'send', 'parse_q', 'jb', 'BadRequest', '_Req', '_Resp',
+names = ('wifi_at', 'wifi_beat', 'wifi_stall_due', 'WIFI_STALL_S', 'setup_restart_ok', 'ap_channel', 'note_seen', 'wifi_seen', 'SEEN_S', 'aps_of', 'best_ap', 'STICK_DB', 'pick_ap', 'keep_ap', 'keeper_hit', 'join_wifi', 'try_join', 'join_view', 'joining', 'join', 'ap_hold', 'handle', 'serve1', '_conn', 'KA_IDLE_MS', 'KA_MOST', 'KA_REQS', 'SEND_CHUNK', '_rd', 'CACHE_V', '_stamps', 'send', 'parse_q', 'jb', 'BadRequest', '_Req', '_Resp',
          'LOADS', 'ICON_PATHS', 'WEB_MANIFEST', 'MUTATING', 'read_body_to', 'FIRST_PIN_SECS', 'captive_to', 'wifi_joined', 'wifi_try', 'wifi_kept', 'wifi_up_once', 'wifi_dbg', 'wifi_keep', 'WIFI_FILE', 'wifi_rst_n', 'wifi_rst_prev', 'wifi_err', 'wifi_slow_n')
 saved = []
 aps = []
