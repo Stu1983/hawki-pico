@@ -89,6 +89,7 @@ const st=(t2cfg,primary)=>({tanks:[tank(A1,'Tank 1',250,{}),tank(A2,'Tank 2',t2c
   ok(answer!==null&&(want?nav>0:nav===0),want?'refused as from another version, on the dashboard: the page reloads itself onto the new code':(hash==='typed'?'...nor once anything has been typed on the page (a paste left in Config, then the dashboard: Codex)':hash==='dialog'?'...nor while the tank editor is open over the dashboard (Codex)':'...but not while Config is open (something typed there would be lost)'))}
 
  /* the sensor's 'nearly empty' code is not a distance */
- {const s=st({litres:0,cfg:{mode:'standby',isolated:1790000000}},A1);s.tanks[1].level=16382;const w=open('ui.html','http://pico/#tanks',s);await wait(400);
-  const t=w.document.getElementById('tanks').textContent;ok(/nearly empty/.test(t)&&!/16382 mm/.test(t),'level code 16382 shows as "nearly empty", not "16382 mm to oil"')}
+ {const s=st({litres:0,cfg:{mode:'standby',isolated:1790000000}},A1);s.tanks[1].level=16382;s.tanks[0].rssi=-70;const w=open('ui.html','http://pico/#tanks',s);await wait(400);
+  const t=w.document.getElementById('tanks').textContent;ok(/nearly empty/.test(t)&&!/16382 mm/.test(t),'level code 16382 shows as "nearly empty", not "16382 mm to oil"');
+  ok(/oil \d+ mm below the sensor/.test(t)&&/signal -70 dBm/.test(t)&&!/Magnus-style/.test(t),'the other tank in plain words: oil N mm below the sensor, signal N dBm (v1.3.236)')}
  process.exit(fails?1:0)})();
