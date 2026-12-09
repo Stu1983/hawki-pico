@@ -49,11 +49,11 @@ function open(oct){return new JSDOM(pg,{url:'http://pico/history?mac='+M,runScri
   const DAYn=86400,dim=31,d1=7,avgD=10,wx=t=>{const d=new Date(t*1000).getDate();return d<=7?0.98:d<=23?0.93:1},A={avg:()=>avgD,wxW:1,wxh:Object.assign(t=>wx(t),{usual:()=>1,has:t=>new Date(t*1000).getDate()<=23}),avgWx:t=>new Date(t*1000).getDate()<=23?avgD*wx(t):null};
   const q={y:2026,m:11,dim,used:0.87*avgD*0.98*d1,est:0,miss:0,fc:0.86*avgD*(16*0.93+8),avg:avgD*dim},w={u:q.used,e:avgD*0.98*d1,r:0.98,n:d1};
   const L=[];vm.runInContext('mSplitLines',c)(L,A,q,d1,null,v=>v,w);const T=L.join('|');
-  ok(/· 13% less allowing for the weather \(2% milder\)\|Forecast, 8–31 Dec[^|]*\|· \d+% less than an average year's 8–31 Dec\|· 14% less allowing for the weather \(5% milder\)\|Month total/.test(T),'the forecast part allowing for its weather too, beside the days so far: '+L.slice(2,6).join(' / '));
+  ok(/· The weather was 2% milder\. Against an average year in that weather: 13% less\|Forecast, 8–31 Dec[^|]*\|· \d+% less than an average year's 8–31 Dec\|· The weather looks 5% milder\. Against an average year in that weather: 14% less\|Month total/.test(T),'the forecast part allowing for its weather too, beside the days so far: '+L.slice(2,6).join(' / '));
   const L2=[];vm.runInContext('mSplitLines',c)(L2,{...A,wxW:0},q,d1,null,v=>v,w);
-  ok(L2.filter(x=>/allowing for the weather/.test(x)).length===1&&!/milder than usual/.test(L2.join('|')),'no weather used by the forecast (wxW 0): only the days so far get the line')
+  ok(L2.filter(x=>/Against an average year in that weather/.test(x)).length===1&&!/milder than usual/.test(L2.join('|')),'no weather used by the forecast (wxW 0): only the days so far get the line')
   const L3=[];vm.runInContext('mSplitLines',c)(L3,{...A,avgWx:t=>new Date(t*1000).getDate()>20?null:A.avgWx(t),avgSrc:t=>new Date(t*1000).getDate()>20?'own':'given'},q,d1,null,v=>v,w);
   const L4=[];vm.runInContext('mSplitLines',c)(L4,{...A,avgWx:t=>new Date(t*1000).getDate()>23?null:A.avgWx(t),avgSrc:t=>new Date(t*1000).getDate()>23?'own':'given'},q,d1,null,v=>v,w);
-  ok(L4.filter(x=>/allowing for the weather/.test(x)).length===1,'your own earlier readings past the 16-day forecast (their own year\'s weather): no line either (Codex)');
-  ok(L3.filter(x=>/allowing for the weather/.test(x)).length===1,'an average year partly from your own earlier readings (no weather to put them to): no "allowing for the weather" for the forecast part')}
+  ok(L4.filter(x=>/Against an average year in that weather/.test(x)).length===1,'your own earlier readings past the 16-day forecast (their own year\'s weather): no line either (Codex)');
+  ok(L3.filter(x=>/Against an average year in that weather/.test(x)).length===1,'an average year partly from your own earlier readings (no weather to put them to): no "allowing for the weather" for the forecast part')}
 process.exit(fails?1:0)})();

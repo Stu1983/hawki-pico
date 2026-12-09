@@ -679,8 +679,8 @@ function mWxSplit(A,q){const wh=A&&A.wxh;if(!wh||!A.avgWx||!q.o||q.avg==null)ret
    the weather they had) and the forecast for the rest, then the month as a whole. (It said "25% less" for the month, then
    "2% milder" and "13% less" for the days gone alone, with nothing saying which days each was: Stu, 8 Dec 2026) */
 const MONL=['January','February','March','April','May','June','July','August','September','October','November','December'];
-/* the weather line under a month's comparison: how much less or more it used than an average year in the weather it really had */
-function mWxLine(A,w,days){const x=1-w.u/w.e;return '· '+(Math.abs(x)<0.005?'the same':Math.round(Math.abs(x)*100)+'% '+(x>=0?'less':'more'))+' allowing for the weather ('+(Math.abs(w.r-1)<0.005?'as usual':Math.round(Math.abs(w.r-1)*100)+'% '+(w.r>=1?'colder':'milder'))+(w.n<days?', '+w.n+' days of readings':'')+')'}
+/* the weather line under a month's comparison: the weather first, then how much less or more it used than an average year in that same weather (v1.3.228: "12% less allowing for the weather (7% milder)" read to Stu as using more because it was milder, 9 Dec 2026) */
+function mWxLine(A,w,days,fut){const x=1-w.u/w.e;return '· '+(w.n<days?'On the '+w.n+' days with readings, the weather ':'The weather ')+(fut?'looks ':'was ')+(Math.abs(w.r-1)<0.005?'about average':Math.round(Math.abs(w.r-1)*100)+'% '+(w.r>=1?'colder':'milder'))+'. Against an average year in that weather: '+(Math.abs(x)<0.005?'about the same':Math.round(Math.abs(x)*100)+'% '+(x>=0?'less':'more'))}
 /* a month whose forecast mostly goes by the burner's stand-ins (last spring at how you run now, v1.3.213): said, so April's 36% under an
    average year beside March's 15% has its reason on it (v1.3.214). From day d1+1 to the month's end. */
 function burnerLine(A,q,d1){if(!A||!A.byBurner||!(q.fc>0))return'';let n=0,f=0,l=0;for(let d=d1+1;d<=q.dim;d++)if(A.byBurner(new Date(q.y,q.m,d,12).getTime()/1000)){n++;f=f||d;l=d}
@@ -695,7 +695,7 @@ function mSplitLines(lines,A,q,d1,pc,gbp0,w){const DAY=86400,M3=MON[q.m],rng=(a,
   /* the weather it expects, and then the same line as the days so far have: how much less than an average year IN THAT
      WEATHER, so the two parts compare like with like (v1.3.209: "19% less, its weather 7% milder" beside "13% less
      allowing for the weather" left the reader to work out that both are about 13-14%: Stu, 8 Dec 2026) */
-  lines.push(v2);if(wh&&!own&&b2>0&&e2>0)lines.push(mWxLine(A,{u:Math.max(0,q.fc),e:e2,r:a2/b2,n:q.dim-d1},q.dim-d1))}
+  lines.push(v2);if(wh&&!own&&b2>0&&e2>0)lines.push(mWxLine(A,{u:Math.max(0,q.fc),e:e2,r:a2/b2,n:q.dim-d1},q.dim-d1,1))}
  {const bl=burnerLine(A,q,d1);if(bl)lines.push(bl)}
  lines.push('Month total ≈ '+L0(tot)+cost(tot));
  const v3=vs(tot,q.avg,"an average year's "+MONL[q.m]+' ('+L0(q.avg)+')');if(v3)lines.push(v3)}
