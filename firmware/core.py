@@ -958,6 +958,10 @@ async def ntp_sync():
             ntptime.host = host
             ntptime.settime()
             ntp_ok[0] = True
+            try:
+                freeze_date()
+            except Exception as ex:
+                print('freeze date', repr(ex))
             net_proof()
             ntp_wait[1] = 0
             return True
@@ -3488,14 +3492,52 @@ def freezes():
         return []
 
 
-def freeze_note(p):
-    # the freeze this start came from, kept with the last 9 before it (the Config page shows the latest)
-    v = freezes()[-9:] + [p]
+def freeze_n(v):
+    # how many freezes in all: each entry carries the count with it ('n'), as the record keeps only the last 10 (its
+    # length alone stopped at 10: on 9 Dec nine start-up freezes went unseen behind a '10' that never moved)
+    e = v[-1] if v else None
+    n = e.get('n') if isinstance(e, dict) else None
+    return n if isinstance(n, int) and n >= len(v) else len(v)
+
+
+def freeze_save(v):
+    # whole or not at all (a cut-off write would lose the record and its count, Codex): a new file, then renamed over
     try:
-        with open(FREEZE_FILE, 'w') as f:
+        with open(FREEZE_FILE + '.new', 'w') as f:
             json.dump(v, f)
+        os.rename(FREEZE_FILE + '.new', FREEZE_FILE)
+        return True
     except OSError as ex:
         print('freeze note', ex)
+        return False
+
+
+def freeze_note(p):
+    # the freeze this start came from, kept with the last 9 before it (the Config page shows the latest), counted in
+    # the same write
+    v = freezes()
+    p['n'] = freeze_n(v) + 1
+    freeze_save(v[-9:] + [p])
+
+
+def freeze_date():
+    # A freeze with no time of its own ('at' None: during a start, before the first beat, or with the clock not set).
+    # Once the clock is set from a time server, the record says when the restart that followed it came ('rs').
+    # Kept only once it is saved (tried again at the next time-server sync).
+    p = wd_prev
+    if not p or p.get('at') or 'rs' in p:
+        return
+    if time.ticks_ms() > 1 << 29:
+        return  # (up for days: the ticks may have wrapped; left undated)
+    v = freezes()
+    if v and v[-1].get('n') == p.get('n'):
+        e = dict(v[-1])
+        e['rs'] = int(time.time()) - time.ticks_ms() // 1000  # (ticks count from the reset itself: the restart's own time, not
+        # the app's, which a long start or install would put later, Codex; the first sync is minutes in, far from their wrap)
+        v[-1] = e
+        if freeze_save(v):
+            p['rs'] = e['rs']
+            freeze_last[0] = e
 
 
 async def boot_install(w):
@@ -3580,7 +3622,7 @@ if wd_prev:
     print('restarted by the watchdog', wd_prev)
     freeze_note(wd_prev)
 _fz = freezes()
-freeze_last[0], freeze_count[0] = (_fz[-1] if _fz else None), len(_fz)
+freeze_last[0], freeze_count[0] = (_fz[-1] if _fz else None), freeze_n(_fz)
 _fz = None
 try:
     asyncio.run(main())

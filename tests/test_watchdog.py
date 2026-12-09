@@ -36,7 +36,7 @@ class WDT:
 
 src = open(os.path.join(FW, 'core.py')).read() + '\n' + open(os.path.join(FW, 'alerting.py')).read()  # (the warnings: alerting.py since v1.3.239)
 src += '\n' + open(os.path.join(FW, 'webreq.py')).read()  # (and the request handler: webreq.py since v1.3.107)
-names = ('ph_write', 'ph_on', 'ph_off', 'ph_planned', 'wd_read', 'wd_feed', 'freezes', 'freeze_note')
+names = ('ph_write', 'ph_on', 'ph_off', 'ph_planned', 'wd_read', 'wd_feed', 'freezes', 'freeze_note', 'freeze_n', 'freeze_save', 'freeze_date')
 consts = ('PH', 'WD_SCR', 'ph_n', 'wq', 'ph_last', 'ph_armed', 'WD_HOLD_S', 'WD_MINUTES', 'wd_hw', 'wd_free', 'wh', 'FREEZE_FILE', 'WD_RADIO', 'WD_RADIO_S')
 keep = [n for n in ast.parse(src).body if isinstance(n, ast.FunctionDef) and n.name in names
         or isinstance(n, ast.Assign) and any(getattr(t, 'id', '') in consts for t in n.targets)]
@@ -44,7 +44,7 @@ os.chdir(tempfile.mkdtemp())
 
 
 def load(machine, impl='Raspberry Pi Pico 2 W with RP2350', early=False):
-    g = {'machine': machine, 'json': json, 'sys': type('s', (), {'implementation': type('i', (), {'_machine': impl})}),
+    g = {'machine': machine, 'json': json, 'os': os, 'time': type('T', (), {'time': staticmethod(__import__('time').time), 'ticks_ms': staticmethod(lambda: 30500)}), 'wd_prev': None, 'freeze_last': [None], 'mono_s': lambda: 30, 'sys': type('s', (), {'implementation': type('i', (), {'_machine': impl})}),
          'beat': [0], 'wd_hold': [0], 'WD_EARLY': bool(early), 'WD_WAS': early if isinstance(early, tuple) else None}  # (early: app.py has the chip's watchdog on from its first line)
     exec(compile(ast.Module(keep, []), 'app.py', 'exec'), g)
     return g
@@ -228,10 +228,29 @@ ok(g['freezes']() == [], 'nothing on record yet')
 for i in range(12):
     g['freeze_note']({'at': i})
 ok([x['at'] for x in g['freezes']()] == list(range(2, 12)), 'the last 10 kept')
+ok(g['freeze_n'](g['freezes']()) == 12, 'and all 12 counted, not stopped at 10 (9 Dec: nine freezes hidden behind a 10)')
+json.dump([{'at': None, 'busy': ['Wi-Fi scan']}] * 10, open('freeze.json', 'w'))  # (a record from before the count)
+ok(g['freeze_n'](g['freezes']()) == 10, 'an older record: its length')
+p = {'at': None, 'busy': ['Wi-Fi scan'], 'last': 'Wi-Fi scan', 'soft': False}
+g['freeze_note'](p)
+ok(p['n'] == 11 and g['freeze_n'](g['freezes']()) == 11 and len(g['freezes']()) == 10, 'its next freeze: 11, the count in the same write as the entry')
+g['wd_prev'] = p
+import time as _t
+g['freeze_date']()
+v = g['freezes']()
+ok(abs(v[-1].get('rs', 0) - (_t.time() - 30)) < 3 and g['freeze_last'][0] is not None and g['freeze_last'][0]['rs'] == v[-1]['rs'], 'dated once the clock is set: when this start began (now less its time up)')
+r0 = v[-1]['rs']; g['mono_s'] = lambda: 99; g['freeze_date']()
+ok(g['freezes']()[-1]['rs'] == r0, 'once only')
+p2 = dict(p, n=g['freezes']()[-1]['n']); p2.pop('rs', None); g['wd_prev'] = p2; os.mkdir('freeze.json.new')  # (the new file can't be written)
+g['freeze_date'](); ok('rs' not in p2 and g['freezes']()[-1]['rs'] == r0 and g['freeze_n'](g['freezes']()) == 11, 'a write that fails: the record and count as they were, and tried again later (Codex)')
+os.rmdir('freeze.json.new'); g['freeze_date'](); ok('rs' in p2, '...and saved the next time')
+q = {'at': 1795757000, 'n': 12}; g['wd_prev'] = q; g['freeze_date'](); ok('rs' not in q, 'a freeze with its own time: left as it is')
+json.dump([{'n': 'x'}, {'n': 1}], open('freeze.json', 'w')); ok(g['freeze_n'](g['freezes']()) == 2, 'a count that cannot be right (below the entries kept): the entries')
 
 # the wiring
 i = src.index('wd_prev = wd_read()')
 ok(i < src.index('def with_room') and src.index('ph_write()  # (from here on') > i, 'read before anything writes the registers')
+ok(src.index('freeze_date()', src.index('async def ntp_sync')) < src.index('net_proof()', src.index('async def ntp_sync')), 'dated as soon as a time server has set the clock')
 ok("radio_off()\n    except Exception as ex:" in src and "print('radio off', repr(ex))\n    ph_planned()\n    machine.reset()" in src, 'restart() marks itself planned')
 j = src.index('asyncio.run(main())')
 ok('finally:' in src[j - 20:j + 200] and "wd_free[0] = True" in src[j:j + 200] and 'ph_planned()' in src[j:j + 300],
