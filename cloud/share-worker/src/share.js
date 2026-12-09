@@ -427,8 +427,9 @@ async function roomsData(env, id, now) {
 const D2000 = 946684800;  // (the Pico's days: weather.day_of, days since 2000-01-01 UTC)
 export function roomsApi(R, q, at) {
   const f = q.get('f'), js = x => { try { return new Response(JSON.stringify(plain(JSON.parse(new TextDecoder().decode(x)))), {headers: {'Content-Type': 'application/json', 'Cache-Control': 'no-store'}}); } catch (e) { return null; } };
-  if (f === 'n' || f === 'now' || f === 'k' || f === 's') return R[f] ? js(R[f]) : null;
-  if (f === 'r' || f === 'o') return R[f] ? bin(R[f]) : null;
+  // (a part not there: what the Pico answers without that file - {} or no bytes - never a 404 for the page to log)
+  if (f === 'n' || f === 'now' || f === 'k' || f === 's') return R[f] ? js(R[f]) : new Response('{}', {headers: {'Content-Type': 'application/json', 'Cache-Control': 'no-store'}});
+  if (f === 'r' || f === 'o') return bin(R[f] || new Uint8Array(0));
   if (f !== 'q' && f !== 'qa') return null;
   const today = Math.floor(((+at || 0) - D2000) / 86400), d1 = +q.get('to') || today, d0 = Math.max(+q.get('from') || d1 - 7, d1 - 32);
   if (!Number.isInteger(d0) || !Number.isInteger(d1) || d1 - d0 > 400) return err('bad days', 400);
@@ -471,7 +472,7 @@ async function view(req, env, now, url, id, p) {
   if (p === '/api/tado/boost') return json({});  // (no boost groups in a backup: none, quietly, never a 404; the card is hidden: NO_BOOST)
   if (p === '/api/tado' && url.searchParams.get('f') !== 'h') {  // (each room's: from the rooms' upload, fetched only when asked)
     const R = await roomsData(env, id, now);
-    return (R && roomsApi(R, url.searchParams, u.at)) || err('not available in a shared view', 404);
+    return roomsApi(R || {}, url.searchParams, u.at) || err('not available in a shared view', 404);  // (no rooms sent: empty, as the Pico)
   }
   if (p.startsWith('/api/')) return api(u, p, url.searchParams) || err('not available in a shared view', 404);
   const name = PAGES[p];
