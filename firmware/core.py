@@ -1296,9 +1296,12 @@ def wifi_rst_blocked():
 def wifi_keep(why=None):
     try:
         with open(WIFI_FILE, 'w') as f:
-            json.dump({'boot': BOOT, 'v': VERSION, 'tries': wifi_try[0], 'up_once': wifi_up_once[0], 'why': why, 'n': wifi_rst_n(), 'err': wifi_err[0], 'errs': wifi_err[1], 'slow': wifi_slow_n[0], 'step': wifi_beat[1], 'still': mono_s() - wifi_beat[0], 'log': wifi_dbg}, f)
+            json.dump({'boot': BOOT, 'v': VERSION, 'tries': wifi_try[0], 'up_once': wifi_up_once[0], 'why': why, 'n': wifi_rst_n(), 'err': wifi_err[0], 'errs': wifi_err[1], 'slow': wifi_slow_n[0], 'step': wifi_beat[1], 'still': mono_s() - wifi_beat[0], 'alive': wifi_alive(), 'log': wifi_dbg}, f)
     except Exception as ex:
-        print('wifi note', ex)
+        try:  # (its print failing too must not stop the restart that called it: Codex, v1.3.227)
+            print('wifi note', ex)
+        except Exception:
+            pass
 
 
 def wifi_said():
@@ -1342,16 +1345,26 @@ WIFI_SLOW_MS = 20000  # (in one try, the 20 looks at the radio, whether it is on
 WIFI_SLOW_RST = 3  # (restarts in a row for it at most: after that the slower rules, WIFI_RST_TRIES and WIFI_STUCK_S)
 wifi_slow_n = [0]  # tries in a row that took over WIFI_SLOW_S
 WIFI_STALL_S = 120  # (the keeper not moving at all this long, never on the Wi-Fi this start: wifi_stall_due)
+wifi_task = [None]  # (its asyncio task: whether it is still alive goes in a restart's record, wifi_keep)
 wifi_beat = [0, 0]  # mono_s() the keeper last moved, and the step it was at then (wifi_at; kept with a restart's record)
 WIFI_ROUND_S = 60  # (seconds inside the radio's calls in one try: scan ~2 s, the rest a few ms)
 wifi_round = [None]  # ms spent inside the radio's calls in the try under way (no awaits in them: another task holding
                      # the loop up is never counted); None between tries
 
 
+def wifi_alive():
+    # the keeper's task still there (None: not known)
+    try:
+        return not wifi_task[0].done()
+    except Exception:
+        return None
+
+
 def wifi_at(step):
     # (the keeper moving: 1 a try begun, 2 its scan, 3 its join, 4 each look (isconnected), 8 the half second after it,
     # 5 the try over, 6 the wait between tries, 9 its half seconds, 7 on the Wi-Fi. 2026-12-09 boot 726: stopped at 4 for
-    # 151 s: the look itself or the sleep after it never came back - 8 tells them apart)
+    # 151 s: the look itself or the sleep after it never came back - 8 tells them apart. Boot 744 (v1.3.226): 4 again, with the main loop turning, which no call that
+    # blocks can give: 41/42 either side of isconnected say which side it is on)
     wifi_beat[0] = mono_s()
     wifi_beat[1] = step
 
@@ -1454,7 +1467,10 @@ async def wifi_keeper():
         try:
             await wifi_keeper_run()
         except Exception as ex:
-            print('wifi keeper', repr(ex))
+            try:  # (a print that fails here would have ended the keeper for good, skipping wifi_broke: Codex, v1.3.227)
+                print('wifi keeper', repr(ex))
+            except Exception:
+                pass
             wifi_round[0] = None  # (that try is over: wifi_broke counts it)
             wifi_broke(ex)
         except BaseException as ex:  # (not an Exception: keep() can't start it again - on record for the stall rule's
@@ -1510,7 +1526,9 @@ async def wifi_keeper_run():
                 if joining():
                     break  # (the setup screen's network goes first; try_join drops this attempt)
                 t_r = time.ticks_ms()
+                wifi_at(41)
                 on = wlan.isconnected()
+                wifi_at(42)
                 d_r = time.ticks_diff(time.ticks_ms(), t_r)
                 ms += d_r
                 if wifi_round[0] is not None:
@@ -3862,7 +3880,10 @@ async def keep(fn, name):
             await fn()
             return  # finished on its own (the one-off tasks)
         except Exception as ex:
-            print('task', name, 'stopped:', repr(ex))
+            try:  # (never the reason a task is gone for good)
+                print('task', name, 'stopped:', repr(ex))
+            except Exception:
+                pass
         wait = 10 if mono_s() - t0 > 600 else min(wait * 2, 600)
         await asyncio.sleep(wait)
 
@@ -4025,7 +4046,7 @@ async def main():
                      (weather_task, 'weather'), (price_task, 'price'), (mqtt_task, 'mqtt'), (boiler_task, 'boiler'), (tado_task, 'tado'),
                      (net_trial_guard, 'net trial'), (update_guard, 'update guard'), (bootsel_reset, 'bootsel'), (dns_task, 'setup dns'),
                      (poke_task, 'measure now'), (share_task, 'share'), (stamp_task, 'stamps'))
-    asyncio.create_task(keep(wifi_keeper, 'wifi'))
+    wifi_task[0] = asyncio.create_task(keep(wifi_keeper, 'wifi'))
     if want:
         try:
             await boot_install(want)

@@ -6,7 +6,7 @@ import ast, asyncio, json, os, sys, tempfile, types, binascii
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'firmware', 'core.py')).read()
 tree = ast.parse(src)
-names = ('wifi_at', 'wifi_beat', 'wifi_stall_due', 'WIFI_STALL_S', 'wifi_keeper', 'WIFI_SLOW_MS', 'WIFI_SLOW_RST', 'wifi_slow_n', 'wifi_slow', 'wifi_keeper_run', 'wifi_err', 'wifi_restart_check', 'wifi_broke', 'wifi_stuck_due', 'wifi_stuck_check', 'WIFI_STUCK_S', 'WIFI_FILE', 'WIFI_RST_TRIES', 'WIFI_QUIET_S', 'req_s', 'wifi_dbg', 'wifi_up_once', 'wifi_rst_prev', 'wifi_kept', 'wifi_fail', 'wifi_keep', 'wifi_said',
+names = ('wifi_alive', 'wifi_task', 'wifi_at', 'wifi_beat', 'wifi_stall_due', 'WIFI_STALL_S', 'wifi_keeper', 'WIFI_SLOW_MS', 'WIFI_SLOW_RST', 'wifi_slow_n', 'wifi_slow', 'wifi_keeper_run', 'wifi_err', 'wifi_restart_check', 'wifi_broke', 'wifi_stuck_due', 'wifi_stuck_check', 'WIFI_STUCK_S', 'WIFI_FILE', 'WIFI_RST_TRIES', 'WIFI_QUIET_S', 'req_s', 'wifi_dbg', 'wifi_up_once', 'wifi_rst_prev', 'wifi_kept', 'wifi_fail', 'wifi_keep', 'wifi_said',
          'wifi_restart_due', 'wifi_try', 'wifi_joined', 'wifi_rst_blocked', 'wifi_rst_n', 'wifi_rst_next', 'note_seen', 'wifi_seen', 'SEEN_S', 'aps_of', 'best_ap', 'STICK_DB', 'pick_ap', 'keep_ap',
          'keeper_hit', 'join_wifi', 'joining', 'join', 'ap_hold', 'ap_channel', 'ap_on', 'boot_grace_over', 'leave_note', 'AP_NAME', 'AP_PASSWORD', 'setup_restart_ok',
          'WIFI_ROUND_S', 'wifi_round', 'wifi_round_due', 'wifi_round_check')
@@ -125,6 +125,7 @@ ok(r[4] is None or r[4]['why'] != 'slow try', 'other tasks holding the loop 3 s 
 r = drive(lambda t: 2, stall_at=20)
 ok(r[0] == 'restart' and r[4]['why'] == 'stalled' and 140 <= r[1] <= 200, 'v1.3.224: the keeper\'s await never coming back on its second try (2026-12-09 boot 679: 19 minutes): the main loop restarts it %d s in (was 20 minutes)' % r[1])
 ok(r[3] == {'boot': 5, 'tries': 2, 'n': 1} and r[4]['step'] == 8 and r[4]['still'] >= 120, '...the note spaces it out, the record says where it stopped (step %s, %s s)' % (r[4]['step'], r[4]['still']))
+ok(src.count('wifi_at(41)\n                on = wlan.isconnected()\n                wifi_at(42)') == 1, 'v1.3.227: the look marked on both sides (boot 744: stopped at 4 with the main loop turning)')
 ok(src.count('wifi_at(8)\n                await asyncio.sleep(0.5)') == 1 and src.count('wifi_at(9)\n            await asyncio.sleep(0.5)') == 1,
    '...each of the keeper\'s half-second sleeps marked just before it: a look that never comes back stays at 4 (boot 726), a sleep at 8/9')
 r = drive(lambda t: 2, stall_at=20, connect_at=10, most=900)
