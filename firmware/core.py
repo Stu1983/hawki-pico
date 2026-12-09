@@ -1793,12 +1793,37 @@ def radio_off():
 RADIO_OFF_MS = 250
 
 
+TRIAL_PLANNED = 6  # (planned restarts given back in one update's trial: a version that restarts itself in a loop still goes)
+
+
+def trial_planned():
+    """A planned restart while a new version is on trial gives back the start it is about to use. main.py's
+    rollback.boot_check counts every start until the version confirms itself (3, then the old version back), so the
+    Restart button pressed a few times in an update's first minutes put a good version back (2026-12-09: v1.3.224,
+    three test restarts). Only once the new version has started (boots >= 1: not the old one's restart that ends the
+    install), at most TRIAL_PLANNED times, then they count again. main.py and rollback.py never go over the air: done here."""
+    try:
+        with open('upd.pending') as f:
+            p = json.load(f)
+        b, n = p.get('boots', 0), p.get('planned', 0)
+        if p.get('stage') != 'installed' or type(b) is not int or type(n) is not int or b < 1 or not 0 <= n < TRIAL_PLANNED:
+            return False
+        p['boots'], p['planned'] = b - 1, n + 1  # (boots + planned unchanged: the count app.py's _trial_counted
+        with open('upd.tmp', 'w') as f:  # watches still moves on by one at every start, and nothing else is written)
+            json.dump(p, f)
+        os.rename('upd.tmp', 'upd.pending')
+        return True
+    except Exception:  # (none, unreadable, flash full: the restart all the same, counted as before)
+        return False
+
+
 def restart():
     # every planned restart (not the watchdog's: the loop is stuck then)
     try:
         save_pending()
     except Exception as ex:
         print('save err', ex)
+    trial_planned()
     try:
         radio_off()
     except Exception as ex:  # (out of memory, say, which is one of the reasons to restart: the restart all the same)

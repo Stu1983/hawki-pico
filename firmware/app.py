@@ -359,6 +359,9 @@ def _trial_counted():
     if not isinstance(p, dict) or p.get('stage') != 'installed' or not p.get('id'):
         return True  # (no id: installed by an updater from before v1.3.201 - a note can't be told from another install's)
     b = p.get('boots', 0)
+    n = p.get('planned', 0)  # (every start counted: core.trial_planned moves a planned restart's start from boots to
+    if type(b) is int and type(n) is int and 0 <= n <= 6:  # planned, at most core.TRIAL_PLANNED; anything else: boots alone)
+        b += n
     try:
         with open('upd.tc') as f:
             t = json.load(f)

@@ -55,6 +55,8 @@ _on, _off, _pl = g['ph_on'], g['ph_off'], g['ph_planned']
 g['ph_on'] = lambda k: (did.append(('on', k)), _on(k))
 g['ph_off'] = lambda k: (did.append(('off', k)), _off(k))
 g['ph_planned'] = lambda *a: (did.append('planned'), _pl(*a))
+trials = []
+g['trial_planned'] = lambda: trials.append(1)  # (v1.3.225: test_trial_planned.py)
 try:
     g['restart']()
 except Reset:
@@ -102,5 +104,6 @@ for fn in ast.walk(tree):
             if isinstance(n, ast.Call) and ast.unparse(n.func) == 'machine.reset':
                 calls.append(fn.name)
 ok(sorted(set(calls)) == ['restart', 'wd_check'], 'every planned restart saves first (direct resets only in: %s)' % sorted(set(calls)))
+ok(len(trials) >= 1, 'each planned restart gives back its start in an update\'s trial (trial_planned, v1.3.225)')
 print('all ok' if not fails else '%d FAILED' % fails)
 raise SystemExit(1 if fails else 0)
