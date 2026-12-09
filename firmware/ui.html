@@ -197,7 +197,7 @@ dialog::backdrop{background:#0008}
 <div class="acts" style="justify-content:flex-start"><button id="cBtn" onclick="corrApply()" disabled>Correct readings</button></div></div>
 <h2>Boiler run time</h2>
 <div class="card"><div class="row"><div><div id="bl1">…</div><div class="mut" id="bl2" style="min-height:2.6em">&nbsp;</div></div><button id="blOffB" onclick="blOff()" style="visibility:hidden">Turn off</button></div>
-<div class="mut" style="margin:10px 0 6px"><div>· Needs a Home Assistant sensor on the boiler</div><div>· Either its supply's power (an energy monitor's clamp, a smart plug or a Shelly)</div><div>· Or an on/off sensor for its flame</div><div>· Read every hour: the Heating page shows how long the burner fired, beside the oil used</div><div>· It learns the boiler's levels (off, pump only, firing) by itself</div><div>· The token, in Home Assistant: click your name (bottom left), <b>Security</b>, <b>Long-lived access tokens</b>, <b>Create token</b></div></div>
+<div class="mut" style="margin:10px 0 6px"><div>· Needs a Home Assistant sensor on the boiler</div><div>· Either its supply's power (an energy monitor's clamp, a smart plug or a Shelly)</div><div>· Or an on/off sensor for its flame</div><div>· Read every hour: the Heating page shows how long the burner fired, beside the oil used</div><div>· It learns the boiler's power levels (idle, pump only, firing) by itself</div><div>· The token, in Home Assistant: click your name (bottom left), <b>Security</b>, <b>Long-lived access tokens</b>, <b>Create token</b></div></div>
 <div class="grid">
 <label>Address<input id="bl_url" placeholder="e.g. http://192.168.1.50:8123" autocapitalize="off" spellcheck="false"></label>
 <label>Access token<input id="bl_tok" type="password" autocomplete="new-password"></label>
@@ -389,9 +389,9 @@ async function rdLoad(m){const t=S.tanks.find(x=>x.mac===m);if(!t)return;const m
  const el=document.querySelector('details.rd[data-mac="'+m+'"] .rdb');if(el)el.innerHTML=RD[m].html}
 /* the monitor's own clock: how far from the Pico's (NTP), or that it isn't set (the Pico sets it) */
 /* the latest time the watchdog had to restart the Pico (it froze), and what it was doing then */
-function frzTxt(s){const f=s&&s.freeze;if(!f)return 'If it ever freezes, it restarts itself within about 10 minutes, and says so here.';
- const at=f.at?new Date(f.at*1000).toLocaleString([],{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'at a time unknown',what=(f.busy&&f.busy.length?f.busy:f.last?[f.last]:[]).join(', ');
- const why=[f.soft?'the software stopped':'',what].filter(x=>x).join('; ');return 'Froze '+(f.at?'around ':'')+at+(why?' ('+why+')':'')+'.\nIt restarted itself.'+(s.freezes>1?' '+s.freezes+' kept on record.':'')}
+function frzTxt(s){const f=s&&s.freeze;if(!f)return 'If it ever freezes, it restarts itself, usually within about 10 minutes, and says so here.';
+ const at=f.at?new Date(f.at*1000).toLocaleString([],{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):null,busy=(f.busy||[]).join(', ');
+ return 'Last freeze on record: '+(at?'around '+at:'time not known')+(busy?', while busy with: '+busy:f.last?', last step started: '+f.last:'')+(f.soft?' (the software stopped)':'')+'.\nIt restarted itself.'+(s.freezes>1?' '+s.freezes+' freezes on record.':'')}  /* (plain words, v1.3.237; busy = steps still running, last = only the last one started, maybe long done: Codex) */
 function clockTxt(t){const off=t.listen&&t.listen.offset,cs=t.clock_set||{},at=cs.at?' at '+new Date(cs.at*1000).toLocaleString([],{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'';
  if(off!=null)return ' Monitor clock: '+(Math.abs(off)<60?'right':Math.round(Math.abs(off)/60)+' min '+(off>0?'slow':'fast'))+(cs.got?' (set by the Pico'+at+')':'')+'.';
  return cs.err?' Monitor clock not set: the Pico will try again (last try'+at+': '+esc(cs.err)+').':''}
@@ -797,7 +797,7 @@ async function tdOn(){$('td3').textContent='Asking tado for a login…';try{awai
 async function tdOff(){if(!confirm('Disconnect tado°? The days read so far stay on the charts.'))return;try{await api('/api/tado',{off:true});await load()}catch(x){alert(x.message)}}
 function blRender(){const b=S.boiler||{on:false},tm=t=>new Date(t*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
  $('bl1').textContent=b.on?'Reading '+(b.name||b.ent):'Off';
- $('bl2').textContent=!b.on?'Fill in the details below and Save.':b.err?b.err:b.busy&&!b.at?'Reading the last 10 days from Home Assistant…':b.at?'Last read '+tm(b.at)+(b.lv?(b.kind==='on'?'':' · learned: idle '+Math.round(b.lv[0])+' W'+(b.lv[1]-b.lv[0]>=10?', pump '+Math.round(b.lv[1])+' W':'')+', firing '+Math.round(b.lv[2])+' W'):' · not seen it fire long enough yet to learn its levels')+(b.filling?' · filling in earlier days…':''):'Starting…';
+ $('bl2').textContent=!b.on?'Fill in the details below and Save.':b.err?b.err:b.busy&&!b.at?'Reading the last 10 days from Home Assistant…':b.at?'Last read '+tm(b.at)+(b.lv?(b.kind==='on'?'':' · learned power: idle '+Math.round(b.lv[0])+' W'+(b.lv[1]-b.lv[0]>=10?', pump only '+Math.round(b.lv[1])+' W':'')+', firing '+Math.round(b.lv[2])+' W'):' · not seen it fire long enough yet to learn its levels')+(b.filling?' · filling in earlier days…':''):'Starting…';
  $('blOffB').style.visibility=b.on?'visible':'hidden';
  const u=$('bl_url'),e=$('bl_ent');if(document.activeElement!==u&&!u.dataset.typed)u.value=b.url||(b.mq?'http://'+b.mq+':8123':'');if(document.activeElement!==e&&!e.dataset.typed)e.value=b.ent||'';
  const t=$('bl_tok');if(document.activeElement!==t&&!t.value)t.placeholder=b.token_set?'(saved: blank keeps it, at the same address)':''}
