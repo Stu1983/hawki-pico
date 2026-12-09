@@ -11,7 +11,7 @@ backed up; losing it means Picos can only be updated over USB).
 Then commit, tag and push it, exactly as printed; `release.py --check vX.Y.Z` (after tagging, before pushing)
 checks the tagged files are the ones the manifest signs.
 """
-import hashlib, json, os, subprocess, sys, tempfile
+import hashlib, json, os, re, subprocess, sys, tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FW = os.path.join(ROOT, 'firmware')
@@ -198,6 +198,51 @@ def check_tag(tag):
     print('%s matches its signed manifest (%d files)' % (tag, len(m['files'])))
 
 
+
+def js_args(name, src):
+    """The page files a JS test takes, as its own first lines name them ("node tests/tests_hist.js firmware/hist.html")."""
+    if name == 'tests_ui_render.js':
+        return [os.path.join(FW, 'ui.html'), os.devnull]
+    m = re.search(r'node (?:tests/)?' + re.escape(name) + r'([^;)\n]*)', '\n'.join(src.split('\n')[:3]))
+    out = []
+    if not name.startswith('tests_'):
+        return out  # (test_*.js find their own files)
+    for a in (m.group(1).split() if m else []):
+        if not re.match(r'^[\w./-]+$', a):
+            continue  # (words around the command line, not a file: '(hist.html')
+        if a.startswith('firmware/'):
+            out.append(os.path.join(ROOT, a))
+        elif a.endswith('.html'):
+            out.append(os.path.join(FW, a))
+    return out
+
+
+def js_tests():
+    """Every tests/test*.js. Those that need jsdom (a page drawn) run when HAWKI_JSDOM names a node_modules holding it;
+    without it they are listed as skipped, not quietly passed. A failure: a non-zero exit or a FAIL line (some of the
+    older tests only print theirs). Until v1.3.244 eleven were named here one by one and the rest never ran in a release."""
+    jsd = os.environ.get('HAWKI_JSDOM')
+    env = dict(os.environ, TZ='Europe/London')
+    if jsd:
+        env['NODE_PATH'] = jsd
+    skipped, bad = [], []
+    for t in sorted(os.listdir(os.path.join(ROOT, 'tests'))):
+        if not (t.startswith('test') and t.endswith('.js')):
+            continue
+        path = os.path.join(ROOT, 'tests', t)
+        src = open(path, encoding='utf-8').read()
+        if ('jsdom' in src or 'playwright' in src) and not jsd:
+            skipped.append(t)
+            continue
+        r = subprocess.run(['node', path] + js_args(t, src), env=env, cwd=ROOT, capture_output=True, text=True, timeout=600)
+        fails = [l for l in (r.stdout + r.stderr).split('\n') if l.startswith('FAIL')]
+        if r.returncode or fails:
+            bad.append('%s (exit %s): %s' % (t, r.returncode, ' | '.join(fails[:3]) or (r.stderr or r.stdout)[-300:]))
+    if skipped:
+        print('JS tests skipped (no HAWKI_JSDOM): ' + ', '.join(skipped))
+    if bad:
+        sys.exit('JS tests failed:\n' + '\n'.join(bad))
+
 def main():
     if len(sys.argv) == 3 and sys.argv[1] == '--check':
         return check_tag(sys.argv[2])
@@ -214,17 +259,7 @@ def main():
     for t in sorted(os.listdir(os.path.join(ROOT, 'tests'))):
         if t.startswith('test_') and t.endswith('.py'):
             subprocess.run([sys.executable, os.path.join(ROOT, 'tests', t)], check=True)
-    subprocess.run(['node', os.path.join(ROOT, 'tests', 'tests_forecast.js')], check=True)  # no npm packages needed
-    subprocess.run(['node', os.path.join(ROOT, 'tests', 'test_pages_parse.js')], check=True)  # every page script parses
-    subprocess.run(['node', os.path.join(ROOT, 'tests', 'tests_dayfit.js')], check=True)  # the level the daily figures come from (no packages needed)
-    subprocess.run(['node', os.path.join(ROOT, 'tests', 'tests_widget.js')], check=True)  # the phone widget (no packages needed)
-    subprocess.run(['node', os.path.join(ROOT, 'tests', 'test_rs_fetch.js')], check=True)  # the Heating page's schedules fetch (no packages needed)
-    subprocess.run(['node', os.path.join(ROOT, 'tests', 'test_room_reach.js')], check=True)  # a room reaching its raised target (no packages needed)
-    subprocess.run(['node', os.path.join(ROOT, 'tests', 'test_sched_day.js')], check=True)  # every room's schedule side by side (no packages needed)
-    subprocess.run(['node', os.path.join(ROOT, 'tests', 'tests_estimates.js')], check=True)  # daily oil from three sources (no packages needed)
-    subprocess.run(['node', os.path.join(ROOT, 'tests', 'tests_false_readings.js')], check=True)  # false readings left out (no packages needed)
-    subprocess.run(['node', os.path.join(ROOT, 'tests', 'tests_roomheat.js')], check=True)  # rooms: the all-rooms answer, warming and losing heat (no packages needed)
-    subprocess.run(['node', os.path.join(ROOT, 'tests', 'tests_datav.js')], check=True)  # the stamps that let the browser keep data answers (no packages needed)
+    js_tests()  # every page test (tests/test*.js): those needing jsdom too when HAWKI_JSDOM is set
     vp, mp = os.path.join(FW, 'version.py'), os.path.join(ROOT, 'manifest.json')
     was = open(vp).read() if os.path.exists(vp) else None
     try:
