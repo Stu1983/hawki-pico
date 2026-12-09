@@ -1198,6 +1198,8 @@ async def try_join(j):
             wifi_seen.get(j['ssid'].encode(), {}).pop(hit[2], None)  # (that one didn't work: not first choice again)
     print('join', j['ssid'], st, i)
     if st == 'ok':
+        keeper_hit[0] = hit_used  # (for the record wifi_joined may write: the point this join went to, Codex; the
+        # keeper's own join was dropped above, keeper_hit[1], and its next try sets its own)
         wifi_joined()  # (it has been on the Wi-Fi this start, whatever becomes of the connection next)
         cfg['ssid'], cfg['pw'] = j['ssid'], j['pw']
         keep_ap(hit_used)  # (saves; the restart after Finish goes back to this same access point)
@@ -1262,10 +1264,7 @@ def wifi_fail(heard, ours, hit):
         st = wlan.status()
     except Exception:
         st = None
-    try:  # (which access point the try went to, its address's last 6: 2026-12-09, each failed first try had gone to
-        ap = binascii.hexlify(hit[2]).decode()[-6:] if hit else None  # the strongest point, 10 dB over the one kept)
-    except Exception:
-        ap = None
+    ap = hit_tail(hit)  # (which access point the try went to: 2026-12-09, each failed first try had gone to the strongest)
     wifi_dbg.append((mono_s(), heard, ours, hit[0] if hit else None, st, ap))
     if len(wifi_dbg) > 12:
         del wifi_dbg[0]
@@ -1275,8 +1274,11 @@ def wifi_fail(heard, ours, hit):
 
 
 def wifi_joined():
-    # on the Wi-Fi: the count of failed tries starts again and the spell is forgotten (a long one kept to read first)
-    if wifi_try[0] >= 4:
+    # on the Wi-Fi: the count of failed tries starts again and the spell is forgotten (a long one kept to read first;
+    # and a start whose first join failed, once a start: 9 Dec, a quarter of restarts took a second try, and what the
+    # failed one went to was never kept - with the access point that worked, wifi_keep's 'hit')
+    if wifi_try[0] >= 4 or (wifi_dbg and not wifi_up_once[0]):  # (a failed try on the list: the count is one up already
+        # while the first join is still under way, so a start that joined at once has 1 too, Codex)
         wifi_keep('joined')
     wifi_try[0] = wifi_kept[0] = 0
     wifi_slow_n[0] = 0
@@ -1305,12 +1307,20 @@ def wifi_rst_blocked():
 def wifi_keep(why=None):
     try:
         with open(WIFI_FILE, 'w') as f:
-            json.dump({'boot': BOOT, 'v': VERSION, 'tries': wifi_try[0], 'up_once': wifi_up_once[0], 'why': why, 'n': wifi_rst_n(), 'err': wifi_err[0], 'errs': wifi_err[1], 'slow': wifi_slow_n[0], 'step': wifi_beat[1], 'still': mono_s() - wifi_beat[0], 'alive': wifi_alive(), 'log': wifi_dbg}, f)
+            json.dump({'boot': BOOT, 'v': VERSION, 'tries': wifi_try[0], 'up_once': wifi_up_once[0], 'why': why, 'n': wifi_rst_n(), 'err': wifi_err[0], 'errs': wifi_err[1], 'slow': wifi_slow_n[0], 'step': wifi_beat[1], 'still': mono_s() - wifi_beat[0], 'alive': wifi_alive(), 'log': wifi_dbg, 'hit': hit_tail(keeper_hit[0])}, f)
     except Exception as ex:
         try:  # (its print failing too must not stop the restart that called it: Codex, v1.3.227)
             print('wifi note', ex)
         except Exception:
             pass
+
+
+def hit_tail(hit):
+    # an access point's address, its last 6 (wifi_fail's log has the same), or None
+    try:
+        return binascii.hexlify(hit[2]).decode()[-6:] if hit else None
+    except Exception:
+        return None
 
 
 def wifi_said():

@@ -203,7 +203,8 @@ g = fresh([1, 3])
 g['keeper_hit'][:] = [(-50, 11, b'old'), True]
 run(g)
 ok(g['keeper_hit'][1] is False, 'a setup join drops the keeper\'s pending one: never recorded over the setup\'s choice')
-ok("wifi_joined()" in src_keeper[src_keeper.index("led.value(1)"):][:120] and 'wifi_try[0] = wifi_kept[0] = 0' in src[src.index('def wifi_joined'):][:400], 'the count of failed tries starts again whenever it is found joined (a late join too)')
+ok("keeper_hit[0] = hit_used" in src[src.index('async def try_join'):src.index('def joining')] and src.index('keeper_hit[0] = hit_used') < src.index('wifi_joined()', src.index('keeper_hit[0] = hit_used')), 'the setup join\'s own point in the record wifi_joined writes (Codex)')
+ok("wifi_joined()" in src_keeper[src_keeper.index("led.value(1)"):][:120] and 'wifi_try[0] = wifi_kept[0] = 0' in src[src.index('def wifi_joined'):][:800], 'the count of failed tries starts again whenever it is found joined (a late join too)')
 
 ok('mono_s() >= ap_hold[0] and not joining()' in src_keeper, 'the setup Wi-Fi is never switched off with a join waiting')
 hold = src_keeper[src_keeper.index('mono_s() >= ap_hold[0] and not joining()'):]

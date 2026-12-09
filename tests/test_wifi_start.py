@@ -6,7 +6,7 @@ import ast, json, os, sys, tempfile
 FW = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'firmware')
 src = open(os.path.join(FW, 'core.py')).read()
 tree = ast.parse(src)
-names = ('wifi_alive', 'wifi_task', 'wifi_at', 'wifi_beat', 'wifi_stall_due', 'WIFI_STALL_S', 'wifi_err', 'wifi_slow_n', 'WIFI_FILE', 'WIFI_RST_TRIES', 'wifi_dbg', 'wifi_up_once', 'wifi_rst_prev', 'wifi_kept', 'wifi_fail', 'wifi_keep', 'wifi_said', 'wifi_restart_due', 'wifi_try', 'wifi_joined', 'wifi_rst_blocked', 'wifi_rst_n', 'wifi_rst_next', 'WIFI_QUIET_S', 'req_s')
+names = ('wifi_alive', 'wifi_task', 'wifi_at', 'wifi_beat', 'wifi_stall_due', 'WIFI_STALL_S', 'wifi_err', 'wifi_slow_n', 'WIFI_FILE', 'WIFI_RST_TRIES', 'wifi_dbg', 'wifi_up_once', 'wifi_rst_prev', 'wifi_kept', 'wifi_fail', 'wifi_keep', 'wifi_said', 'hit_tail', 'wifi_restart_due', 'wifi_try', 'wifi_joined', 'wifi_rst_blocked', 'wifi_rst_n', 'wifi_rst_next', 'WIFI_QUIET_S', 'req_s')
 fails = 0
 
 
@@ -17,7 +17,7 @@ def ok(c, m):
 
 
 clock, status = [100], [1]
-g = {'binascii': __import__('binascii'), 'json': json, 'open': open, 'installing': [False], 'mono_s': lambda: clock[0], 'BOOT': 257, 'VERSION': '1.3.141', 'print': lambda *a: None,
+g = {'keeper_hit': [None, False], 'binascii': __import__('binascii'), 'json': json, 'open': open, 'installing': [False], 'mono_s': lambda: clock[0], 'BOOT': 257, 'VERSION': '1.3.141', 'print': lambda *a: None,
      'wlan': type('w', (), {'status': staticmethod(lambda: status[0])})}
 exec(compile(ast.Module([n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in names
                          or isinstance(n, ast.Assign) and any(getattr(t, 'id', '') in names for t in n.targets)], []), 'core.py', 'exec'), g)
@@ -95,7 +95,24 @@ os.remove(g['WIFI_FILE'])
 g['wifi_try'][0] = 2
 g['wifi_dbg'].append((1, 7, 2, -60, 1))
 g['wifi_joined']()
-ok(not os.path.exists(g['WIFI_FILE']) and g['wifi_try'][0] == 0 and g['wifi_dbg'] == [], 'joined after a try or two: nothing written')
+ok(not os.path.exists(g['WIFI_FILE']) and g['wifi_try'][0] == 0 and g['wifi_dbg'] == [], 'joined again after a try or two, having been on it this start: nothing written')
+g['wifi_up_once'][0] = False
+g['keeper_hit'][:] = [(-66, 6, bytes.fromhex('9c05d6e88f55')), True]
+g['wifi_try'][0] = 1
+g['wifi_dbg'].append((12, 5, 3, -65, -1, '2e349f'))
+g['wifi_joined']()
+kept = json.load(open(g['WIFI_FILE']))
+ok(kept['why'] == 'joined' and kept['tries'] == 1 and kept['log'] == [[12, 5, 3, -65, -1, '2e349f']] and kept['hit'] == 'e88f55' and g['wifi_up_once'][0] is True,
+   "a start whose first join failed: kept once, the failed try's point and the one that worked (9 Dec: a quarter of restarts)")
+os.remove(g['WIFI_FILE'])
+g['wifi_try'][0] = 1
+g['wifi_joined']()
+ok(not os.path.exists(g['WIFI_FILE']), '...once a start only')
+g['wifi_up_once'][0] = False
+g['wifi_try'][0] = 1
+g['wifi_joined']()
+ok(not os.path.exists(g['WIFI_FILE']), 'a start that joined at its first try (the count is 1 while it joins): nothing written (Codex)')
+
 # an update not yet confirmed: only its first start may be restarted for the Wi-Fi (it is allowed three)
 blocked = g['wifi_rst_blocked']
 ok(blocked() is False, 'no update waiting to be confirmed: the restart is allowed')
@@ -154,7 +171,7 @@ h2_ = src[src.index('async def handle(r, w):'):src.index('except BadRequest as e
 ok('if not me:\n        req_s[0] = mono_s()' in h_ and h2_.count('req_s[0] = mono_s()') == 2 and h2_.index('await serve1(') < h2_.rindex('req_s[0] = mono_s()'),
    "handle: the time of each request is kept, the later ones down a kept connection too (not the Pico's own check of its pages)")
 ok(Q >= 240, 'quiet for long enough to type a password in (%d s)' % Q)
-ok("if st == 'ok':\n        wifi_joined()" in src[src.index('async def try_join'):src.index('def joining')], 'a join from the setup screen is marked as joined too')
+ok("if st == 'ok':\n        keeper_hit[0] = hit_used" in src and "keeper_hit[0] = hit_used  # (for the record" in src and "        wifi_joined()  # (it has been on the Wi-Fi this start" in src[src.index('async def try_join'):src.index('def joining')], 'a join from the setup screen is marked as joined too')
 ok("why += wifi_said()" in src, 'update_guard: the reason for putting the old version back says what the last try saw')
 
 
