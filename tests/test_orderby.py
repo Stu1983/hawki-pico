@@ -7,7 +7,7 @@ A.fc.ord, and readings that follow the forecast keep the date where it was. Runs
 import ast, json, os, subprocess, time, types
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
-src = open(os.path.join(ROOT, 'firmware', 'core.py')).read()
+src = open(os.path.join(ROOT, 'firmware', 'core.py')).read() + '\n' + open(os.path.join(ROOT, 'firmware', 'alerting.py')).read()  # (the warnings: alerting.py since v1.3.239)
 tree = ast.parse(src)
 names = ('forecasts', 'fc_saved', 'fc_dirty', 'FC_FILE', 'num', 'set_forecast', 'fc_save', 'fc_parse', '_fc_spare', '_fc_fill', '_set_forecast', 'FC_DAYS', 'order_by', 'REFILL_L', '_level_now', 'MODES', 'mode_of', 'reserve_of', 'active_tanks', 'order_by_iso', '_ob')
 fails = 0

@@ -1,4 +1,4 @@
-"""python3 tests/test_split.py - the modules split out of core.py (heat.py, services.py): every name they use is
+"""python3 tests/test_split.py - the modules split out of core.py (heat.py, services.py, alerting.py): every name they use is
 theirs, imported, a builtin, or handed over by bind() from core.py; every name bind() takes exists in core.py, set
 once at its top level (bound objects are the same objects only if core.py never replaces them); and core.py binds
 each module only after all of those names exist."""
@@ -37,7 +37,7 @@ def top_names(tree):
 
 
 core_top = top_names(core)
-for mod in ('heat', 'services'):
+for mod in ('heat', 'services', 'alerting'):  # (alerting.py: the warnings, since v1.3.239)
     src = open(os.path.join(FW, mod + '.py')).read()
     t = ast.parse(src)
     m = re.search(r"def bind\(g\):\n    for k in (\(.*?\)):", src, re.S)

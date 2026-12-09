@@ -34,7 +34,7 @@ class WDT:
         self.fed += 1
 
 
-src = open(os.path.join(FW, 'core.py')).read()
+src = open(os.path.join(FW, 'core.py')).read() + '\n' + open(os.path.join(FW, 'alerting.py')).read()  # (the warnings: alerting.py since v1.3.239)
 src += '\n' + open(os.path.join(FW, 'webreq.py')).read()  # (and the request handler: webreq.py since v1.3.107)
 names = ('ph_write', 'ph_on', 'ph_off', 'ph_planned', 'wd_read', 'wd_feed', 'freezes', 'freeze_note')
 consts = ('PH', 'WD_SCR', 'ph_n', 'wq', 'ph_last', 'ph_armed', 'WD_HOLD_S', 'WD_MINUTES', 'wd_hw', 'wd_free', 'wh', 'FREEZE_FILE', 'WD_RADIO', 'WD_RADIO_S')

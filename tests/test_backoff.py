@@ -9,7 +9,7 @@ FW = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'firmware')
 sys.path.insert(0, FW)
 import weather
 
-src = open(os.path.join(FW, 'core.py')).read() + '\n' + open(os.path.join(FW, 'services.py')).read()  # (the services: services.py since v1.3.76)
+src = open(os.path.join(FW, 'core.py')).read() + '\n' + open(os.path.join(FW, 'alerting.py')).read() + '\n' + open(os.path.join(FW, 'services.py')).read()  # (the services: services.py since v1.3.76)
 tree = ast.parse(src)
 fails = 0
 

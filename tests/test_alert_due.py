@@ -3,7 +3,7 @@ the alerts loop counts and re-arms offline, silence is timed by the monotonic cl
 before its reading is saved (Codex bug hunt 2026-12-08: each case lost a warning before)."""
 import ast, asyncio, os, sys, time, types
 FW = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'firmware')
-src = open(os.path.join(FW, 'core.py')).read()
+src = open(os.path.join(FW, 'core.py')).read() + '\n' + open(os.path.join(FW, 'alerting.py')).read()  # (the warnings: alerting.py since v1.3.239)
 tree = ast.parse(src)
 fails = 0
 

@@ -1,6 +1,6 @@
 """python3 tests/test_battery.py - the low-battery alert (firmware/app.py battery_check)."""
 import ast, asyncio, os, sys, time
-src = open(os.path.join(os.path.dirname(__file__), '..', 'firmware', 'core.py')).read()
+src = open(os.path.join(os.path.dirname(__file__), '..', 'firmware', 'core.py')).read() + '\n' + open(os.path.join(os.path.dirname(__file__), '..', 'firmware', 'alerting.py')).read()  # (the warnings: alerting.py since v1.3.239)
 tree = ast.parse(src)
 keep = [n for n in tree.body if isinstance(n, (ast.AsyncFunctionDef, ast.FunctionDef)) and n.name in ('battery_check', 'batt_of', 'starting', 'deliver', 'is_due', 'undue', 'armed_any', 'save_alerts')
         or isinstance(n, ast.Assign) and any(getattr(t, 'id', '') in ('BATT_LOW', 'BATT_REARM', 'batt_seen', 'due_unsaved') for t in n.targets)]

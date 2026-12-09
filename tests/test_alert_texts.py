@@ -13,7 +13,7 @@ def ok(c, m):
     fails += 0 if c else 1
 
 
-src = open(os.path.join(FW, 'core.py')).read()
+src = open(os.path.join(FW, 'core.py')).read() + '\n' + open(os.path.join(FW, 'alerting.py')).read()  # (the warnings: alerting.py since v1.3.239)
 tree = ast.parse(src)
 WANT = {'drop_check': 1, 'battery_check': 1, 'silent_check': 2, 'reorder_alert': 2}
 found = {}

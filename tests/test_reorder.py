@@ -6,7 +6,7 @@ measurement every 4 s: a reading only counts once, by its payload.
 """
 import ast, os
 
-src = open(os.path.join(os.path.dirname(__file__), '..', 'firmware', 'core.py')).read()
+src = open(os.path.join(os.path.dirname(__file__), '..', 'firmware', 'core.py')).read() + '\n' + open(os.path.join(os.path.dirname(__file__), '..', 'firmware', 'alerting.py')).read()  # (the warnings: alerting.py since v1.3.239)
 tree = ast.parse(src)
 names = ('low_seen', 'low_confirmed')
 fails = 0

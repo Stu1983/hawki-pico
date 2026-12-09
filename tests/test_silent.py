@@ -1,6 +1,6 @@
 """python3 tests/test_silent.py - the 'monitor gone quiet' alert (firmware/app.py silent_check)."""
 import ast, asyncio, os, sys
-src = open(os.path.join(os.path.dirname(__file__), '..', 'firmware', 'core.py')).read()
+src = open(os.path.join(os.path.dirname(__file__), '..', 'firmware', 'core.py')).read() + '\n' + open(os.path.join(os.path.dirname(__file__), '..', 'firmware', 'alerting.py')).read()  # (the warnings: alerting.py since v1.3.239)
 keep = [n for n in ast.parse(src).body if isinstance(n, ast.AsyncFunctionDef) and n.name == 'silent_check'
         or isinstance(n, ast.Assign) and any(getattr(t, 'id', '') in ('SILENT_H', 'quiet_clock', 'due_unsaved') for t in n.targets)
         or isinstance(n, ast.FunctionDef) and n.name in ('quiet_since_start', 'is_due', 'undue', 'armed_any', 'save_alerts') or isinstance(n, ast.AsyncFunctionDef) and n.name == 'deliver']

@@ -12,7 +12,7 @@ def ok(c, m):
     fails += 0 if c else 1
 
 
-core = open(os.path.join(FW, 'core.py')).read()
+core = open(os.path.join(FW, 'core.py')).read() + '\n' + open(os.path.join(FW, 'alerting.py')).read()  # (the warnings: alerting.py since v1.3.239)
 keep = [x for x in ast.parse(core).body if isinstance(x, (ast.ClassDef, ast.FunctionDef)) and x.name in ('_Notify', 'notify_done')
         or isinstance(x, ast.Assign) and getattr(x.targets[0], 'id', None) == 'notify']
 g = {'sys': sys}
