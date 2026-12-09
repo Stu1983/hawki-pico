@@ -875,7 +875,7 @@ async function dash(){if(!S.update)return;await dlvLoad();swHint();const act=S.t
  $('d_r').textContent=!ok?'–':(big3?A.avgs[3]:A.recent).toFixed(1)+' L/day';
  $('d_r2').textContent=ok?(big3?'3':+A.recentDays.toFixed(1))+'-day average':(P.length?'needs 2 days of readings':HF?'could not load the readings':'no readings yet');
  {const bn=blendNote(ok?A:null);$('d_rT').textContent='Using'+bn[0];$('d_rT').title=bn[1];$('d_r3').textContent=ok?'7-day '+av(7)+'\n'+(+A.recentDays.toFixed(1))+'-day '+A.recent.toFixed(1):' ';$('d_r3').title=bn[1]}
- todayCost(A,ok,t?t.mac:null);
+ todayCost(A,ok,t?[t.mac]:S.tanks.filter(x=>modeOf(x.cfg)!=='off').map(x=>x.mac),t?{[t.mac]:A&&A.fills}:null);
  const wt=$('d_wt');wt.className='card tile';const off=modeOf(t.cfg)==='off';  /* off: no forecast, no order date */
  if(fo&&!off){const c=A.fc,wk=x=>(x-now)/(7*DAY);
   $('d_w').textContent=c.dry==null?'2+ years':wk(c.dry)<1?'Under a week':Math.floor(wk(c.dry))+' week'+(Math.floor(wk(c.dry))===1?'':'s');
@@ -894,16 +894,14 @@ async function dash(){if(!S.update)return;await dlvLoad();swHint();const act=S.t
 
 /* deliveries, for the price (refreshed with the readings, every 10 minutes) */
 let DLV=null;async function dlvLoad(){if(DLV&&Date.now()-DLV.at<6e5)return DLV.d;try{const d=await (await fetch('/api/deliveries')).json();DLV={at:Date.now(),d};return d}catch(e){return DLV?DLV.d:{}}}
-/* pence a litre for the oil in the tank: the newest receipt with a price (see below), else today's quote */
-function oilPrice(mac){const D=DLV?DLV.d:{},pp=r=>r.litres===0?null:r.ppl!=null?r.ppl:r.total!=null&&r.litres>0?r.total/r.litres*100:null;
- const newest=l=>l.filter(r=>pp(r)!=null).sort((a,b)=>b.t-a.t)[0];
- /* this tank's own receipts; for all tanks together, those of the tanks in use (not isolated); then any current tank's */
- const use=S.tanks.filter(t=>mac?t.mac===mac:modeOf(t.cfg)==='use').flatMap(t=>D[t.mac]||[]),cur=S.tanks.flatMap(t=>D[t.mac]||[]);const r=newest(use)||newest(cur);
- if(r)return{p:pp(r),src:'at '+Math.round(pp(r))+'p/L paid'};
- const q=S.price&&S.price.now;return q&&q[2]!=null?{p:q[2],src:'at '+Math.round(q[2])+'p/L quoted'}:null}
-function todayCost(A,ok,mac){
- const pr=oilPrice(mac),av=d=>ok&&A.avgs&&A.avgs[d]!=null?A.avgs[d]:null,c=v=>'£'+(v*pr.p/100).toFixed(2);
- if(!pr||!ok){$('d_c').textContent='–';$('d_c2').textContent=!pr?'add a price to a delivery':'needs 2 days of readings';$('d_c3').textContent=' ';return}
+/* pence a litre for the oil in the tank: the newest receipt of the tanks shown, by the same rule as the month chart and
+   the history page's Costing tile (common.js monthPpl: a receipt with a total and no litres takes them from F, the
+   deliveries the readings show; 0 litres is no oil; none of theirs: any tank's), else today's quote. (Before v1.3.231 the
+   dashboard took the tanks in use only and skipped total-only receipts: a different price from the history page's.) */
+function oilPrice(macs,F){return costPpl(DLV?DLV.d:{},macs,S.tanks.map(t=>t.mac),S.price&&S.price.now&&S.price.now[2],F)}
+function todayCost(A,ok,macs,F){
+ const pr=oilPrice(macs,F),av=d=>ok&&A.avgs&&A.avgs[d]!=null?A.avgs[d]:null,c=v=>'£'+(v*pr.p/100).toFixed(2);
+ if(!pr||!ok){$('d_c').textContent='–';$('d_c2').textContent=!pr?(zeroLitres(DLV&&DLV.d,macs)?'add the litres to a delivery':'add a price to a delivery'):'needs 2 days of readings';$('d_c3').textContent=' ';return}
  const a3=av(3)!=null?av(3):A.recent;$('d_c').textContent=c(a3)+'/day';
  $('d_c2').textContent=(av(3)!=null?'3-day':(+A.recentDays.toFixed(1))+'-day')+' average\n'+pr.src;
  $('d_c3').textContent='7-day '+(av(7)!=null?c(av(7)):'–')+'\n'+(+A.recentDays.toFixed(1))+'-day '+c(A.recent)}
@@ -923,7 +921,8 @@ async function dashAll(ts){$('d_name').textContent=ts.length>2?'All tanks':'Both
  $('d_r').textContent=!ok?'–':(big3?A.avgs[3]:A.recent).toFixed(1)+' L/day';
  $('d_r2').textContent=ok?(big3?'3':+A.recentDays.toFixed(1))+'-day average':(P.length?'needs 2 days of readings':HF?'could not load the readings':'no readings yet');
  {const bn=blendNote(ok?A:null);$('d_rT').textContent='Using'+bn[0];$('d_rT').title=bn[1];$('d_r3').textContent=ok?'7-day '+av(7)+'\n'+(+A.recentDays.toFixed(1))+'-day '+A.recent.toFixed(1):' ';$('d_r3').title=bn[1]}
- todayCost(A,ok,null);
+ const tk=ck+'|'+(AN&&AN.t)+'|'+series.map(x=>x.length&&x[x.length-1].join()).join(';'),TF=!needFills(DLV&&DLV.d,ts.map(x=>x.mac))?null:TFC&&TFC.k===tk?TFC.v:(TFC={k:tk,v:Object.fromEntries(ts.map((t,k)=>[t.mac,analyse(series[k]||[],{now}).fills]))}).v;  /* (each tank's own deliveries, as the history page's TF: only when a receipt has a total and no litres; worked out once per set of readings, not on every redraw) */
+ todayCost(A,ok,ts.map(x=>x.mac),TF);
  const wt=$('d_wt');wt.className='card tile';
  if(fo){const c=A.fc,wk=x=>(x-now)/(7*DAY);
   $('d_w').textContent=c.dry==null?'2+ years':wk(c.dry)<1?'Under a week':Math.floor(wk(c.dry))+' week'+(Math.floor(wk(c.dry))===1?'':'s');
@@ -936,7 +935,6 @@ async function dashAll(ts){$('d_name').textContent=ts.length>2?'All tanks':'Both
  const key='all|'+ck+'|'+(AN&&AN.t)+'|'+(WV&&WV.heat?WXC.key+WXC.at:'-')+'|'+ts.map(t=>t.level).join(',')+'|'+$('c_rate').getBoundingClientRect().width;if(key===DKEY)return;DKEY=key;
  if(!fo)A.fc=null;
  drawRate(ok?A:null,now);drawLvl(P.length?{A,P,reserve,now,cap}:null,HF&&LOADFAIL);
- const tk=ck+'|'+(AN&&AN.t)+'|'+series.map(x=>x.length&&x[x.length-1].join()).join(';'),TF=!needFills(DLV&&DLV.d,ts.map(x=>x.mac))?null:TFC&&TFC.k===tk?TFC.v:(TFC={k:tk,v:Object.fromEntries(ts.map((t,k)=>[t.mac,analyse(series[k]||[],{now}).fills]))}).v;  /* (each tank's own deliveries, as the history page's TF: only when a receipt has a total and no litres; worked out once per set of readings, not on every redraw) */
  drawMonthsTo({svg:'d_mon',lg:'d_monL',sum:'d_monS'},P.length?A:null,now,{noFc:!fo,priceAt:at=>monthPpl(DLV&&DLV.d,ts.map(x=>x.mac),S.tanks.map(x=>x.mac),S.price&&S.price.now&&S.price.now[2],at,TF)})}
 
 // tiny SVG chart kit: one y-axis, recessive grid, hover tooltip

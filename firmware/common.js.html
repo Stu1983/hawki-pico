@@ -682,6 +682,11 @@ function rcptPpl(r,f){const l=r.litres!=null?r.litres:f?f.add:null;return r.litr
 function monthPpl(D,macs,any,quote,at,F){const of=ms=>ms.flatMap(m=>{const l=(D||{})[m]||[];return F&&F[m]?dlvMatch(l,F[m],m).filter(x=>x.r).map(x=>({t:x.r.t,p:rcptPpl(x.r,x.f)})):l.map(r=>({t:r.t,p:rcptPpl(r)}))}),
  pick=l=>{const w=l.filter(x=>x.p!=null).sort((a,b)=>b.t-a.t);return w.length?(w.find(x=>x.t<=at)||w[w.length-1]).p:null},p=pick(of(macs));return p!=null?p:pick(of(any))??(quote!=null?quote:null)}
 /* (F: each tank's deliveries from the readings, mac -> analyse().fills, for records saved with a total and no litres) */
+/* the Costing tiles' price, both pages: the newest receipt of the tanks shown (any tank's if none), else today's quote; src says which */
+function costPpl(D,macs,any,quote,F){const p=monthPpl(D,macs,any,null,Infinity,F);return p!=null?{p,src:'at '+Math.round(p)+'p/L paid'}:quote!=null?{p:quote,src:'at '+Math.round(quote)+'p/L quoted'}:null}
+/* no price, and every record of these tanks is 0 litres with a price (no oil: rcptPpl): the hint asks for litres, not a price (a real delivery
+   without its price beside one: the price, Codex) */
+function zeroLitres(D,macs){const l=macs.flatMap(m=>(D||{})[m]||[]);return l.length>0&&l.every(r=>r.litres===0&&(r.ppl!=null||r.total!=null))}
 function needFills(D,macs){return macs.some(m=>((D||{})[m]||[]).some(r=>r.litres==null&&r.ppl==null&&r.total!=null))}
 function mBar(x,y,w,h){const r=Math.min(4,w/2,h);return `M${x},${y+h}V${y+r}Q${x},${y} ${x+r},${y}H${x+w-r}Q${x+w},${y} ${x+w},${y+r}V${y+h}Z`}
 function mFit(svg,Hh){const W=Math.max(300,Math.round(svg.getBoundingClientRect().width)||640);svg.setAttribute('viewBox','0 0 '+W+' '+Hh);return W}

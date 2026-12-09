@@ -1268,15 +1268,15 @@ async function useFit(mac){const t=S.tanks.find(x=>x.mac===mac),v=FIT&&FIT[mac],
 function costs(){const ids=['c_last','c_avg','c_spent','c_run'];ids.forEach(i=>{$(i).textContent='–';$(i+'2').textContent=''});$('c_run3').textContent=$('c_run4').textContent='';spendByYear();
  const all=receipts(),two=all.some(x=>x.t<=now-548*DAY),yrs=two?2:1,rc=all.filter(x=>x.t>now-yrs*365*DAY);  /* (receipts going back under 18 months: the last 12 months, as before; halving a much shorter record would understate) */
  if(rc.length){const okL=rc.every(x=>x.l!=null),okC=rc.every(x=>x.c!=null);$('c_spent').textContent=okL?L0(rc.reduce((a,x)=>a+x.l,0)/yrs):'–';$('c_spent2').textContent=(okC?gbp0(rc.reduce((a,x)=>a+x.c,0)/yrs)+(two?' a year\n':'\n'):'')+(two?'2-year average':'bought in the last 12 months')+(okL&&okC?'':' (a receipt is missing its litres or cost)')}  /* (Stu 2026-11-23: the 2-year average, as in Spend by year: oil bought one year is often burnt the next, so one year alone swings) */
- const pr=deliveries().filter(x=>pplOf(x)!=null&&litresOf(x)!=null);
- $('c_hint').textContent=pr.length?'Prices include VAT. Running costs use the last price paid.':'Add the price to a delivery (Edit) to track costs.';
- if(!pr.length)return;const last=pr[0];
- $('c_last').textContent=pplOf(last).toFixed(1)+'p/L';$('c_last2').textContent=fmtDY(last.t)+(last.r.supplier?'\n'+last.r.supplier:'');
- const sl=pr.reduce((a,x)=>a+litresOf(x),0),sc=pr.reduce((a,x)=>a+totalOf(x),0);
- $('c_avg').textContent=sl>0?(sc/sl*100).toFixed(1)+'p/L':'–';  /* (receipts with 0 litres: never 'NaNp/L') */$('c_avg2').textContent=pr.length+' deliver'+(pr.length>1?'ies':'y')+' · '+L0(sl);
- 
- if(A&&A.recent!=null&&A.span>=2){const p=pplOf(last)/100,av=d=>A.avgs&&A.avgs[d]!=null?A.avgs[d]:null,a3=av(3);  /* same figures as the dashboard's Costing tile */
-  {const e=$('c_run'),u=document.createElement('small');e.textContent=gbp((a3!=null?a3:A.recent)*p);u.textContent='/day';e.appendChild(document.createElement('wbr'));e.appendChild(u)}  /* (the unit small: '£10.46/day' at full size was cut off by a 360 px phone's tile) */$('c_run2').textContent=(a3!=null?'3-day':Math.round(A.recentDays)+'-day')+' average\nat '+Math.round(pplOf(last))+'p/L paid';
+ const pr=deliveries().filter(x=>pplOf(x)!=null&&litresOf(x)!=null),dl=deliveries().filter(x=>x.r&&rcptPpl(x.r,x.f)!=null),last=dl[0];  /* pr: the average price (litres known); last: the newest priced receipt by common.js rcptPpl, the one the running cost uses (0 litres is no oil) */
+ const cp=T?costPpl(D,T.all?T.tanks.map(x=>x.mac):[T.mac],(S&&S.tanks||[]).map(x=>x.mac),S&&S.price&&S.price.now&&S.price.now[2],T.all?TF:{[T.mac]:A&&A.fills}):null;  /* the dashboard's Costing price too (common.js costPpl: another tank's receipt, else today's quote) */
+ {const add=zeroLitres(D,T?T.all?T.tanks.map(x=>x.mac):[T.mac]:[])?'Add the litres to a delivery (Edit) to track costs: a price for 0 litres is no price a litre.':'Add the price to a delivery (Edit) to track costs.';
+ $('c_hint').textContent=last?'Prices include VAT. Running costs use the last price paid.':cp?add+' Running costs use '+(/quoted/.test(cp.src)?'the latest average quote':'another tank\'s last price')+' until then.':add}
+ if(last){$('c_last').textContent=rcptPpl(last.r,last.f).toFixed(1)+'p/L';$('c_last2').textContent=fmtDY(last.t)+(last.r.supplier?'\n'+last.r.supplier:'')}
+ if(pr.length){const sl=pr.reduce((a,x)=>a+litresOf(x),0),sc=pr.reduce((a,x)=>a+totalOf(x),0);
+  $('c_avg').textContent=sl>0?(sc/sl*100).toFixed(1)+'p/L':'–';  /* (receipts with 0 litres: never 'NaNp/L') */$('c_avg2').textContent=pr.length+' deliver'+(pr.length>1?'ies':'y')+' · '+L0(sl)}
+ if(cp&&A&&A.recent!=null&&A.span>=2){const lp=cp.p,p=lp/100,av=d=>A.avgs&&A.avgs[d]!=null?A.avgs[d]:null,a3=av(3);  /* same figures as the dashboard's Costing tile */
+  {const e=$('c_run'),u=document.createElement('small');e.textContent=gbp((a3!=null?a3:A.recent)*p);u.textContent='/day';e.appendChild(document.createElement('wbr'));e.appendChild(u)}  /* (the unit small: '£10.46/day' at full size was cut off by a 360 px phone's tile) */$('c_run2').textContent=(a3!=null?'3-day':Math.round(A.recentDays)+'-day')+' average\n'+cp.src;
   $('c_run3').textContent='7d '+(av(7)!=null?gbp(av(7)*p):'–')+' · '+Math.round(A.recentDays)+'d '+gbp(A.recent*p);
   let s30=0;for(let d=0,t=A.fc.path[0][0];d<30;d++,t+=DAY)s30+=A.rate(t);$('c_run4').textContent='next 30 days ≈ '+gbp0(s30*p)}}
 /* every tank's saved receipts (a delivery split across tanks counts once). Oil bought one year is often burnt the

@@ -30,10 +30,12 @@ function open(page,url,y){return new JSDOM(pg(page),{url,runScripts:'dangerously
    {const nv=r('Nov')[1].match(/^(\d+) L \(\d+d\) \+ ≈(\d+) L = ≈(\d+) L$/);ok(nv&&Math.abs(+nv[1]+ +nv[2]-nv[3])<=1,'the month as a whole: used so far + forecast = total: '+r('Nov')[1])}
    {const tips=[];w.showTip=(e,l)=>tips.push(l.join('|'));const hit=[...d.querySelectorAll('#c2 .mhit')];hit.forEach(h=>h.dispatchEvent(new w.Event('pointerdown')));
     const nov=tips.find(t=>t.startsWith('Nov 2026')),oct=tips.find(t=>t.startsWith('Oct 2026')),jan=tips.find(t=>t.startsWith('Jan 2027'));
-    const m=nov&&nov.match(/Used (\d+) L.*\|Forecast ≈ (\d+) L more.*\|Month total ≈ (\d+) L.*\|Average year (\d+) L · this month (\d+)% (less|more)/);
-    ok(m&&Math.abs(+m[1]+ +m[2]-m[3])<=1&&+m[5]===Math.abs(Math.round((m[3]/m[4]-1)*100))&&(m[6]==='less')===(+m[3]<+m[4]),'Stu: the month in progress shows used + forecast as one total, and how much less or more than the average year: '+nov);
-    ok(oct&&!/Month total/.test(oct)&&/Average year \d+ L · this month (\d+% (less|more)|the same)/.test(oct),'a finished month: no total line (one part), still against the average year: '+oct);
-    ok(jan&&!/Month total/.test(jan)&&/Forecast ≈ \d+ L\|Average year \d+ L · this month/.test(jan),'a month all forecast: its forecast against the average year: '+jan)}
+    /* (v1.3.204 on: the month under way in two parts, so far and forecast, then the month total against an average year's month) */
+    const m=nov&&nov.match(/So far, 1–\d+ Nov: (\d+) L.*\|Forecast, \d+–30 Nov: ≈ (\d+) L.*\|Month total ≈ (\d+) L[^|]*\|· (\d+)% (less|more) than an average year's November \((\d+) L\)/);
+    ok(m&&Math.abs(+m[1]+ +m[2]-m[3])<=1&&+m[4]===Math.abs(Math.round((m[3]/m[6]-1)*100))&&(m[5]==='less')===(+m[3]<+m[6]),'Stu: the month in progress shows used + forecast as one total, and how much less or more than the average year: '+nov);
+    const pc=(t,u,mon)=>{const x=t&&t.match(new RegExp((u==='Forecast'?'Forecast ≈ ':'Used ')+'(\\d+) L\\|· (?:(\\d+)% (less|more) than|the same as) an average year\'s '+mon+' \\((\\d+) L\\)'));if(!x)return false;const v=Math.round((x[1]/x[4]-1)*100);return x[2]==null?v===0:+x[2]===Math.abs(v)&&(x[3]==='less')===(v<0)};  /* (the % and its direction from the figures themselves, Codex) */
+    ok(oct&&!/Month total/.test(oct)&&pc(oct,'Used','October'),'a finished month: no total line (one part), still against the average year: '+oct);
+    ok(jan&&!/Month total/.test(jan)&&pc(jan,'Forecast','January'),'a month all forecast: its forecast against the average year: '+jan)}
    const svg=d.getElementById('c2');ok(svg.querySelectorAll('rect[stroke-dasharray]').length===8&&svg.querySelectorAll('line[stroke="var(--fg)"]').length===12,'8 forecast bars (Nov to Jun) and 12 average marks drawn')}
   else{ok(head.join('|')==='Month|2026/27|Average'&&/Average year \(usual weather\)/.test(d.getElementById('lg2').textContent),'no figure given: the average year is the usual weather for your own use');
    const avg=rows.slice(1).reduce((a,x)=>a+parseInt(x[2]),0);ok(avg>300&&avg<2000,'...'+avg+' L')}}
