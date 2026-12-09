@@ -1206,10 +1206,7 @@ function drawHow(fo){const hw=['Kept: a reading an hour for each tank for 2 year
 // ---------- deliveries & costs ----------
 let D={},EDIT=null,TF={};  /* TF: each tank's own deliveries, for the all-tanks view */
 // detected deliveries (from the readings) matched to saved records (supplier/price) within 36 h
-function match(recs,fills,mac){const out=[];recs=recs.slice();
- for(const f of fills||[]){let bi=-1,bd=36*H;recs.forEach((r,i)=>{const d=Math.abs(r.t-f.t);if(d<=bd){bd=d;bi=i}});
-  out.push({t:bi>=0?recs[bi].t:f.t,f,mac,r:bi>=0?recs.splice(bi,1)[0]:null})}
- for(const r of recs)out.push({t:r.t,f:null,mac,r});return out}
+const match=dlvMatch;  /* (common.js) */
 /* all tanks: each tank's records matched to that tank's own deliveries (two tanks filled together are two deliveries) */
 function deliveries(){const tag=m=>(D[m]||[]).map(r=>Object.assign({mac:m},r));
  const out=T&&T.all?T.tanks.flatMap(t=>match(tag(t.mac),TF[t.mac],t.mac)):T?match(tag(T.mac),A&&A.fills,T.mac):[];
@@ -1219,7 +1216,7 @@ const pplOf=x=>{const r=x.r;if(!r)return null;if(r.ppl!=null)return r.ppl;const 
 const totalOf=x=>{const r=x.r;if(!r)return null;if(r.total!=null)return r.total;const p=pplOf(x),l=litresOf(x);return p!=null&&l!=null?p*l/100:null};
 const gbp=v=>'£'+v.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
 const gbp0=v=>'£'+Math.round(v).toLocaleString();
-function priceAt(t){const p=deliveries().filter(x=>pplOf(x)!=null);if(!p.length)return null;const b=p.find(x=>x.t<=t);return pplOf(b||p[p.length-1])}
+function priceAt(t){return T?monthPpl(D,T.all?T.tanks.map(x=>x.mac):[T.mac],(S&&S.tanks||[]).map(x=>x.mac),S&&S.price&&S.price.now&&S.price.now[2],t,T.all?TF:{[T.mac]:A&&A.fills}):null}  /* (common.js: the dashboard's month chart prices by the same rule) */
 function renderDeliveries(){const f=$('fills');f.textContent='';const list=deliveries();
  if(!list.length){fitCap();const d=document.createElement('div');d.className='empty';d.textContent='None seen yet. Deliveries show here automatically (any rise of more than '+REFILL_L+' L), or add one yourself.';f.appendChild(d);return}
  for(const x of list){const r=x.r,row=document.createElement('div');row.className='fd';

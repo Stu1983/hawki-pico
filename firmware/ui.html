@@ -890,7 +890,7 @@ async function dash(){if(!S.update)return;await dlvLoad();swHint();const act=S.t
  const key=t.mac+'|'+ck+'|'+(AN&&AN.t)+'|'+(WV&&WV.heat?WXC.key+WXC.at:'-')+'|'+t.level+'|'+$('c_rate').getBoundingClientRect().width;if(key===DKEY)return;DKEY=key;  // redraw only when something changed (keeps a hover open)
  if(!fo||off)A.fc=null;  /* no forecast line until the tiles have one too (and never for an off tank) */
  drawRate(ok?A:null,now);drawLvl(P.length?{A,P,reserve,now,cap:+t.cfg.capacity_l}:null,HF&&LOADFAIL);
- drawMonthsTo({svg:'d_mon',lg:'d_monL',sum:'d_monS'},P.length?A:null,now,{noFc:!fo||off,priceAt:()=>{const pr=oilPrice(t.mac);return pr?pr.p:null}})}  /* (the Oil page's month chart, common.js: from the same figures as the tiles, blended when they are) */
+ drawMonthsTo({svg:'d_mon',lg:'d_monL',sum:'d_monS'},P.length?A:null,now,{noFc:!fo||off,priceAt:at=>monthPpl(DLV&&DLV.d,[t.mac],S.tanks.map(x=>x.mac),S.price&&S.price.now&&S.price.now[2],at,{[t.mac]:A&&A.fills})})}  /* (the Oil page's month chart, common.js: from the same figures as the tiles, blended when they are) */
 
 /* deliveries, for the price (refreshed with the readings, every 10 minutes) */
 let DLV=null;async function dlvLoad(){if(DLV&&Date.now()-DLV.at<6e5)return DLV.d;try{const d=await (await fetch('/api/deliveries')).json();DLV={at:Date.now(),d};return d}catch(e){return DLV?DLV.d:{}}}
@@ -907,13 +907,14 @@ function todayCost(A,ok,mac){
  const a3=av(3)!=null?av(3):A.recent;$('d_c').textContent=c(a3)+'/day';
  $('d_c2').textContent=(av(3)!=null?'3-day':(+A.recentDays.toFixed(1))+'-day')+' average\n'+pr.src;
  $('d_c3').textContent='7-day '+(av(7)!=null?c(av(7)):'–')+'\n'+(+A.recentDays.toFixed(1))+'-day '+c(A.recent)}
+let TFC=null;
 async function dashAll(ts){$('d_name').textContent=ts.length>2?'All tanks':'Both tanks';$('navHist').href='/history?mac=all';
  const ck=JSON.stringify(ts.map(t=>[t.mac,t.cfg])),fresh=AN&&AN.mac==='all'&&AN.ck===ck&&Date.now()/1000-AN.t<600,vk='all|'+ck;ANK=vk;if(fresh)ANW=0;
  const cvs0=AN&&AN.mac==='all'&&AN.ck===ck?AN.cvs:null;
  if(!fresh)await anLoad('all',ck,()=>Promise.all(ts.map((t,k)=>Promise.all([fetch('/api/hist?mac='+okMac(t.mac)).then(r=>{if(!r.ok)throw Error(r.status);return r.arrayBuffer()}),cvs0&&cvs0[k]||fetch('/api/curve?mac='+okMac(t.mac)).then(r=>r.json())])))
    .then(got=>({mac:'all',ck,t:Date.now()/1000,cvs:got.map(g=>g[1]),bases:got.map(([buf,cv])=>parse(buf,cv.h).map(([ts,mm])=>[ts,toL(mm,cv)]))})));
  if(ANK!==vk)return;const HF=anFailed('all',ck);
- const now=Date.now()/1000,series=AN?AN.bases.map((b,k)=>{const s=b.slice(),t=ts[k];if(t.level!=null&&t.age!=null&&t.age<1800&&t.level!==16383)s.push([now-t.age,toL(t.level,AN.cvs[k])]);return s}):[];
+ const now=Date.now()/1000,series=AN?AN.bases.map((b,k)=>{const s=b.slice(),t=ts[k];if(t.level!=null&&t.age!=null&&t.age<1800&&t.level!==16383&&(!s.length||now-t.age>s[s.length-1][0]))s.push([now-t.age,toL(t.level,AN.cvs[k])]);return s}):[];  /* (the live reading only when newer than the last saved one, as one tank and the history page: an older one put a step out of time order, Codex) */
  const P=AN?combine(series,ts.map(t=>t.cfg.isolated)):[],reserve=Math.max(...ts.map(t=>t.cfg.reserve_l??200)),WV=await wxLoad(S);if(ANK!==vk)return;const BD=blendFor(S,ts)?await heatBlend(S):null;if(ANK!==vk)return;const A=anCached(vk,P,{now,reserve,heat:WV&&WV.heat,wxName:WV&&WV.name,yearL:yearFor(S,ts.map(t=>t.mac)),blend:BD},WV);
  const sum=f=>ts.reduce((a,t)=>a+(f(t)||0),0),lit=sum(t=>t.litres),cap=sum(t=>+t.cfg.capacity_l),un=sum(t=>t.unusable&&t.unusable[0]),known=ts.every(t=>t.litres!=null);
  $('d_l').textContent=known?L0(lit):'–';$('d_l2').textContent=(known&&cap?Math.round(lit/cap*1000)/10+'% full\n':'')+ts.map(t=>t.name+' '+(t.litres==null?'–':L0(t.litres))+(modeOf(t.cfg)==='standby'?' (standby)':'')).join('\n')+(un?'\n+ about '+L0(un)+' unusable':'');
@@ -935,7 +936,8 @@ async function dashAll(ts){$('d_name').textContent=ts.length>2?'All tanks':'Both
  const key='all|'+ck+'|'+(AN&&AN.t)+'|'+(WV&&WV.heat?WXC.key+WXC.at:'-')+'|'+ts.map(t=>t.level).join(',')+'|'+$('c_rate').getBoundingClientRect().width;if(key===DKEY)return;DKEY=key;
  if(!fo)A.fc=null;
  drawRate(ok?A:null,now);drawLvl(P.length?{A,P,reserve,now,cap}:null,HF&&LOADFAIL);
- drawMonthsTo({svg:'d_mon',lg:'d_monL',sum:'d_monS'},P.length?A:null,now,{noFc:!fo,priceAt:()=>{const pr=oilPrice(null);return pr?pr.p:null}})}
+ const tk=ck+'|'+(AN&&AN.t)+'|'+series.map(x=>x.length&&x[x.length-1].join()).join(';'),TF=!needFills(DLV&&DLV.d,ts.map(x=>x.mac))?null:TFC&&TFC.k===tk?TFC.v:(TFC={k:tk,v:Object.fromEntries(ts.map((t,k)=>[t.mac,analyse(series[k]||[],{now}).fills]))}).v;  /* (each tank's own deliveries, as the history page's TF: only when a receipt has a total and no litres; worked out once per set of readings, not on every redraw) */
+ drawMonthsTo({svg:'d_mon',lg:'d_monL',sum:'d_monS'},P.length?A:null,now,{noFc:!fo,priceAt:at=>monthPpl(DLV&&DLV.d,ts.map(x=>x.mac),S.tanks.map(x=>x.mac),S.price&&S.price.now&&S.price.now[2],at,TF)})}
 
 // tiny SVG chart kit: one y-axis, recessive grid, hover tooltip
 const NS='http://www.w3.org/2000/svg',ML=44,MR=10,MT=10,MB=24;let CH=190;  /* (CH: the level chart full screen draws taller) */

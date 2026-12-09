@@ -669,6 +669,20 @@ function blendNote(A){const b=A&&A.blend;if(!b)return['',''];const p=x=>Math.rou
    page (with its table) and the dashboard (v1.3.81), drawn into the elements named by ids {svg, lg, sum, tbl}; the page
    gives el, niceStep, L0, showTip and hideTip (its own), opt.priceAt(t) for costs ---- */
 const mGbp0=v=>'£'+Math.round(v).toLocaleString();
+/* the month chart's pence a litre at a time, one rule for the dashboard and the history page (v1.3.230: August was 28 L at £32 on
+   one and £17 on the other, Stu's screens 9 Dec 2026): the receipts of the tanks the chart shows, the one in force then (the
+   newest on or before it, else the oldest); none of theirs: any tank's; none at all: today's quote. A record of 0 litres is
+   no oil in the tank: no price. D: /api/deliveries; macs: the chart's tanks; any: every tank; F: see below */
+/* a saved record paired with the delivery the readings show (the nearest within 36 h), as the Deliveries list pairs them (from hist.html) */
+function dlvMatch(recs,fills,mac){recs=(recs||[]).slice();const out=[];
+ for(const f of fills||[]){let bi=-1,bd=36*H;recs.forEach((r,i)=>{const d=Math.abs(r.t-f.t);if(d<=bd){bd=d;bi=i}});
+  out.push({t:bi>=0?recs[bi].t:f.t,f,mac,r:bi>=0?recs.splice(bi,1)[0]:null})}
+ for(const r of recs)out.push({t:r.t,f:null,mac,r});return out}
+function rcptPpl(r,f){const l=r.litres!=null?r.litres:f?f.add:null;return r.litres===0?null:r.ppl!=null?r.ppl:r.total!=null&&l>0?r.total/l*100:null}  /* (no litres typed: the delivery the readings show, f, as the Deliveries list does) */
+function monthPpl(D,macs,any,quote,at,F){const of=ms=>ms.flatMap(m=>{const l=(D||{})[m]||[];return F&&F[m]?dlvMatch(l,F[m],m).filter(x=>x.r).map(x=>({t:x.r.t,p:rcptPpl(x.r,x.f)})):l.map(r=>({t:r.t,p:rcptPpl(r)}))}),
+ pick=l=>{const w=l.filter(x=>x.p!=null).sort((a,b)=>b.t-a.t);return w.length?(w.find(x=>x.t<=at)||w[w.length-1]).p:null},p=pick(of(macs));return p!=null?p:pick(of(any))??(quote!=null?quote:null)}
+/* (F: each tank's deliveries from the readings, mac -> analyse().fills, for records saved with a total and no litres) */
+function needFills(D,macs){return macs.some(m=>((D||{})[m]||[]).some(r=>r.litres==null&&r.ppl==null&&r.total!=null))}
 function mBar(x,y,w,h){const r=Math.min(4,w/2,h);return `M${x},${y+h}V${y+r}Q${x},${y} ${x+r},${y}H${x+w-r}Q${x+w},${y} ${x+w},${y+r}V${y+h}Z`}
 function mFit(svg,Hh){const W=Math.max(300,Math.round(svg.getBoundingClientRect().width)||640);svg.setAttribute('viewBox','0 0 '+W+' '+Hh);return W}
 function mWxSplit(A,q){const wh=A&&A.wxh;if(!wh||!A.avgWx||!q.o||q.avg==null)return null;let u=0,e=0,a=0,b=0,n=0;
