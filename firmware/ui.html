@@ -165,7 +165,7 @@ dialog::backdrop{background:#0008}
 </div>
 <div id="p_fc" hidden>
 <h2>Forecast</h2>
-<div class="card"><div>Oil used in a typical year</div><div class="mut" style="margin:4px 0 10px"><div>· Optional: leave it empty if you don't know</div><div>· Stands in for last year until you have one of your own</div><div>· Each month is forecast from it, scaled by how you are running against it so far</div><div>· It is the average year on the history page</div><div>· A month with real readings goes by those from then on, never mixed with this</div></div>
+<div class="card"><div>Oil used in a typical year</div><div class="mut" style="margin:4px 0 10px"><div>· Optional: leave it empty if you don't know</div><div>· Used in place of last year until you have a year of your own readings</div><div>· Each month is forecast from it, scaled to how your use so far compares with it</div><div>· It is the average year on the history page</div><div>· Dates with enough readings from the same time in earlier years go by those, never mixed with this</div></div>
 <div class="row" style="gap:8px;justify-content:flex-start"><input id="yr_l" type="number" inputmode="numeric" min="100" max="50000" step="50" placeholder="Litres, e.g. 2100" style="flex:1;margin:0" onkeydown="if(event.key==='Enter')yrSave()"><button onclick="yrSave()">Save</button></div>
 <div class="mut" id="yr_st" style="min-height:18px;margin-top:6px"></div></div>
 

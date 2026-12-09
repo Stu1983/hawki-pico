@@ -1046,11 +1046,11 @@ function drawWeather(){drawDow();const c4=$('c4'),c5=$('c5'),c6=$('c6');[c4,c5,c
  /* the wind as the forecast counts it (A.wind: k C colder per km/h over the usual for the time of year): how much of
     these same days the forecast's heating (degree days, clamped at none) explains without the wind and with it */
  const wf=A&&A.wind,kw=wf&&wf.k>0?wf.k:0,r2of=(h,q)=>{const m=q.length,x=q.map(p=>h(p[2]+DAY/2)),ax=mean(x),ay=mean(q.map(p=>p[1]));let xx=0,xy=0,yy=0;q.forEach((p,i)=>{xx+=(x[i]-ax)**2;xy+=(x[i]-ax)*(p[1]-ay);yy+=(p[1]-ay)**2});return xx>0&&yy>0&&xy>0?xy*xy/(xx*yy):0};
- let r2d=null;if(kw&&A.wxh&&A.wxh0){const q=pts.filter(p=>A.wxh.has(p[2]+DAY/2));if(q.length>=14)r2d=[r2of(A.wxh0.raw||A.wxh0,q),r2of(A.wxh.raw||A.wxh,q)]}  /* (the weather's own degree days: 'temperature alone explains', not the damped heating need, WX_G v1.3.219, Codex) */
+ let r2d=null;if(kw&&A.wxh&&A.wxh0){const q=pts.filter(p=>A.wxh.has(p[2]+DAY/2));if(q.length>=14)r2d=[r2of(A.wxh0.raw||A.wxh0,q),r2of(A.wxh.raw||A.wxh,q),q.length]}  /* (its own day count: the chart's days with weather, not the wind's heating days, Codex) */  /* (the weather's own degree days: 'temperature alone explains', not the damped heating need, WX_G v1.3.219, Codex) */
  /* the note: a fact a line (message review, v1.3.113) */
- factLines(note,[n>=14&&b<0?(-b).toFixed(2)+' L a day more per degree colder ('+n+' days, explains '+Math.round(r2*100)+'%)':n<14?'The trend line comes after 14 days with both figures':null,
+ factLines(note,[n>=14&&b<0?'Each degree colder: '+(-b).toFixed(2)+' L a day more (over '+n+' days; the temperature accounts for '+Math.round(r2*100)+'% of the ups and downs)':n<14?'The trend line comes after 14 days with both figures':null,
   kw?'Wind: each 10 km/h over the usual ('+Math.round(wf.wnow)+' km/h now) counts as '+(10*kw).toFixed(1)+' °C colder':wf&&wf.n>=WIND_MIN_DAYS?'Wind: no clear difference so far ('+wf.n+' heating days)':null,
-  kw?(r2d?'Temperature alone explains '+Math.round(r2d[0]*100)+'%; with wind '+Math.round(r2d[1]*100)+'% ('+wf.n+' heating days)':'Fitted to '+wf.n+' heating days'):null,
+  kw?(r2d?'Over '+r2d[2]+' days: the temperature accounts for '+Math.round(r2d[0]*100)+'% of the ups and downs, with the wind '+Math.round(r2d[1]*100)+'%':'Fitted to '+wf.n+' heating days'):null,
   'Weather: '+(S.wx&&S.wx.name||'your location')+' (Open-Meteo)'])}
 /* the level chart: on the shared chart code (range buttons, drag, pinch), its full screen in the same group so both show the same days */
 function drawLevel(){const svg=$('c1');if(P.length<2){svg.textContent='';const W=fit(svg,240);el('text',{x:W/2,y:120,'text-anchor':'middle'},svg,'Collecting readings: the first point appears on the hour.');return}
