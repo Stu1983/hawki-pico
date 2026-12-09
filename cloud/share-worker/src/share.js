@@ -242,6 +242,10 @@ export function heatData(u) {
   return ['tadoh', 'boil', 'boilh'].some(k => { try { return unb64(String(f[k] || '').replace(/\s+/g, '')).length > 4; } catch (e) { return false; } });
 }
 const HEAT_LINK = '<style>#navHeat[hidden],#nHeat[hidden]{display:inline-block!important}</style>';  // (ui.html's, hist.html's)
+// Boosting rooms is for the house itself, never a backup (and boost groups aren't sent): the Rooms page's Boost heading and card hidden
+const NO_BOOST = '<style>h2:has(+.card #bstL),.card:has(#bstL){display:none!important}</style>'  // (and for browsers without :has, Codex:
+  + '<script>addEventListener(\'DOMContentLoaded\',()=>{const l=document.getElementById(\'bstL\'),c=l&&l.closest(\'.card\');if(!c)return;c.style.display=\'none\';'
+  + 'const h=c.previousElementSibling;if(h&&h.tagName===\'H2\')h.style.display=\'none\'})</script>';  // the same two, the nodes kept for bstDraw)
 
 export function inject(html, id, u, B) {
   const at = Math.max(0, Math.floor(+u.at || 0)), when = new Date(at * 1000).toISOString().slice(0, 16).replace('T', ' ');
@@ -253,7 +257,7 @@ addEventListener('DOMContentLoaded',()=>{const b=document.createElement('div');b
 b.style.cssText='position:sticky;top:0;z-index:99;background:#7a4a00;color:#fff;font:600 13px system-ui;padding:6px 10px;text-align:center';document.body.prepend(b)});
 const V=V0,keep=e=>{const a=e.target&&e.target.closest&&e.target.closest('a[href]'),h=a&&a.getAttribute('href');if(h&&h[0]==='/'&&(h==='/'||'#?'.indexOf(h[1])>=0||(h.indexOf('/history')===0||h.indexOf('/heating')===0)))a.setAttribute('href',V+h)};
 ['click','auxclick','contextmenu','touchstart','mousedown','focusin'].forEach(k=>addEventListener(k,keep,true))})();${RO}</script>`;
-  return html.replace(/<head[^>]*>/i, m => m + s + (heatData(u) ? HEAT_LINK : ''));
+  return html.replace(/<head[^>]*>/i, m => m + s + NO_BOOST + (heatData(u) ? HEAT_LINK : ''));
 }
 
 async function page(name, fw, also) {
@@ -464,6 +468,7 @@ async function view(req, env, now, url, id, p) {
     const b = await priceh();
     return bin(b || new Uint8Array(0));
   }
+  if (p === '/api/tado/boost') return json({});  // (no boost groups in a backup: none, quietly, never a 404; the card is hidden: NO_BOOST)
   if (p === '/api/tado' && url.searchParams.get('f') !== 'h') {  // (each room's: from the rooms' upload, fetched only when asked)
     const R = await roomsData(env, id, now);
     return (R && roomsApi(R, url.searchParams, u.at)) || err('not available in a shared view', 404);
