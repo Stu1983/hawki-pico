@@ -74,7 +74,15 @@ ok(not late, 'every borrowed name exists in core.py before the bind (not yet: %s
 again = [k for k in NAMES if k in rebound or (count.get(k, 0) > 1 and k != 'BOOT')]
 ok(not again, 'none is ever set again in core.py (a function\'s `global`, or a second assignment): %s' % again)
 ok('serve1 = phased(10, True)(webreq.serve1)' in csrc, "serve1 keeps its 'web request' mark")
-big = dict((n, os.path.getsize(os.path.join(FW, n))) for n in os.listdir(FW) if n.endswith(('.py', '.html')))
+# (since v1.3.153 the three big pages ship only as their compressed copies, X.gz.html, made by tools/release.py: the
+# plain page is never sent, so it is the copy that must stay under the cap; v1.3.235: hist.html at 190 KB failed here
+# though the update sends its 65 KB copy)
+GZ_PAGES = ('ui.html', 'hist.html', 'common.js.html')
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools'))
+import release as _rel
+ok(tuple(_rel.GZ_PAGES) == GZ_PAGES, 'the pages shipped compressed are the ones tools/release.py compresses')
+big = dict((n, os.path.getsize(os.path.join(FW, n))) for n in os.listdir(FW) if n.endswith(('.py', '.html', '.pem')) and n not in GZ_PAGES and n not in [g[:-5] + '.gz.html' for g in GZ_PAGES])  # (.pem: the CA files ship too, Codex)
+big.update((n[:-5] + '.gz.html', len(_rel.gz_bytes(open(os.path.join(FW, n), 'rb').read()))) for n in GZ_PAGES)
 ok(max(big.values()) < 190000, 'every file an update sends is well under the 200 KB cap (largest: %s %d)' % max(big.items(), key=lambda x: x[1]))
 print('\n%d failed' % fails if fails else '\nall passed')
 sys.exit(1 if fails else 0)

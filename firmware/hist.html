@@ -594,10 +594,10 @@ function roomReach(q){const ts=[],Tv=[],Gv=[],Ov=[];let gi=0;
 /* the note under the room's figures: how long its raised times last, and how long it needs to get there from how far
    short it usually is, at its own warm-up rate (Warms up). Facts only: the schedule is the user's to change */
 function reachNote(R,up){if(!R||!R.n||R.blk==null)return[];  /* (need: to within 0.3°, as Reaches its target counts it; a verdict only where it agrees with how often it gets there) */const hm=m=>m<60?m+' min':Math.floor(m/60)+'h '+String(Math.round(m%60)).padStart(2,'0')+'m';
- const L=['Its raised targets usually last '+hm(R.blk)+' (last month)'];
- if(up!=null&&up>0&&R.gap!=null){
-  const nd=Math.max(0,R.gap-0.3)/up*60,need=Math.max(15,Math.round(nd/15)*15),sh=R.ok/R.n,v=nd>R.blk*1.1&&sh<0.75?': longer than they last':nd<=R.blk&&sh>=0.75?': they last long enough':'';
-  L.push('From '+R.gap.toFixed(1)+'° short, as usual, it needs about '+hm(need)+' at '+up.toFixed(1)+' °C/h'+v)}
+ const L=['When its target is raised, the new setting usually lasts '+hm(R.blk)+' (last month)'];  /* (plain words, v1.3.235) */
+ if(up!=null&&up>=0.1&&R.gap!=null){  /* (under 0.1 °C/h it would read 'At its usual 0.0 °C/h ... 17h 30m', Codex) */
+  const nd=Math.max(0,R.gap-0.3)/up*60,need=Math.max(15,Math.round(nd/15)*15),sh=R.ok/R.n,v=nd>R.blk*1.1&&need>R.blk&&sh<0.75?': longer than the setting lasts':nd<=R.blk&&sh>=0.75?': the setting lasts long enough':'';
+  L.push('At its usual '+up.toFixed(1)+' °C/h, from '+R.gap.toFixed(1)+' °C short (as usual) it needs about '+hm(need)+v)}
  return L}
 function reachTile(R){if(!R)return['Reaches its target','–','no readings for\nthe last month'];if(!R.n)return['Reaches its target','–','no rise of its target\nto judge, last month'];
  const m=R.med,mt=m==null?null:m<60?m+' min':Math.floor(m/60)+'h '+String(m%60).padStart(2,'0')+'m';
@@ -652,12 +652,12 @@ function roomOilH(OH,BLx,d0,d1){const out={s:{},tot:0,none:0,unk:0,days:0},R0={}
 const dayNow=()=>{const td=new Date(midnight(now)*1000);return Math.round(Date.UTC(td.getFullYear(),td.getMonth(),td.getDate())/86400000)-10957};
 let RHT=null;  /* the promise of every room's roomHeat: {room: {...}} */
 function roomsHeat(){if(RHT)return RHT;RHT=Promise.all([roomsQ(),roomWx()]).then(([m,wx])=>{const o={};for(const k in m)o[k]=roomHeat(m[k],wx);return o});return RHT}
-const lossOK=h=>h&&h.k!=null&&h.kH>=24;  /* (a day's worth of spells with no heat at least) */
+const lossOK=h=>h&&h.k!=null&&h.k>0&&h.kH>=24;  /* (a day's worth of spells with no heat at least; a room that warms with its heat off (sun, the rooms around it) fits k<=0: no 'Loses heat -0.05 °C/h', never ranked, Codex) */
 async function roomHeatShow(id){const all=await roomsHeat();if(ROOM!==id)return;if(!all[id]&&RQ[id])all[id]=roomHeat(RQ[id],await roomWx());if(ROOM!==id)return;const h=all[id],rk=Object.keys(all).filter(k=>lossOK(all[k])).sort((x,y)=>all[y].k-all[x].k),pos=rk.indexOf(String(id));
  const nth=p=>nthOf(p+1);
  const OH=await roomsHours();if(ROOM!==id)return;const RR=RQ[id]&&RQ[id].T.length?roomReach(RQ[id]):null;
  tiles2('r1H',[['Warms up',h&&h.up!=null?h.up.toFixed(1)+' °C/h':'–',h&&h.up!=null?'while heating\n'+h.upN+' spells, last month':'no heat-up of 45 min\nin the last month'],
-  ['Loses heat',lossOK(h)?(10*h.k).toFixed(2)+' °C/h':'–',lossOK(h)?'per 10° over outside'+(pos>=0&&rk.length>1?'\n'+(pos===0?'fastest':nth(pos)+' fastest')+' of '+rk.length+' rooms':''):'too few spells without\nheat yet'],oilTile(id,OH),reachTile(RR)]);lines('r1RN',reachNote(RR,h&&h.up));$('r1RN').dataset.r=id}
+  ['Loses heat',lossOK(h)?(10*h.k).toFixed(2)+' °C/h':'–',lossOK(h)?'per 10 °C above outside'+(pos>=0&&rk.length>1?'\n'+(pos===0?'fastest':nth(pos)+' fastest')+' of '+rk.length+' rooms':''):h&&h.k!=null&&h.kH>=24?'no clear cooling\nwith the heat off':'too few spells without\nheat yet'],oilTile(id,OH),reachTile(RR)]);lines('r1RN',reachNote(RR,h&&h.up));$('r1RN').dataset.r=id}
 function nthOf(n){const s=['th','st','nd','rd'],v=n%100;return n+(s[(v-20)%10]||s[v]||s[0])}  /* (1st, 2nd, 3rd, 4th ... 11th, 12th, 13th, 21st) */
 /* a note as lines: each fact on its own line with a leading dot (nulls left out) */
 function lines(id,L){factLines($(id),L)}
@@ -666,7 +666,7 @@ function oilTile(id,OH){if(!BL||!OH||!Object.keys(OH).length)return['Oil, last 3
  return['Oil, last 30 days',R?(s*R.r/3600).toFixed(1)+' L':hmS(s/3600),Math.round(100*s/o.tot)+'% of the burner'+(p>=0?'\n'+(p===0?'most':nthOf(p+1)+' most')+' of '+rk.length+' rooms':'')+(o.days<30?'\n'+o.days+' of 30 days read':'')]}
 function lossRoom(box){if(!box.dataset.n){box.style.minHeight=Math.max(120,30*new Set(Object.keys(TD.n).concat(TD.r.map(r=>String(r[1])))).size)+'px';box.dataset.n=1}}  /* (every room the list has, named or not: its rows' space kept from the start, so nothing below moves when they come) */
 async function drawLoss(){const box=$('rmLoss');if(!box)return;lossRoom(box);const all=await roomsHeat(),rk=Object.keys(all).filter(k=>lossOK(all[k])).sort((x,y)=>all[y].k-all[x].k);box.textContent='';
- if(!rk.length){box.innerHTML='<div class="empty">Not enough spells without heat yet (it needs a month of quarter hours and the weather for your location).</div>';return}
+ if(!rk.length){box.innerHTML='<div class="empty">'+(Object.keys(all).some(k=>all[k]&&all[k].k!=null&&all[k].kH>=24)?'No room has enough recorded cooling to compare yet.':'Not enough spells without heat yet (it needs a month of quarter hours and the weather for your location).')+'</div>';return}  /* (enough spells but none cooling: said so, Codex) */
  const mx=Math.max(...rk.map(k=>all[k].k));
  for(const k of rk){const h=all[k],r=document.createElement('div');r.className='lsr';const nm=document.createElement('span');nm.textContent=TD.n[k]||'Room '+k;const tr=document.createElement('div');tr.className='rmtr';const b=document.createElement('i');b.style.width=(100*h.k/mx).toFixed(1)+'%';tr.appendChild(b);
   const vv=document.createElement('span');vv.className='lsv';vv.textContent=(10*h.k).toFixed(2)+' °C/h'+(h.up!=null?' · warms '+h.up.toFixed(1):'');r.appendChild(nm);r.appendChild(tr);r.appendChild(vv);r.onclick=()=>roomOpen(k);box.appendChild(r)}}

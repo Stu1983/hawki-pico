@@ -38,5 +38,6 @@ js = "const bd=o=>o.bn?o.b/o.bn:-1;const rows=%s.map(([n,a,l,b,bn=7])=>[n,{a,l,b
 out = json.loads(subprocess.run(['node', '-e', js], capture_output=True, text=True).stdout.strip() or '[]')
 ok(out == ['3 days', 'valves T', 'valves K', 'valves S', 'valves same', 'wall B', 'wall A', 'wall C', 'none', 'unmeasured'],
    "his rooms: the cold valve bedroom first, every wall-thermostat room below the valve rooms that are below target longer, though the wall rooms ask the boiler most; equal: more calling first; a room measured on 3 of the 7 days ranked by its time a measured day; one never measured last, however much it asked (%s)" % out)
+ok('const lossOK=h=>h&&h.k!=null&&h.k>0&&h.kH>=24;' in H and "'no clear cooling\\nwith the heat off'" in H, 'a room that warms with its heat off: no negative Loses heat, never ranked (Codex)')
 print('\n%d failed' % fails if fails else '\nall passed')
 sys.exit(1 if fails else 0)
