@@ -214,12 +214,15 @@ async def serve1(r, w, me, buf, again):
     if path in ('/', '/index.html'):
         return await send_page(w, 'ui.html', 'text/html; charset=utf-8', inm, gz)
     if path in ICON_PATHS:  # (iPhones ask for /apple-touch-icon.png by themselves, even without the page's link)
-        import icon
-        png = binascii.a2b_base64(icon.B64)
-        w.write(('HTTP/1.0 200 OK\r\nContent-Type: image/png\r\nContent-Length: %d\r\nCache-Control: max-age=604800\r\n'
-                 'Connection: close\r\n\r\n' % len(png)).encode())
-        w.write(png)
-        return await asyncio.wait_for(w.drain(), 20)
+        # sent from flash in pieces (icon.png.html: icon.py's PNG, the same bytes, checked by tests/test_icon.py), as the
+        # pages are. Until v1.3.244 icon.py was imported for it, and its 5.4 KB of base64 stayed in the heap for good
+        # after a phone's first ask (5.5 KB, measured on the Pico); let go after each, it would need 5.4 KB in one
+        # piece to load again, which a fragmented heap can't always give (Codex)
+        try:
+            os.stat('icon.png.html')
+        except OSError:  # (this file without its icon, put on by hand: a 404, not a connection dropped unanswered)
+            return await send(w, 404, '"no icon"')
+        return await send_file(w, 'icon.png.html', 'image/png', 'max-age=604800')
     if path == '/widget.js':  # (the Scriptable widget, with this Pico's own name already in it: Config, On your phone)
         with open('widget.js.html') as f:
             js = f.read().replace("'http://hawki-pico.local'", "'http://%s.local'" % HOSTNAME)

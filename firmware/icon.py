@@ -1,5 +1,7 @@
 """The home-screen icon (180x180 PNG, base64): Add to Home Screen on an iPhone, the browser tab, the installed
-app. Kept in a .py file so it travels with the releases like every other file."""
+app. The source of it: the online backup's server reads it from GitHub (cloud/share-worker), and icon.png.html is
+these bytes decoded, what the Pico sends (tests/test_icon.py checks they match). Since v1.3.244 the Pico never imports
+it: its 5.4 KB of base64 stayed in the heap for good after a phone's first ask."""
 B64 = (
     'iVBORw0KGgoAAAANSUhEUgAAALQAAAC0CAIAAACyr5FlAAAPpUlEQVR42u1de4xU53U/53z33rnz2t1ZdsFgHjY2dsBR/IDixMZx'
     'VOo2VUidOq5RFTWtHyqV5apSq0ZRIzdu/rBkq5XcOm0aRWobNYnzUAW2EqVS5cR5IhvXoQFCjA0s5m3Y18zuzNy59zunf9zdZV+D'
