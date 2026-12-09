@@ -32,7 +32,7 @@ function run({ state, fail, family = 'small', param = '', cache = null, now = Da
   return fn(...Object.values(env)).then(() => { global.Date = RealDate; return { texts, out: env.out, files, asked, all: texts.map(t => t.s).join(' | ') } });
 }
 
-const tank = (o) => Object.assign({ mac: 'aa:bb:cc:00:00:01', name: 'Tank 1', litres: 611.4, percent: 46, age: 720, order_by: '2026-12-29T09:00:00+00:00', cfg: {} }, o);
+const tank = (o) => Object.assign({ mac: 'aa:bb:cc:00:00:01', name: 'Tank 1', litres: 611.4, percent: 46, age: 720, order_by: new Date(2026, 11, 29, 9).toISOString(), cfg: {} }, o);
 (async () => {
   let r = await run({ state: { primary: 'aa:bb:cc:00:00:01', tanks: [tank()] } });
   ok(/611/.test(r.all) && /46%/.test(r.all) && /Tank 1/.test(r.all), 'one tank: litres, % and its name (' + r.all + ')');
@@ -40,7 +40,7 @@ const tank = (o) => Object.assign({ mac: 'aa:bb:cc:00:00:01', name: 'Tank 1', li
   ok(r.asked[0] === 'http://hawki-pico.local/api/state' && r.out.url === 'http://hawki-pico.local/', 'asks hawki-pico.local; a tap opens the page');
   ok(JSON.parse(r.files['/docs/hawki-widget.json']).v.litres === 611, 'keeps the figures for when it can\'t reach the monitor');
 
-  r = await run({ state: { primary: 'all', tanks: [tank(), tank({ mac: 'b', name: 'Tank 2', litres: 300, percent: 25, order_by: '2026-12-20T09:00:00+00:00' })] } });
+  r = await run({ state: { primary: 'all', tanks: [tank(), tank({ mac: 'b', name: 'Tank 2', litres: 300, percent: 25, order_by: new Date(2026, 11, 20, 9).toISOString() })] } });
   ok(/2 tanks/.test(r.all) && /911/.test(r.all) && /Order by Sun 20 Dec/.test(r.all), 'both tanks on the dashboard: added together, the earlier order date (' + r.all + ')');
   ok(/ 36% /.test(' '+r.texts.map(t=>t.s).join(' ')+' '), '...% of the two together, 911 of 2,529 L (' + r.all + ')');
 
@@ -56,14 +56,14 @@ const tank = (o) => Object.assign({ mac: 'aa:bb:cc:00:00:01', name: 'Tank 1', li
   r = await run({ state: { primary: null, tanks: [] } });
   ok(/No tanks added yet/.test(r.all), 'no tanks: says so');
 
-  const cache = JSON.stringify({ pico: 'http://hawki-pico.local', at: Date.parse('2026-11-18T08:30:00Z'), v: { name: 'Tank 1', litres: 615, percent: 47, orderBy: '2026-12-29T09:00:00.000Z', age: 60 } });
+  const cache = JSON.stringify({ pico: 'http://hawki-pico.local', at: Date.parse('2026-11-18T08:30:00Z'), v: { name: 'Tank 1', litres: 615, percent: 47, orderBy: new Date(2026, 11, 29, 9).toISOString(), age: 60 } });
   r = await run({ fail: true, cache });
   const asOf = r.texts.find(t => /as of/.test(t.s));
   ok(/615/.test(r.all) && asOf && asOf.textColor.hex === '#c98a1a', 'out of reach: the last figures, marked "as of" in amber (' + r.all + ')');
-  const old = JSON.stringify({ pico: 'http://hawki-pico.local', at: Date.parse('2026-11-16T08:30:00Z'), v: { name: 'Tank 1', litres: 640, percent: 49, orderBy: null, age: 60 } });
+  const old = JSON.stringify({ pico: 'http://hawki-pico.local', at: new Date(2026, 10, 16, 8, 30).getTime(),  /* (local: the widget shows the phone's time) */ v: { name: 'Tank 1', litres: 640, percent: 49, orderBy: null, age: 60 } });
   r = await run({ fail: true, cache: old });
   ok(/as of Mon 08:30/.test(r.all), 'old figures from earlier in the week: the day too (' + r.all + ')');
-  r = await run({ fail: true, cache: JSON.stringify({ pico: 'http://hawki-pico.local', at: Date.parse('2026-11-01T08:30:00Z'), v: { name: 'Tank 1', litres: 700, percent: 53, age: 60 } }) });
+  r = await run({ fail: true, cache: JSON.stringify({ pico: 'http://hawki-pico.local', at: new Date(2026, 10, 1, 8, 30).getTime(), v: { name: 'Tank 1', litres: 700, percent: 53, age: 60 } }) });
   ok(/as of 1 Nov/.test(r.all), 'older still: the date (' + r.all + ')');
   r = await run({ fail: true, cache: old, param: 'http://192.168.1.99' });
   ok(/Can't reach the monitor/.test(r.all) && !/640/.test(r.all), 'another monitor\'s address: never shows the figures kept for this one (' + r.all + ')');
@@ -76,7 +76,7 @@ const tank = (o) => Object.assign({ mac: 'aa:bb:cc:00:00:01', name: 'Tank 1', li
   r = await run({ fail: true });
   ok(/Can't reach the monitor/.test(r.all) && /home Wi-Fi/.test(r.all), 'out of reach with nothing kept: says so, and to check the home Wi-Fi');
 
-  for (const [ob, want, colour] of [['2026-11-25T09:00:00+00:00', /Order by/, '#c4423b'], ['2026-12-05T09:00:00+00:00', /Order by/, '#c98a1a'], ['2026-11-10T09:00:00+00:00', /Order now/, '#c4423b']]) {
+  for (const [ob, want, colour] of [[new Date(2026, 10, 25, 9).toISOString(), /Order by/, '#c4423b'], [new Date(2026, 11, 5, 9).toISOString(), /Order by/, '#c98a1a'], [new Date(2026, 10, 10, 9).toISOString(), /Order now/, '#c4423b']]) {
     r = await run({ state: { primary: 'aa:bb:cc:00:00:01', tanks: [tank({ order_by: ob })] } });
     const t = r.texts.find(x => /Order/.test(x.s));
     ok(t && want.test(t.s) && t.textColor.hex === colour, ob.slice(0, 10) + ': "' + (t && t.s) + '" in ' + colour);
