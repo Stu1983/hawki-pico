@@ -69,7 +69,7 @@ if have_node:
             later = g['order_by'](f, f['cur'] - cum[4], f['t0'] + 5 * 86400, 200)
             ok(later is not None and abs(later - d['ord']) < 1, '   five days on, used as forecast: still %s' % (later and time.strftime('%d %b', time.gmtime(later))))
     d = js(now, 8, 900, 'all')
-    g['set_forecast'](dict(d['body']))
+    g['set_forecast'](dict(d['body'], tanks=[M]))  # (the tanks it was worked out for, as the dashboard sends them)
     f = g['forecasts']['all']
     ok(abs(g['order_by'](f, f['cur'], f['t0'], 200) - d['ord']) < 1, 'the all-tanks forecast too')
 
@@ -105,6 +105,16 @@ except ValueError as ex:
 g['set_forecast'](dict(good, cum=[5.0 * (i + 1) for i in range(400)]))
 f = g['forecasts'][M]
 ok(f['t0'] == good['t0'], '...the same readings again: taken (a second phone, or the next refresh)')
+for label, tk in (('no tanks list (worked out before v1.3.223)', None), ('worked out for other tanks', [M, 'aa:aa:aa:aa:aa:02'])):
+    held = g['forecasts'].get('all')
+    try:
+        g['set_forecast'](dict(good, mac='all', t0=clock[0], **({} if tk is None else {'tanks': tk})))
+        ok(False, 'refused, all tanks: ' + label)
+    except ValueError as ex:
+        ok('other tanks' in str(ex) and g['forecasts'].get('all') is held, 'refused, all tanks: %s; the one held kept (Codex, v1.3.223)' % label)
+g['set_forecast'](dict(good, mac='all', t0=clock[0], tanks=[M.upper()]))
+ok(g['forecasts']['all']['tanks'] == [M], '...for the tanks in use now (any case): taken')
+g['forecasts'].pop('all', None)
 ok(type(f['t0']) is int and 'reserve' not in f, 'kept with an int time; the posted reorder level is never used (the Pico\'s own)')
 ok(g['order_by'](f, 150, clock[0], 200) == clock[0], 'already at or below the reorder level: today')
 ok(g['order_by'](f, 99999, clock[0], 200) is None, 'not within 400 days: no date')

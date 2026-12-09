@@ -68,6 +68,11 @@ const st=(t2cfg,primary)=>({tanks:[tank(A1,'Tank 1',250,{}),tank(A2,'Tank 2',t2c
   const f=posts.filter(p=>p[0]==='/api/forecast');ok(f.length===1&&f[0][1].mac===A1&&f[0][1].cum.length===400&&f[0][1].reserve===200,'dashboard sends its forecast once ('+f.length+'), 400 days of running totals')}
  {const posts=[],s=st({litres:7,cfg:{mode:'off',isolated:1790000000}},A2);const w=open('ui.html','http://pico/#dash',s,posts);await wait(500);
   ok(!posts.some(p=>p[0]==='/api/forecast'),'an off tank on the dashboard: nothing sent')}
+ /* v1.3.223: the all-tanks forecast says which tanks it was worked out for (the Pico takes it only for the tanks in use) */
+ {const posts=[],w=open('ui.html','http://pico/#dash',st({litres:500,cfg:{}},'all'),posts);await wait(600);const f=posts.filter(p=>p[0]==='/api/forecast');
+  ok(f.length===1&&f[0][1].mac==='all'&&JSON.stringify(f[0][1].tanks)===JSON.stringify([A1,A2]),'both tanks on the dashboard: the forecast names both ('+(f[0]&&JSON.stringify(f[0][1].tanks))+')')}
+ {const posts=[],w=open('ui.html','http://pico/#dash',st({litres:500,cfg:{mode:'standby',isolated:1790000000}},A1),posts);await wait(600);const f=posts.filter(p=>p[0]==='/api/forecast');
+  ok(f.length===1&&f[0][1].mac===A1&&!('tanks' in f[0][1]),"one tank's own forecast: no list (its address says it)")}
  /* v1.3.220: the forecast carries the version the page was loaded from (the Pico takes only its own); the Pico updated
     under an open page, the page keeps sending its own; refused as from another version, it reloads onto the new code -
     but never in Config, where something typed would be lost */

@@ -2192,6 +2192,9 @@ def _set_forecast(b):
     # someone on the Wi-Fi can't set it)
     cur = num(b['cur'], 0, 1000000)
     old = forecasts.get(key)
+    if key == 'all' and sorted(str(m).lower() for m in (b.get('tanks') or ())) != active_tanks():
+        raise ValueError('made for other tanks')  # (worked out before a tank was switched on or off: its totals are those
+        # tanks', though it would be stamped with today's - Codex, v1.3.223)
     if old and t0 < old['t0']:  # (from older readings than the one held - a phone whose history hadn't caught up, a post
         raise ValueError('older than the forecast held')  # held up - never replaces it: Codex, v1.3.222)
     forecasts[key] = {'t0': t0, 'cur': cur, 'cum': cum, 'at': int(now)}
