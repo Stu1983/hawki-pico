@@ -14,7 +14,7 @@ def ok(c, m):
 
 src = open(os.path.join(FW, 'services.py')).read()
 keep = [x for x in ast.parse(src).body if isinstance(x, (ast.ClassDef, ast.FunctionDef)) and x.name in ('_Share', 'share_done')
-        or isinstance(x, ast.Assign) and getattr(x.targets[0], 'id', None) in ('SHARE_HOST', 'SHARE_FILE', 'share')]
+        or isinstance(x, ast.Assign) and getattr(x.targets[0], 'id', None) in ('SHARE_HOST', 'SHARE_FILE', 'SHARE_RFILE', 'share')]
 g = {}
 exec(compile(ast.Module(keep, []), 'services.py', 'exec'), g)
 sys.modules.pop('share', None)
@@ -28,6 +28,8 @@ ok('share' in sys.modules and callable(f) and len(f()) > 4, 'anything else: shar
 g['share_done']()
 ok('share' not in sys.modules and len(f()) > 4, 'let go after (a function already taken still works)')
 ok(sh.FILE == real.FILE and g['SHARE_FILE'] == real.FILE, 'its file name the same as share.py\'s')
+sys.modules.pop('share', None)
+ok(sh.RFILE == real.RFILE and 'share' not in sys.modules, 'the rooms\' upload file named without share.py loaded (v1.3.240), the same as share.py\'s')
 sys.modules.pop('share', None)
 _ = sh.FILE
 ok('share' not in sys.modules, 'the clean-up naming its file never loads share.py (Codex: a second failing import there skipped share_done)')

@@ -253,8 +253,34 @@ globalThis.fetch = realFetch;
   r = await call('GET', '/apple-touch-icon.png'); const png = new Uint8Array(await r.arrayBuffer()); globalThis.fetch = f0;
   ok(r.status === 200 && r.headers.get('Content-Type') === 'image/png' && png[1] === 0x50 && png[2] === 0x4e && png[3] === 0x47 && png.length > 1000, 'the icon: the Pico\'s own (' + png.length + ' bytes)'); }
 
+// ---- the rooms (v1.3.240): their own upload beside the backup, answered to the Rooms page
+{ const enc = (parts) => { const b = [new TextEncoder().encode('HKR1')]; for (const [n, v] of parts) { const nb = new TextEncoder().encode(n), vb = typeof v === 'string' ? new TextEncoder().encode(v) : v, h = new Uint8Array(5 + nb.length); h[0] = nb.length; h.set(nb, 1); new DataView(h.buffer).setUint32(1 + nb.length, vb.length, true); b.push(h, vb); }
+    const o = new Uint8Array(b.reduce((a, x) => a + x.length, 0)); let i = 0; for (const x of b) { o.set(x, i); i += x.length; } return o; };
+  const R1 = enc([['n', JSON.stringify({3: 'Box<room>'})], ['r', new Uint8Array([1, 2, 3, 4])], ['k', '{"3":"valve"}']]);
+  r = await call('PUT', '/u/HK-ZZZZ-ZZZZ/rooms', R1, {'X-Key': K1});
+  ok(r.status === 404 && !env.SHARE.m.has('r:HK-ZZZZ-ZZZZ'), 'rooms for an ID with no backup: refused (no new IDs this way)');
+  r = await call('PUT', '/u/' + SID + '/rooms', R1, {'X-Key': K2});
+  ok(r.status === 403 && !env.SHARE.m.has('r:' + SID), 'rooms with another key: refused');
+  r = await call('PUT', '/u/' + SID + '/rooms', new TextEncoder().encode('{"not":"rooms"}'), {'X-Key': K1});
+  ok(r.status === 400, 'not a rooms upload: refused');
+  r = await call('PUT', '/u/' + SID + '/rooms', R1, {'X-Key': K1});
+  ok(r.status === 200 && env.SHARE.m.has('r:' + SID), 'rooms by the backup\'s own Pico: kept beside it');
+  r = await call('PUT', '/u/' + SID + '/rooms', R1, {'X-Key': K1});
+  ok(r.status === 429, 'again at once: too soon (its own wait, never the backup\'s)');
+  r = await call('GET', '/v/' + SID + '/api/tado?f=n');
+  ok(r.status === 200 && JSON.stringify(await r.json()) === '{"3":"Boxroom"}', 'the view hands the page the names, stripped as everything else');
+  r = await call('GET', '/v/' + SID + '/api/tado?f=r&from=9000');
+  ok(r.status === 200 && Array.from(new Uint8Array(await r.arrayBuffer())).join() === '1,2,3,4', '...each room\'s days');
+  r = await call('GET', '/v/' + SID + '/api/tado?f=o');
+  ok(r.status === 404, '...a part not sent (oil by room, left out for room): not available, as before');
+  r = await call('GET', '/v/' + SID + '/api/tado?f=h');
+  ok(r.status === 200, '...and the house\'s hours still from the backup itself');
+  r = await call('PUT', '/u/' + SID + '/rooms', R1, {'X-Key': K1, 'Content-Length': String(5e6)});
+  ok(r.status === 429 || r.status === 413, 'too large or too soon: refused'); }
+
 r = await call('DELETE', '/u/' + SID, undefined, {'X-Key': K2});
 ok(r.status === 403, 'deleting with another key: refused');
 r = await call('DELETE', '/u/' + SID, undefined, {'X-Key': K1});
 ok(r.status === 200 && (await call('GET', '/u/' + SID)).status === 404, 'deleted by its Pico: gone');
+ok(!env.SHARE.m.has('r:' + SID) && (await call('GET', '/v/' + SID + '/api/tado?f=n')).status === 404, '...its rooms with it');
 process.exit(fails ? 1 : 0);

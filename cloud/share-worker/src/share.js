@@ -84,6 +84,8 @@ async function upload(req, env, id, now) {
     if (!m) return err('nothing backed up under that ID', 404, cors);
     if (m.h !== await sha(key)) return err('not this Pico\'s ID', 403, cors);
     await env.SHARE.delete('d:' + id);
+    await env.SHARE.delete('r:' + id);  // (its rooms with it)
+    rcache.delete(id);
     return json({ok: true}, 200, cors);
   }
   if (+req.headers.get('Content-Length') > MAX) return err('too large', 413, cors);
@@ -334,6 +336,13 @@ export async function handle(req, env, now = Math.floor(Date.now() / 1000)) {
     if (req.method === 'OPTIONS') return new Response(null, {status: 204, headers: cors});
     return inviteName(env, url.searchParams.get('c')) === null ? err('that invite code isn\'t right', 403, cors) : json({ok: true}, 200, cors);
   }
+  const ru = /^\/u\/([^/]+)\/rooms$/.exec(p);
+  if (ru) {  // the rooms' upload (v1.3.240): its own entry, once a day, only for an ID whose backup is here
+    if (req.method === 'OPTIONS') return new Response(null, {status: 204, headers: cors});
+    const id = okId(ru[1]);
+    if (!id) return err('a backup ID looks like HK-7QM2-XFD9', 400, cors);
+    return req.method === 'PUT' ? uploadRooms(req, env, id, now) : err('not allowed', 405, cors);
+  }
   if (p.startsWith('/u/')) {
     if (req.method === 'OPTIONS') return new Response(null, {status: 204, headers: cors});
     const id = okId(p.slice(3));
@@ -361,6 +370,89 @@ export async function handle(req, env, now = Math.floor(Date.now() / 1000)) {
   return view(req, env, now, url, cookieId(req), p);
 }
 
+// ---------- the rooms (v1.3.240): the Pico's room files as they are, one upload a day ----------
+// The body: 'HKR1', then for each part <B name length><name><I length (LE)><bytes>. Parts: n (room names, JSON),
+// now (each room now, JSON), k (kinds, JSON), s (schedules, JSON), r (each room's days), o (oil by room), q<day>
+// (that day's 15 minutes: 'HKQ1' <H day><I start> then each room's block). Stored as 'r:<ID>'.
+export function roomsParse(buf) {
+  const b = new Uint8Array(buf), v = new DataView(b.buffer, b.byteOffset, b.byteLength), out = {};
+  if (b.length < 4 || String.fromCharCode(b[0], b[1], b[2], b[3]) !== 'HKR1') return null;
+  let i = 4;
+  while (i < b.length) {
+    const nl = b[i];
+    if (i + 1 + nl + 4 > b.length) return null;
+    const name = String.fromCharCode(...b.subarray(i + 1, i + 1 + nl)), n = v.getUint32(i + 1 + nl, true), s = i + 5 + nl;
+    if (!/^(n|now|k|s|r|o|q\d{1,6})$/.test(name) || s + n > b.length || name in out) return null;
+    out[name] = b.subarray(s, s + n);
+    i = s + n;
+  }
+  return out;
+}
+
+async function uploadRooms(req, env, id, now) {
+  const key = req.headers.get('X-Key') || '';
+  if (!/^[0-9a-f]{32}$/.test(key)) return err('no key', 401, cors);
+  const m = await meta(env, id);
+  if (!m) return err('nothing backed up under that ID', 404, cors);  // (the rooms only beside a backup)
+  if (m.h !== await sha(key)) return err('not this Pico\'s ID', 403, cors);
+  if (!stillInvited(env, m.inv)) return err('this backup\'s invite code has been cancelled', 403, cors);
+  if (+req.headers.get('Content-Length') > MAX) return err('too large', 413, cors);
+  const body = await req.arrayBuffer();
+  if (body.byteLength > MAX) return err('too large', 413, cors);
+  if (!roomsParse(body)) return err('not a rooms upload', 400, cors);
+  const r = await env.SHARE.getWithMetadata('r:' + id, {type: 'stream'}), rm = r.value === null ? null : (r.metadata || {});
+  if (r.value) await r.value.cancel();  // (the metadata only, as meta())
+  if (rm && now - (rm.at || 0) < GAP) return err('too soon: one upload every few minutes', 429, cors);
+  const day = Math.floor(now / 86400), n = rm && rm.day === day ? (rm.n || 1) + 1 : 1;
+  if (n > DAY_MAX) return err('too many uploads today', 429, cors);
+  await env.SHARE.put('r:' + id, body, {metadata: {at: now, size: body.byteLength, day, n}});
+  rcache.delete(id);
+  return json({ok: true, at: now}, 200, cors);
+}
+
+const rcache = new Map();
+async function roomsData(env, id, now) {
+  const c = rcache.get(id);
+  if (c && now - c.t < 60) return c.r;
+  const v = await env.SHARE.get('r:' + id, 'arrayBuffer'), R = v ? roomsParse(v) : null;
+  if (rcache.size > 20) rcache.clear();
+  rcache.set(id, {t: now, r: R});
+  return R;
+}
+
+const D2000 = 946684800;  // (the Pico's days: weather.day_of, days since 2000-01-01 UTC)
+export function roomsApi(R, q, at) {
+  const f = q.get('f'), js = x => { try { return new Response(JSON.stringify(plain(JSON.parse(new TextDecoder().decode(x)))), {headers: {'Content-Type': 'application/json', 'Cache-Control': 'no-store'}}); } catch (e) { return null; } };
+  if (f === 'n' || f === 'now' || f === 'k' || f === 's') return R[f] ? js(R[f]) : null;
+  if (f === 'r' || f === 'o') return R[f] ? bin(R[f]) : null;
+  if (f !== 'q' && f !== 'qa') return null;
+  const today = Math.floor(((+at || 0) - D2000) / 86400), d1 = +q.get('to') || today, d0 = Math.max(+q.get('from') || d1 - 7, d1 - 32);
+  if (!Number.isInteger(d0) || !Number.isInteger(d1) || d1 - d0 > 400) return err('bad days', 400);
+  const room = +q.get('room') || 0, parts = [];
+  for (let d = d0; d <= d1; d++) {
+    const x = R['q' + d];
+    if (!x || x.length < 10 || String.fromCharCode(x[0], x[1], x[2], x[3]) !== 'HKQ1') continue;
+    const h = x.subarray(4, 10), body = x.subarray(10);
+    if (f === 'qa') {  // (tado.q_all: <H day><I start><H length> then the day's blocks)
+      if (body.length > 65535) continue;
+      parts.push(h, Uint8Array.of(body.length & 255, body.length >> 8), body);
+      continue;
+    }
+    let i = 0;  // (tado.room_range: one room's block, the day's <H day><I start> first)
+    while (i + 3 <= body.length) {
+      const r = body[i] | body[i + 1] << 8, n = body[i + 2];
+      let j = i + 3 + n;
+      for (let k = 0; k < 2; k++) { if (j >= body.length) break; j += 1 + 2 * body[j]; }
+      if (r === room) { parts.push(h, body.subarray(i, j)); break; }
+      i = j;
+    }
+  }
+  const out = new Uint8Array(parts.reduce((a, p) => a + p.length, 0));
+  let o = 0;
+  for (const p of parts) { out.set(p, o); o += p.length; }
+  return bin(out);
+}
+
 // Each backup's pages sit under its own /v/<ID>/, so two backups open in two tabs never swap (one cookie for every
 // tab did: Conor's Forecast tab showed Stu's, 2026-11-24).
 async function view(req, env, now, url, id, p) {
@@ -371,6 +463,10 @@ async function view(req, env, now, url, id, p) {
   if (p === '/api/prices' && url.searchParams.get('h') === '1') {
     const b = await priceh();
     return bin(b || new Uint8Array(0));
+  }
+  if (p === '/api/tado' && url.searchParams.get('f') !== 'h') {  // (each room's: from the rooms' upload, fetched only when asked)
+    const R = await roomsData(env, id, now);
+    return (R && roomsApi(R, url.searchParams, u.at)) || err('not available in a shared view', 404);
   }
   if (p.startsWith('/api/')) return api(u, p, url.searchParams) || err('not available in a shared view', 404);
   const name = PAGES[p];

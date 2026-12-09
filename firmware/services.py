@@ -250,12 +250,13 @@ async def weather_task():
 # cfg['share_host']: another backup server (someone's own); else share.HOST.
 SHARE_HOST = 'hawki-share.northcoast.workers.dev'  # (share.HOST, kept here too: the state asks for it every poll)
 SHARE_FILE = 'share.up'  # (share.FILE: the clean-up after a backup never loads share.py just to name it)
+SHARE_RFILE = 'shr.up'  # (share.RFILE, the rooms' upload: likewise)
 
 
 class _Share:
     # share.py loaded only while it's used (a backup, 3 a day; turning it on): 4.1 KB of the heap otherwise (v1.3.172,
     # measured on the Pico), dropped again after (share_done)
-    HOST, FILE = SHARE_HOST, SHARE_FILE
+    HOST, FILE, RFILE = SHARE_HOST, SHARE_FILE, SHARE_RFILE
 
     def __getattr__(self, name):
         import share as m
@@ -271,7 +272,8 @@ def share_done():
     sys.modules.pop('notify', None)  # (share.py borrows notify's TLS context: let go with it, v1.3.173)
 
 
-share_state = {'err': None, 'derr': None, 'size': None, 'want': False, 'next': 0, 'gap': 1800, 'dnext': 0, 'dgap': 1800, 'busy': False}
+share_state = {'err': None, 'derr': None, 'size': None, 'want': False, 'next': 0, 'gap': 1800, 'dnext': 0, 'dgap': 1800, 'busy': False,
+               'rerr': None, 'rsize': None, 'rwant': False, 'rnext': 0, 'rgap': 1800}  # (r: the rooms' upload, once a day)
 
 
 def share_host():
@@ -292,7 +294,7 @@ def share_view():
     sh = cfg.get('share') or {}
     return {'on': bool(sh.get('on')), 'id': sh.get('id') if sh.get('on') else None, 'at': sh.get('at') or None,
             'err': share_state['err'], 'derr': share_state['derr'], 'busy': share_state['busy'] or share_state['want'] and not share_state['err'], 'host': share_host() or None,
-            'deleting': bool(share_dels()), 'own_host': bool(cfg.get('share_host'))}
+            'deleting': bool(share_dels()), 'own_host': bool(cfg.get('share_host')), 'rat': sh.get('rat') or None, 'rerr': share_state['rerr']}
 
 
 def set_share(b):
@@ -309,18 +311,18 @@ def set_share(b):
         cfg['share'] = {'on': True, 'id': share.new_id(), 'key': share.new_key(), 'at': 0,
                         'inv': ''.join(c for c in str(b.get('invite') or '') if c.isalpha() or c.isdigit())[:64]}  # (as the server compares them)
         share_done()
-        share_state['want'] = True
+        share_state['want'] = share_state['rwant'] = True
     elif b.get('on') is False and sh.get('on'):
         cfg['share_del'] = share_dels() + [{'id': sh['id'], 'key': sh['key'], 'host': share_host()}]  # (deleted in the background)
         cfg['share'] = {'on': False}
-        share_state['want'] = False
+        share_state['want'] = share_state['rwant'] = False
     elif b.get('now') and sh.get('on'):
-        share_state['want'] = True
+        share_state['want'] = share_state['rwant'] = True
     else:
         return share_view()
-    share_state['err'] = None
-    share_state['next'] = share_state['dnext'] = 0
-    share_state['gap'] = 1800
+    share_state['err'] = share_state['rerr'] = None
+    share_state['next'] = share_state['dnext'] = share_state['rnext'] = 0  # (the rooms too: "Back up now" after
+    share_state['gap'] = share_state['rgap'] = 1800  # a rooms failure tries them now, not hours later, Codex)
     save_cfg(cfg)
     return share_view()
 
@@ -347,6 +349,77 @@ def share_files():
     return {'deliv': 'deliv.json', 'hist': {m: hist_name(m) for m in cfg['tanks']},
             'wx': weather.FILE, 'wxf': weather.FFILE, 'wxw': weather.WFILE, 'wxfw': weather.FWFILE, 'prices': price.FILE,
             'boil': boiler.FILE, 'boilh': boiler.HFILE, 'tadoh': tado.HFILE}  # (tado: the house's hours only: room names stay here)
+
+
+SHARE_ROOMS_H = 6  # the rooms go once a day from this hour (UTC): tado's night read (00:00-06:00) is in by then
+
+
+def rooms_parts():
+    """The rooms' upload (v1.3.240, Stu: the backup's Heating page had no rooms): [(name, bytes or a file)] - each room
+    as "Room N", numbered in the order of tado's room ids (Stu: numbers, never the names, some of them children's; the
+    rest of tado.json, its login, never goes either), each room now, the kinds, the schedules,
+    each room's days, oil by room, then the 15-minute days, newest first (rooms_fit drops from the end). [] without tado."""
+    try:
+        os.stat(tado.RFILE)
+    except OSError:
+        return []
+    import heat
+    try:
+        with open(heat.NOWF) as f:
+            nw = json.load(f)
+        now = json.dumps({'at': nw[0], 'rooms': nw[1]}).encode()
+    except Exception:
+        now = b'{}'
+    ids = sorted(tado.load_state().get('names') or {}, key=lambda r: int(r) if str(r).isdigit() else 1 << 30)
+    parts = [('n', json.dumps(dict((r, 'Room %d' % (i + 1)) for i, r in enumerate(ids))).encode()), ('now', now), ('k', tado.KFILE),
+             ('s', tado.SCHED), ('r', tado.RFILE), ('o', tado.OFILE)]
+    return parts + [('q%d' % d, 'tq_%d.bin' % d) for d in sorted(tado.q_days(0), reverse=True)]
+
+
+def _fsize(v):
+    if isinstance(v, (bytes, bytearray)):
+        return len(v)
+    try:
+        return os.stat(v)[6]
+    except OSError:
+        return 0
+
+
+def rooms_fit(parts, room, spare=60000):
+    """The parts that fit in `room` bytes of flash, keeping `spare` free: the oldest 15-minute days go first, then oil by
+    room; None if even the rest doesn't fit."""
+    parts = list(parts)
+    tot = 4 + sum(5 + len(n) + _fsize(v) for n, v in parts)
+    while tot + spare > room and parts and parts[-1][0][0] == 'q':
+        n, v = parts.pop()
+        tot -= 5 + len(n) + _fsize(v)
+    if tot + spare > room:
+        for i, (n, v) in enumerate(parts):
+            if n == 'o':
+                tot -= 5 + len(n) + _fsize(v)
+                parts.pop(i)
+                break
+    return parts if tot + spare <= room else None
+
+
+def rooms_due(sh, now):
+    # once a day after SHARE_ROOMS_H, or on "Back up now" (and switching on); only once the backup itself is on the server
+    if not sh.get('on') or not sh.get('at'):
+        return False
+    return share_state['rwant'] or (sh.get('rat') or 0) // 86400 < int(now // 86400) and time.gmtime(int(now))[3] >= SHARE_ROOMS_H
+
+
+def share_rooms(host, sh, now):
+    parts = rooms_parts()
+    if parts:
+        parts = rooms_fit(parts, free_bytes())
+        if parts is None:
+            raise OSError('not enough room on the Pico to put the rooms together')
+        share_state['rsize'] = with_room(lambda: share.build_rooms)(parts)
+        with_room(lambda *a: share.upload_rooms(*a), host, sh['id'], sh['key'])
+    sh['rat'] = int(now)  # (no tado: nothing to send, asked again tomorrow)
+    save_cfg(cfg)
+    share_state['rwant'] = False
 
 
 def share_size_guess():
@@ -383,12 +456,18 @@ async def _share_step():  # (marked as step 8, 'online backup', by bind(): see t
     d = dels[0] if dels and mono_s() >= share_state['dnext'] else None  # (a server that's gone never holds up the backup)
     sh = cfg.get('share') or {}
     up = sh.get('on') and (share_state['want'] or share_due(sh, now)) and mono_s() >= share_state['next']
-    if not d and not up:
+    ru = not d and not up and rooms_due(sh, now) and mono_s() >= share_state['rnext']  # (the rooms: never before the backup)
+    if not d and not up and not ru:
         return
+    k = 'd' if d else 'r' if ru else ''  # (each its own error and its own wait)
     await web_quiet()
+    if ru and share_state['want'] and mono_s() >= share_state['next']:  # ("Back up now" pressed while the rooms waited: the
+        ru, k = False, ''  # backup itself first, as always, Codex)
     share_state['busy'] = True
     wd_hold[0] += 1
     try:
+        rm(share.FILE)  # (one left by a restart part-way, never counted against the room this one needs, Codex)
+        rm(share.RFILE)
         if d:
             with_room(lambda *a: share.delete(*a), d.get('host') or share.HOST, d['id'], d['key'])  # (share.py loaded inside
             # with_room: short of memory for it, room is made and it's tried again, as for the request itself)
@@ -398,6 +477,9 @@ async def _share_step():  # (marked as step 8, 'online backup', by bind(): see t
             else:
                 cfg.pop('share_del', None)
             save_cfg(cfg)
+        elif ru:
+            if cfg.get('share') is sh and sh.get('on'):  # (still on after the wait for a quiet moment: turned off
+                share_rooms(host, sh, now)  # meanwhile, nothing goes, as for the backup itself, Codex)
         elif cfg.get('share') is sh and sh.get('on'):
             if share_size_guess() + 60000 > free_bytes():
                 raise OSError('not enough room on the Pico to put the upload together')
@@ -406,17 +488,18 @@ async def _share_step():  # (marked as step 8, 'online backup', by bind(): see t
             sh['at'] = int(now)
             save_cfg(cfg)
             share_state['want'] = False
-        share_state['derr' if d else 'err'] = None
-        share_state['dgap' if d else 'gap'] = 1800
+        share_state[k + 'err'] = None
+        share_state[k + 'gap'] = 1800
     except Exception as ex:
-        share_state['derr' if d else 'err'] = str(ex) or repr(ex)
-        g = 'dgap' if d else 'gap'
-        share_state['dnext' if d else 'next'] = mono_s() + share_state[g]  # (30 minutes, doubling to 8 hours)
+        share_state[k + 'err'] = str(ex) or repr(ex)
+        g = k + 'gap'
+        share_state[k + 'next'] = mono_s() + share_state[g]  # (30 minutes, doubling to 8 hours)
         share_state[g] = min(8 * 3600, share_state[g] * 2)
     finally:
         wd_hold[0] -= 1
         share_state['busy'] = False
         rm(share.FILE)
+        rm(share.RFILE)
         share_done()
 
 

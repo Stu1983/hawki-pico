@@ -3,7 +3,8 @@ share server (a Cloudflare Worker) under a random ID, like HK-7QM2-XFD9. The own
 helping them, who sees the same Dashboard and Forecast pages; the same ID restores the readings to a new Pico.
 
 Never sent: the Wi-Fi name or password, the PIN, notification keys, MQTT, the network details or the place name.
-Tank names and delivery notes go as typed (the owner is told so).
+Tank names and delivery notes go as typed (the owner is told so). With tado, once a day each room's heating history and
+schedules go too, the rooms numbered (Room 1, Room 2 ...: never their names, nor tado's login; v1.3.240, the owner is told so).
 The location goes as the postcode district (if given for oil prices) and the weather location rounded to a
 quarter of a degree (about 15 miles by 10). Only this Pico can change or delete its upload: it alone holds the
 key (made here, never shown). Runs on CPython and MicroPython.
@@ -13,6 +14,8 @@ import tlsres
 
 HOST = 'hawki-share.northcoast.workers.dev'  # the share server (cloud/share-worker)
 FILE = 'share.up'
+RFILE = 'shr.up'  # the rooms' upload (build_rooms): its own entry on the server, once a day
+RMAG = b'HKR1'
 ALPH = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'  # Crockford's base 32: no I, L, O or U to misread
 STATE_KEYS = ('tanks', 'primary', 'year_l', 'switch', 'price')  # all else in /api/state stays on the Pico
 
@@ -146,7 +149,7 @@ class _Refused(Exception):
     pass
 
 
-def _send(method, host, path, key, body_file=None, deadline=60, invite=None):
+def _send(method, host, path, key, body_file=None, deadline=60, invite=None, ctype='application/json'):
     """One HTTPS request to the share server, the body streamed from a file. -> (status, first 300 bytes of the reply)."""
     import notify  # (its TLS context and per-read deadline)
     t0 = time.time()
@@ -160,12 +163,12 @@ def _send(method, host, path, key, body_file=None, deadline=60, invite=None):
             raise OSError('the backup server took too long')  # (the time already spent on the list that refused it)
         try:
             return _send1(method, host, path, key, body_file, deadline, invite, notify, t0, n, ai, lists[k](), last,
-                          15 if not k else max(1, min(15, left)), bool(k))
+                          15 if not k else max(1, min(15, left)), bool(k), ctype)
         except _Refused:
             continue  # (refused in the handshake: nothing sent, so the next list is tried)
 
 
-def _send1(method, host, path, key, body_file, deadline, invite, notify, t0, n, ai, ctx, last=True, wait=15, again=False):
+def _send1(method, host, path, key, body_file, deadline, invite, notify, t0, n, ai, ctx, last=True, wait=15, again=False, ctype='application/json'):
     # _send over one connection, checked against ctx (last: no other list to try after it; wait: its socket's timeout;
     # again: another list's connection, after one refused: only the time that is left, for its connecting and again for
     # its handshake)
@@ -180,9 +183,9 @@ def _send1(method, host, path, key, body_file, deadline, invite, notify, t0, n, 
             s.settimeout(max(1, min(wait, left)))
         raw, s = s, tlsres.wrap(ctx, s, host, tlsres.ROOM)  # (the memory held for TLS used if it runs short)
         w = s.write if hasattr(s, 'write') else s.sendall
-        head = ('%s %s HTTP/1.0\r\nHost: %s\r\nUser-Agent: hawki-pico\r\nX-Key: %s\r\nContent-Type: application/json\r\n'
+        head = ('%s %s HTTP/1.0\r\nHost: %s\r\nUser-Agent: hawki-pico\r\nX-Key: %s\r\nContent-Type: %s\r\n'
                 '%sContent-Length: %d\r\nConnection: close\r\n\r\n'
-                % (method, path, host, key, 'X-Invite: %s\r\n' % invite if invite else '', n)).encode()
+                % (method, path, host, key, ctype, 'X-Invite: %s\r\n' % invite if invite else '', n)).encode()
         try:
             w(head)  # (the handshake happens here, first: a certificate not trusted stops it before any of this is sent)
         except Exception as ex:
@@ -225,6 +228,42 @@ def _why(status, body):
 
 def upload(host, sid, key, path=FILE, invite=None):
     status, body = _send('PUT', host, '/u/' + sid, key, path, invite=invite)
+    if not 200 <= status < 300:
+        raise OSError(_why(status, body))
+
+
+def build_rooms(parts, out=RFILE):
+    """Write the rooms' upload: RMAG, then for each part <B name length><name><I length><bytes>. parts: [(name, bytes,
+    or a file's path)], small ones (names, now) as bytes, the big ones copied from their files a KB at a time (never held
+    whole). A file gone meanwhile is left out. Returns the size in bytes."""
+    import struct
+    with open(out, 'wb') as o:
+        o.write(RMAG)
+        for name, v in parts:
+            nb = name.encode()
+            if isinstance(v, (bytes, bytearray)):
+                o.write(struct.pack('<B', len(nb)) + nb + struct.pack('<I', len(v)))
+                o.write(v)
+                continue
+            try:
+                f = open(v, 'rb')
+            except OSError:
+                continue
+            with f:
+                n = os.stat(v)[6]
+                o.write(struct.pack('<B', len(nb)) + nb + struct.pack('<I', n))
+                left = n
+                while left > 0:  # (exactly the length written above, even if the file grows meanwhile; one that
+                    b = f.read(min(1024, left))  # shrinks: this upload is given up, and tried again later)
+                    if not b:
+                        raise OSError('a room file changed while the backup was being made')
+                    o.write(b)
+                    left -= len(b)
+    return os.stat(out)[6]
+
+
+def upload_rooms(host, sid, key, path=RFILE):
+    status, body = _send('PUT', host, '/u/' + sid + '/rooms', key, path, ctype='application/octet-stream')
     if not 200 <= status < 300:
         raise OSError(_why(status, body))
 

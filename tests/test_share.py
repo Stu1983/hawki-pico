@@ -1,6 +1,6 @@
 """python3 tests/test_share.py - Online backup (firmware/share.py and app.py's share_* functions): what the upload
 holds (and never holds), the ID, and when it uploads, retries, and deletes."""
-import ast, asyncio, base64, json, os, struct, sys, tempfile
+import ast, asyncio, base64, json, os, struct, sys, tempfile, time
 FW = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'firmware')
 sys.path.insert(0, FW)
 import share  # noqa: E402
@@ -67,7 +67,7 @@ ok(share.area(cfg2) == {'pc': None, 'lat': 55.0, 'lon': -6.5} and share.clean_st
 
 # ---- app.py: switching on and off, when it uploads, retries, deletes
 src = open(os.path.join(FW, 'core.py')).read() + '\n' + open(os.path.join(FW, 'services.py')).read()  # (the services: services.py since v1.3.76)
-names = ('SHARE_EVERY', 'share_done', 'share_host', 'ok_host', 'share_state', 'share_view', 'set_share', 'share_dels', 'share_due', 'share_files', 'share_size_guess', '_share_step')  # (share_step is _share_step, marked as a step by services.bind)
+names = ('SHARE_EVERY', 'share_done', 'share_host', 'ok_host', 'share_state', 'share_view', 'set_share', 'share_dels', 'share_due', 'share_files', 'share_size_guess', '_share_step', 'rooms_due', 'SHARE_ROOMS_H')  # (share_step is _share_step, marked as a step by services.bind)
 keep = [x for x in ast.parse(src).body if isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef)) and x.name in names
         or isinstance(x, ast.Assign) and getattr(x.targets[0], 'id', None) in names]
 T = [1795000000.0]
@@ -87,6 +87,7 @@ class W:
 class Sh:
     HOST = 'share.example'
     FILE = 'share.up'
+    RFILE = 'shr.up'
     new_id, new_key = staticmethod(share.new_id), staticmethod(share.new_key)
     fail = None
 
@@ -109,12 +110,24 @@ async def quiet():
     pass
 
 
-g = {**__import__('_phstub').STUB, 'cfg': {'tanks': {'aa:bb:cc:dd:ee:01': {}}}, 'share': Sh, 'time': type('t', (), {'time': staticmethod(lambda: T[0])}), 'wlan': W(),
+g = {**__import__('_phstub').STUB, 'cfg': {'tanks': {'aa:bb:cc:dd:ee:01': {}}}, 'share': Sh, 'time': type('t', (), {'time': staticmethod(lambda: T[0]), 'gmtime': staticmethod(time.gmtime)}), 'wlan': W(),
      'mono_s': lambda: M[0], 'web_quiet': quiet, 'wd_hold': [0], 'with_room': lambda f, *a: f(*a), 'save_cfg': lambda c: saved.append(1),
      'installing': [False], 'free_bytes': lambda: 10 ** 7, 'rm': lambda n: None, 'share_build': lambda now: 1234, 'os': os, 'hist_name': lambda m: 'h.bin',
      'weather': type('w', (), {'FILE': 'wx.bin', 'FFILE': 'wxf.bin', 'WFILE': 'wxw.bin', 'FWFILE': 'wxfw.bin'}), 'price': type('p', (), {'FILE': 'p.bin'}), 'boiler': type('b', (), {'FILE': 'boil.bin', 'HFILE': 'boilh.bin'}), 'tado': type('t', (), {'HFILE': 'tadoh.bin'})}
 exec(compile(ast.Module(keep, []), 'app.py', 'exec'), g)
 g['share_step'] = g['_share_step']
+rooms_sent = []
+
+
+def _rooms(host, sh, now):  # (the rooms' upload itself: tests/test_share_rooms.py)
+    if g.get('rooms_fail'):
+        raise OSError(g['rooms_fail'])
+    rooms_sent.append(now)
+    sh['rat'] = int(now)
+    g['share_state']['rwant'] = False
+
+
+g['share_rooms'] = _rooms
 step = lambda: asyncio.run(g['share_step']())
 step()
 ok(calls == [], 'off: nothing sent')
@@ -258,4 +271,68 @@ n0 = len(calls)
 g['free_bytes'] = lambda: 1000
 step()
 ok(len(calls) == n0 and 'not enough room' in g['share_state']['err'], 'not enough room for the upload: says so, sends nothing')
+
+# ---- the rooms (v1.3.240): their own upload, once the backup itself is on the server; their own error and wait
+g['free_bytes'] = lambda: 10 ** 7
+g['share_state'].update(err=None, next=0, gap=1800, want=True, rwant=True, rnext=0, rgap=1800, rerr=None)
+rooms_sent.clear()
+n0 = len(calls)
+step()
+ok(len(calls) == n0 + 1 and not rooms_sent, 'switched on: the backup first, the rooms not with it (one upload a pass)')
+step()
+ok(rooms_sent and g['cfg']['share'].get('rat') and len(calls) == n0 + 1, 'the next pass: the rooms')
+step()
+ok(len(rooms_sent) == 1, '...once (not again that day)')
+g['share_state']['rwant'] = True
+g['rooms_fail'] = 'too soon'
+step()
+v = g['share_view']()
+ok(v['rerr'] == 'too soon' and not v['err'] and g['share_state']['rnext'] > M[0], 'a rooms failure: said on its own, the backup never blamed; tried again after a wait')
+n1 = len(calls)
+g['share_state']['want'] = True
+step()
+ok(len(calls) == n1 + 1, '...while the backup itself still goes')
+g['rooms_fail'] = None
+M[0] += 10 ** 5
+step()
+ok(len(rooms_sent) == 2 and not g['share_view']()['rerr'], '...and the rooms after the wait')
+g['rooms_fail'] = 'down'
+g['share_state']['rwant'] = True
+step()
+ok(g['share_state']['rnext'] > M[0], 'failed again: waits')
+g['rooms_fail'] = None
+g['set_share']({'now': True})
+step()
+step()
+ok(len(rooms_sent) == 3, '"Back up now" after a rooms failure: the rooms go now, not after the wait (Codex)')
+async def _off_meanwhile():
+    g['set_share']({'on': False})
+g['set_share']({'on': True})
+step()
+g['share_state']['rwant'] = True
+q0 = g['web_quiet']
+g['web_quiet'] = _off_meanwhile
+n2 = len(rooms_sent)
+step()
+g['web_quiet'] = q0
+ok(len(rooms_sent) == n2, 'turned off while it waited for a quiet moment: the rooms never go (Codex)')
+g['set_share']({'on': True})
+step()
+step()
+async def _now_meanwhile():
+    g['share_state']['want'] = True
+g['share_state']['rwant'] = True
+g['web_quiet'] = _now_meanwhile
+n3, r3 = len(calls), len(rooms_sent)
+step()
+g['web_quiet'] = q0
+ok(len(calls) == n3 + 1 and len(rooms_sent) == r3, '"Back up now" pressed while the rooms waited: the backup itself goes first (Codex)')
+seq = []
+rm0, fb0 = g['rm'], g['free_bytes']
+g['rm'] = lambda n: seq.append(('rm', n))
+g['free_bytes'] = lambda: (seq.append(('free',)), 10 ** 7)[1]
+g['share_state']['want'] = True
+step()
+g['rm'], g['free_bytes'] = rm0, fb0
+ok(seq[:3] == [('rm', 'share.up'), ('rm', 'shr.up'), ('free',)], 'files left by a restart part-way are removed before the room is counted (Codex): %s' % seq[:3])
 sys.exit(1 if fails else 0)
