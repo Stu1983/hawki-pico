@@ -5,8 +5,12 @@ const fs = require('fs'), path = require('path');
 const src = fs.readFileSync(path.join(__dirname, '..', 'firmware', 'widget.js.html'), 'utf8');
 let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++ };
 
-function run({ state, fail, family = 'small', param = '', cache = null, now = Date.parse('2026-11-18T12:00:00Z') }) {
-  const texts = [], files = { ...(cache ? { '/docs/hawki-widget.json': cache } : {}) }, asked = [];
+function run({ state, fail, family = 'small', param = '', cache = null, now = Date.parse('2026-11-18T12:00:00Z'), inApp = false, answers = [], served = null, code = src, icloud = false, down = [] }) {
+  const texts = [], files = { ...(cache ? { '/docs/hawki-widget.json': cache } : {}) }, asked = [], alerts = [];
+  /* Scriptable's Alert: records what it was asked, answers from `answers` in turn (0 = the first action, -1 = cancel) */
+  class Alert { constructor() { this.acts = []; alerts.push(this) } addAction(s) { this.acts.push(s) } addCancelAction(s) { this.cancel = s } async presentAlert() { return answers.length ? answers.shift() : -1 } }
+  const fmFor = dir => ({ documentsDirectory: () => dir, joinPath: (a, b) => a + '/' + b,
+      writeString: (p, s) => { files[p] = s }, readString: p => { if (!(p in files)) throw new Error('none'); return files[p] } });
   class Color { constructor(h) { this.hex = h } static dynamic(a) { return a } }
   class Stack {
     constructor() { this.items = [] }
@@ -15,21 +19,23 @@ function run({ state, fail, family = 'small', param = '', cache = null, now = Da
     addSpacer() {} bottomAlignContent() {}
     addImage(i) { return { i } }
   }
-  class ListWidget extends Stack {}
+  class ListWidget extends Stack { async presentSmall() {} }
   const env = {
-    args: { widgetParameter: param }, config: { widgetFamily: family, runsInWidget: true },
-    FileManager: { local: () => ({ documentsDirectory: () => '/docs', joinPath: (a, b) => a + '/' + b,
-      writeString: (p, s) => { files[p] = s }, readString: p => { if (!(p in files)) throw new Error('none'); return files[p] } }) },
-    Request: class { constructor(u) { asked.push(u) } async loadJSON() { if (fail) throw new Error('The request timed out.'); return state } },
+    args: { widgetParameter: param }, config: { widgetFamily: family, runsInWidget: !inApp },
+    FileManager: { local: () => fmFor('/docs'), iCloud: () => { if (!icloud) throw new Error('iCloud is off'); return fmFor('/icloud') } },
+    module: { filename: (icloud ? '/icloud' : '/docs') + '/Oil.js' }, Alert,
+    Request: class { constructor(u) { asked.push(u); this.u = u } async loadJSON() { if (fail || down.some(d => this.u.startsWith(d))) throw new Error('The request timed out.'); return state }
+      async loadString() { if (served == null) throw new Error('The request timed out.'); return served } },
     Color, ListWidget, Font: { systemFont: n => n, boldSystemFont: n => n },
     Size: class {}, Rect: class {}, Path: class { addRoundedRect() {} },
     DrawContext: class { addPath() {} setFillColor() {} fillPath() {} getImage() { return {} } },
     Script: { setWidget(w) { env.out = w }, complete() {} },
+    ListWidgetShown: null,
   };
   const RealDate = Date;
   global.Date = class extends RealDate { constructor(...a) { super(...(a.length ? a : [now])) } static now() { return now } };
-  const fn = new (Object.getPrototypeOf(async function () {}).constructor)(...Object.keys(env), src);
-  return fn(...Object.values(env)).then(() => { global.Date = RealDate; return { texts, out: env.out, files, asked, all: texts.map(t => t.s).join(' | ') } });
+  const fn = new (Object.getPrototypeOf(async function () {}).constructor)(...Object.keys(env), code);
+  return fn(...Object.values(env)).then(() => { global.Date = RealDate; return { texts, out: env.out, files, asked, alerts, all: texts.map(t => t.s).join(' | ') } });
 }
 
 const tank = (o) => Object.assign({ mac: 'aa:bb:cc:00:00:01', name: 'Tank 1', litres: 611.4, percent: 46, age: 720, order_by: new Date(2026, 11, 29, 9).toISOString(), cfg: {} }, o);
@@ -94,6 +100,60 @@ const tank = (o) => Object.assign({ mac: 'aa:bb:cc:00:00:01', name: 'Tank 1', li
     r = await run({ state: st });
     const t = r.texts.find(x => /Order|Switch/.test(x.s));
     ok(t && want.test(t.s), label + ': "' + (t && t.s) + '"');
+  }
+  /* a newer widget on the monitor (v1.3.255): "new version" on the widget; run in Scriptable, it asks, and only "Update" writes */
+  {
+    const V = +/\nconst WIDGET_V = (\d+);/.exec(src)[1], core = fs.readFileSync(path.join(__dirname, '..', 'firmware', 'core.py'), 'utf8');
+    ok(+(/\nWIDGET_V = (\d+)/.exec(core) || [])[1] === V, 'the monitor\'s WIDGET_V (core.py) is this script\'s, ' + V);
+    const wr = fs.readFileSync(path.join(__dirname, '..', 'firmware', 'webreq.py'), 'utf8');
+    ok(src.split("'http://hawki-pico.local'").length === 2 && /\nconst PICO_DEFAULT = 'http:\/\/hawki-pico\.local';/.test(src) && wr.includes(`.replace("'http://hawki-pico.local'", "'http://%s.local'" % HOSTNAME)`),
+      'the monitor puts its name in the one place: PICO_DEFAULT (webreq.py /widget.js)');
+    const st = n => ({ primary: 'aa:bb:cc:00:00:01', tanks: [tank()], widget_v: n });
+    /* the monitor's copy, as webreq.py hands it out: its own name put in, and (here) the next version */
+    const next = src.replace("'http://hawki-pico.local'", "'http://oil.local'").replace('\nconst WIDGET_V = ' + V + ';', '\nconst WIDGET_V = ' + (V + 1) + ';');
+    r = await run({ state: st(V) });
+    ok(!/new version/.test(r.all) && !r.alerts.length, 'the same version: nothing said (' + r.all + ')');
+    r = await run({ state: st(V + 1) });
+    ok(/read 12 min ago · new version/.test(r.all) && !r.alerts.length && !('/docs/Oil.js' in r.files), 'a newer one, as the widget: "new version" under the reading, nothing asked or written');
+    r = await run({ state: st(V + 1), fail: false });
+    r = await run({ state: st(V + 1), fail: true, cache: r.files['/docs/hawki-widget.json'] });
+    ok(/as of .* · new version/.test(r.all), '...out of reach: still said, from what was kept (' + r.all + ')');
+    r = await run({ state: st(V + 1), inApp: true, answers: [-1], served: next });
+    ok(r.alerts.length === 1 && /newer version/.test(r.alerts[0].message) && !('/docs/Oil.js' in r.files) && !r.asked.some(u => /widget\.js/.test(u)), 'run in Scriptable, "Not now": nothing fetched or written');
+    const mine = src.replace("'http://hawki-pico.local'", "'http://192.168.1.50'");
+    r = await run({ state: st(V + 1), inApp: true, answers: [0, 0], served: next, code: mine });
+    const w = r.files['/docs/Oil.js'] || '';
+    ok(r.asked.includes('http://192.168.1.50/widget.js') && w.includes('\nconst WIDGET_V = ' + (V + 1) + ';') && w.includes("\nconst PICO_DEFAULT = 'http://192.168.1.50';") && !w.includes('oil.local') && r.alerts[1].title === 'Updated',
+      '"Update": the monitor\'s copy written over this script, keeping the address it was set up with (' + (r.alerts[1] && r.alerts[1].title) + ')');
+    r = await run({ state: st(V + 1), inApp: true, answers: [0, 0], served: next, icloud: true });
+    ok(/WIDGET_V = /.test(r.files['/icloud/Oil.js'] || '') && !('/docs/Oil.js' in r.files), '...a script kept in iCloud: written there');
+    for (const [label, bad] of [['not newer', src], ['not this widget', '<html>Not found</html>'], ['cut short', next.slice(0, 3000)]]) {
+      r = await run({ state: st(V + 1), inApp: true, answers: [0, 0], served: bad });
+      ok(!('/docs/Oil.js' in r.files) && r.alerts[1] && r.alerts[1].title === 'Not updated', 'the monitor\'s copy ' + label + ': nothing written, says so (' + (r.alerts[1] && r.alerts[1].message) + ')');
+    }
+    r = await run({ state: st(V + 1), param: 'http://192.168.1.57' });
+    const kept = r.files['/docs/hawki-widget.json'];
+    r = await run({ state: st(V + 1), inApp: true, answers: [0, 0], served: next, cache: kept, down: ['http://hawki-pico.local'] });
+    ok(r.asked[0] === 'http://hawki-pico.local/api/state' && r.asked[1] === 'http://192.168.1.57/api/state' && r.asked.includes('http://192.168.1.57/widget.js') && /WIDGET_V = /.test(r.files['/docs/Oil.js'] || ''),
+      'a widget set up with an address in its Parameter, then run in Scriptable (no Parameter there), its own address not answering: the last one used, and updated');
+    r = await run({ state: st(V + 1), inApp: true, answers: [0, 0], served: next, cache: kept });
+    ok(r.asked[0] === 'http://hawki-pico.local/api/state' && r.asked.includes('http://hawki-pico.local/widget.js') && !r.asked.some(u => /192\.168\.1\.57/.test(u)),
+      '...its own address answering (two monitors, one script each): that one, never the other\'s');
+    /* an address with a quote in it: the updated script still runs, with the same address */
+    const odd = "http://example.local/o'neil$&";
+    r = await run({ state: st(V + 1), inApp: true, answers: [0, 0], served: next, code: src.replace("'http://hawki-pico.local'", () => JSON.stringify(odd)) });
+    let pd = null;try { pd = new Function(r.files['/docs/Oil.js'].split('\n').find(l => l.startsWith('const PICO_DEFAULT')) + '\nreturn PICO_DEFAULT')() } catch (e) { pd = String(e) }
+    ok(pd === odd, 'an address with a quote, $& in it: the updated script keeps it, and still parses (' + pd + ')');
+    r = await run({ state: st(V + 1), inApp: true, answers: [0, 0], served: next, code: src.replace("'http://hawki-pico.local'", () => JSON.stringify('http://a\rb')) });
+    try { pd = new Function(r.files['/docs/Oil.js'].split('\n').find(l => l.startsWith('const PICO_DEFAULT')) + '\nreturn PICO_DEFAULT')() } catch (e) { pd = String(e) }
+    ok(pd === 'http://a\rb', '...a carriage return in it (Codex): still parses');
+    r = await run({ state: st(V + 1), inApp: true, answers: [0, 0], served: "// HAWKi oil widget\nconst WIDGET_V = 99;\nconst PICO_DEFAULT = 'http://x.local';\nScript.complete();\n" });
+    ok(!('/docs/Oil.js' in r.files) && r.alerts[1].title === 'Not updated', 'a stub with the right markers but nothing else (Codex): not written');
+    r = await run({ state: st(V), param: 'http://192.168.1.57' });
+    r = await run({ state: st(V), cache: r.files['/docs/hawki-widget.json'] });
+    ok(r.asked[0] === 'http://hawki-pico.local/api/state', '...as the widget, no Parameter: its own address, never the last one used');
+    r = await run({ state: st(V + 1), inApp: true, answers: [0, 0], served: null });
+    ok(!('/docs/Oil.js' in r.files) && r.alerts[1].title === 'Not updated', 'out of reach while updating: nothing written');
   }
   r = await run({ state: { primary: 'aa:bb:cc:00:00:01', tanks: [tank({ order_by: null })] } });
   ok(!/Order/.test(r.all), 'no forecast yet (the dashboard not opened): no order-by line');

@@ -73,6 +73,8 @@ The steps are on the Pico's own page, under **Config → Notifications → On yo
 
 iOS decides how often a widget refreshes (usually every 15 to 30 minutes). The order-by date appears once the dashboard has been opened, since it's worked out there.
 
+When the monitor has a newer version of the widget, the widget says **new version** under its reading: run **Oil** in Scriptable and tap **Update**, and it replaces itself with the monitor's copy, keeping the address it was set up with. Nothing changes unless you tap Update. A widget copied before v1.3.255 can't tell; copy it again once.
+
 ## Updates
 
 **Software → Check for updates** on the Pico's page compares its version with the latest release here. If there's a newer one, **Install**:

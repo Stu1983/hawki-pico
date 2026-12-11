@@ -2797,6 +2797,10 @@ def mac_text():
     return s
 
 
+WIDGET_V = 2  # the Scriptable widget's version (widget.js.html's WIDGET_V, the same number: tests_widget.js checks): a widget
+# older than it says "new version" and offers to update itself when run in Scriptable (v1.3.255)
+
+
 def state(peer=''):
     now = time.time()
     tanks = sorted((tank_view(m, t, now) for m, t in cfg['tanks'].items()), key=lambda v: name_key(v['name']))
@@ -2815,7 +2819,7 @@ def state(peer=''):
             'pin_set': bool(cfg.get('pin')), 'maint': bool(cfg.get('maint')), 'mem': mem_view(),
             'primary': cfg.get('primary') if cfg.get('primary') in cfg['tanks'] or cfg.get('primary') == 'all' and len(tanks) > 1
                        else (tanks[0]['mac'] if tanks else None),
-            'hostname': HOSTNAME, 'net': net_view(), 'scan': scan_mode[0], 'notify': notify_view(), 'wx': wx_view(), 'price': price_view(), 'year_l': cfg.get('year_l'), 'mqtt': mqtt_view(), 'boiler': boiler_view(), 'tado': tado_view(), 'share': share_view(), 'mac': mac_text(),
+            'hostname': HOSTNAME, 'widget_v': WIDGET_V, 'net': net_view(), 'scan': scan_mode[0], 'notify': notify_view(), 'wx': wx_view(), 'price': price_view(), 'year_l': cfg.get('year_l'), 'mqtt': mqtt_view(), 'boiler': boiler_view(), 'tado': tado_view(), 'share': share_view(), 'mac': mac_text(),
             'via_ap': on_ap(peer), 'wifi_saved': cfg.get('ssid') or None, 'join': join_view(), 'st': data_stamps()}
 
 

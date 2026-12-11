@@ -3,9 +3,20 @@
 // The monitor's address: put it in the widget's Parameter (long-press the widget, Edit Widget), or change PICO below.
 // It only reaches the monitor on your home Wi-Fi; away from home it shows the last figures it got, and when they're from.
 
-const PICO = ((args.widgetParameter || '').trim() || 'http://hawki-pico.local').replace(/\/+$/, '');
+// This script's version. The monitor says which is current (/api/state's widget_v, core.WIDGET_V): when it is newer, the
+// widget says "new version", and running it in Scriptable offers to update it. Raise both together with every change.
+const WIDGET_V = 2;
+const PICO_DEFAULT = 'http://hawki-pico.local';  // (the monitor's own name, put in when it hands out the script)
 const fm = FileManager.local();
 const CACHE = fm.joinPath(fm.documentsDirectory(), 'hawki-widget.json');
+// Run in Scriptable there is no widget Parameter: the address the widget last used instead, so a monitor reached by an
+// address put in the Parameter is reached here too (to offer an update; Codex, v1.3.255)
+// address put in the Parameter is reached here too (to offer an update; Codex, v1.3.255). Only when this script's own address
+// doesn't answer: with two monitors, each with its own script, the last one used may be the other's.
+const tidy = u => u.replace(/\/+$/, '');
+const lastPico = () => { try { return JSON.parse(fm.readString(CACHE)).pico || '' } catch (e) { return '' } };
+let PICO = tidy((args.widgetParameter || '').trim() || PICO_DEFAULT);
+const PICO_ALT = !config.runsInWidget && !(args.widgetParameter || '').trim() && lastPico() && tidy(lastPico()) !== PICO ? tidy(lastPico()) : null;
 
 const DIM = Color.dynamic(new Color('#6b7385'), new Color('#9aa3b5'));
 const FG = Color.dynamic(new Color('#1d2433'), new Color('#e8ebf1'));
@@ -15,9 +26,18 @@ const BAD = Color.dynamic(new Color('#c4423b'), new Color('#ff7a70'));
 const TRACK = Color.dynamic(new Color('#e2e5ea'), new Color('#2b3240'));
 
 async function fetchState() {
-  const r = new Request(PICO + '/api/state');
-  r.timeoutInterval = 8;
-  return await r.loadJSON();
+  try {
+    const r = new Request(PICO + '/api/state');
+    r.timeoutInterval = 8;
+    return await r.loadJSON();
+  } catch (e) {
+    if (!PICO_ALT) throw e;
+    const r = new Request(PICO_ALT + '/api/state');
+    r.timeoutInterval = 8;
+    const s = await r.loadJSON();
+    PICO = PICO_ALT;  // (the figures, and any update, from the monitor that answered)
+    return s;
+  }
 }
 
 const modeOf = c => c && (c.mode === 'use' || c.mode === 'standby' || c.mode === 'off') ? c.mode : c && c.isolated ? 'standby' : 'use';  // (as the dashboard's: an unknown mode is 'use')
@@ -104,7 +124,7 @@ function text(stack, s, size, color, bold) {
   return t;
 }
 
-function build(v, stale, err) {
+function build(v, stale, err, newer) {
   const fam = config.widgetFamily || 'small';
   const w = new ListWidget();
   w.url = PICO + '/';
@@ -129,7 +149,7 @@ function build(v, stale, err) {
   }
   const o = orderText(v.orderBy, v.spare);
   const pc = v.percent != null ? v.percent + '%' : '';
-  const when = stale ? asOf(stale) : 'read ' + ago(v.age);
+  const when = (stale ? asOf(stale) : 'read ' + ago(v.age)) + (newer ? ' · new version' : '');  // (run it in Scriptable to update)
   if (fam === 'accessoryInline') { text(w, 'Oil ' + v.litres + ' L · ' + (stale ? asOf(stale) : pc), 12, FG, false); return w; }
   if (fam === 'accessoryCircular') {
     text(w, String(v.litres), 14, FG, true); text(w, stale ? 'old' : 'L', 10, FG, false); return w;
@@ -161,11 +181,46 @@ function build(v, stale, err) {
   return w;
 }
 
-let v = null, stale = null, err = null;
+// Run in Scriptable (not as the widget) with a newer version on the monitor: asks, and only on "Update" replaces this script
+// with the monitor's copy, keeping the monitor's address this one was set up with. A copy that doesn't look like this widget,
+// or isn't newer, is never written.
+async function offerUpdate(n) {
+  const a = new Alert();
+  a.title = 'Update the oil widget?';
+  a.message = 'The monitor has a newer version of this widget (' + n + '; this one is ' + WIDGET_V + '). Update replaces this script with it.';
+  a.addAction('Update');
+  a.addCancelAction('Not now');
+  if (await a.presentAlert() !== 0) return;
+  const done = new Alert();
+  try {
+    const r = new Request(PICO + '/widget.js');
+    r.timeoutInterval = 15;
+    let code = await r.loadString();
+    const m = /\nconst WIDGET_V = (\d+);/.exec(code);
+    const DEF = /\nconst PICO_DEFAULT = (?:'[^'\\\n\r]*'|"(?:[^"\\\n\r]|\\.)*");/;
+    if (!code.startsWith('// HAWKi oil widget') || !m || +m[1] <= WIDGET_V || !DEF.test(code) || !/\nScript\.complete\(\);\s*$/.test(code) ||
+        !['function pick(', 'function build(', 'async function fetchState('].every(s => code.includes(s)) || code.length < 3000)
+      throw Object.assign(new Error("the monitor's copy didn't look right"), { bad: true });
+    code = code.replace(DEF, () => '\nconst PICO_DEFAULT = ' + (/['\\\n\r\u2028\u2029]/.test(PICO_DEFAULT) ? JSON.stringify(PICO_DEFAULT) : "'" + PICO_DEFAULT + "'") + ';');  // (quotes as they are when they can be: the monitor's name stays where it puts it)
+    let f = FileManager.local();
+    try { const ic = FileManager.iCloud(); if (module.filename.startsWith(ic.documentsDirectory().replace(/\/+$/, '') + '/')) f = ic } catch (e) { /* no iCloud: the script is local */ }
+    f.writeString(module.filename, code);
+    done.title = 'Updated';
+    done.message = 'The widget shows the new version at its next refresh.';
+  } catch (e) {
+    done.title = 'Not updated';
+    done.message = 'Nothing was changed: ' + (e && e.message || e) + (e && e.bad ? '.' : '. Try again on your home Wi-Fi.');
+  }
+  done.addAction('OK');
+  await done.presentAlert();
+}
+
+let v = null, stale = null, err = null, newer = null;
 try {
   const s = await fetchState();
   v = pick(s);
-  fm.writeString(CACHE, JSON.stringify({ at: Date.now(), pico: PICO, v }));
+  newer = +s.widget_v > WIDGET_V ? +s.widget_v : null;
+  fm.writeString(CACHE, JSON.stringify({ at: Date.now(), pico: PICO, v, newer }));
 } catch (e) {
   err = e;
   try {
@@ -174,10 +229,14 @@ try {
       v = c.v;
       if (v.orderBy) v.orderBy = new Date(v.orderBy);
       stale = new Date(c.at);
+      newer = +c.newer > WIDGET_V ? +c.newer : null;
     }
   } catch (e2) { /* nothing kept yet */ }
 }
-const widget = build(v, stale, err);
+const widget = build(v, stale, err, newer);
 if (config.runsInWidget) Script.setWidget(widget);
-else await widget.presentSmall();
+else {
+  await widget.presentSmall();
+  if (newer) await offerUpdate(newer);
+}
 Script.complete();
