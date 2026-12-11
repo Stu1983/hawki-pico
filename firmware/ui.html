@@ -831,7 +831,7 @@ async function setPrimary(mac){try{await api('/api/primary',{mac});anReset();awa
 let AN=null;  // {mac,t,A,P,cv}: analysis of the primary tank, refreshed every 10 minutes
 const fmtD=t=>new Date(t*1000).toLocaleDateString(undefined,{day:'numeric',month:'short'});
 const L0=v=>Math.round(v).toLocaleString()+' L';
-let DKEY='';
+let DKEY='';const anDay=t=>new Date(t*1000).toDateString()===new Date(Date.now()).toDateString();  /* (the analysis is of today: one from before midnight left the day just finished out of Litres a day, the costs and the month for up to 10 minutes, v1.3.257) */
 /* send the forecast to the Pico (Home Assistant's order date): once per history refresh, never for an off tank */
 /* PV: the Pico's version when this page was loaded = the version of this page's own code. It goes with the forecast, and the Pico takes only its own version's: a page left open on a phone since before an update kept sending the old code's forecast, and Home Assistant's order date flipped between the two (v1.3.220). Refused as from another version, a page with nothing typed to lose (nothing typed anywhere since it loaded - a paste left in Config, a PIN on the setup screen -, not in Config or setup, no tank editor or other dialog open: Codex) reloads itself onto the new code */
 let FCS='',PV=null,TYPED=false;document.addEventListener('input',()=>{TYPED=true},true);function fcSend(key,A,ok,reserve,macs){if(!ok||!A.fc||!AN||!PV)return;const k=key+'|'+AN.t+'|'+reserve;if(k===FCS)return;FCS=k;fetch('/api/forecast',{method:'POST',body:JSON.stringify(Object.assign(fcBody(A,key,reserve),{v:PV},macs?{tanks:macs}:{}))}).then(async r=>{if(r.status===400&&/another version/.test(await r.text())&&!TYPED&&!SU&&$('p_cfg').hidden&&!document.querySelector('dialog[open]'))location.reload()}).catch(()=>{})}
@@ -856,7 +856,7 @@ async function dash(){if(!S.update)return;await dlvLoad();swHint();const act=S.t
  $('d_name').textContent=t?t.name:S.tanks.length?'All tanks are off':'No tanks yet';
  $('navHist').href=t?'/history?mac='+okMac(t.mac):'/history';
  if(!t){ANK='none';  /* (an older render still loading stops: it would fill in a forecast for no tank) */['d_l','d_r','d_w','d_c'].forEach(i=>$(i).textContent='–');$('d_c2').textContent=$('d_c3').textContent=' ';$('d_l2').textContent=S.tanks.length?'Set a tank to In use: Tanks → Edit.':'Add a tank under Config → Sensors nearby.';$('d_r2').textContent=$('d_r3').textContent=$('d_w1').textContent=$('d_w2').textContent=$('d_w3').textContent=NB;$('d_r3').title='';$('d_rT').textContent='Using';$('d_rT').title='';$('d_w3').title='';DKEY='';drawTank(null);drawRate(null);drawLvl(null);drawMonthsTo({svg:'d_mon',lg:'d_monL',sum:'d_monS'},null,Date.now()/1000,{noFc:true});return}
- const ck=JSON.stringify(t.cfg),fresh=AN&&AN.mac===t.mac&&AN.ck===ck&&Date.now()/1000-AN.t<600,vk=t.mac+'|'+ck;ANK=vk;if(fresh)ANW=0;
+ const ck=JSON.stringify(t.cfg),fresh=AN&&AN.mac===t.mac&&AN.ck===ck&&Date.now()/1000-AN.t<600&&anDay(AN.t),vk=t.mac+'|'+ck;ANK=vk;if(fresh)ANW=0;
  const cv0=AN&&AN.mac===t.mac&&AN.ck===ck?AN.cv:null;  /* the curve only changes with the settings: keep it */
  if(!fresh)await anLoad(t.mac,ck,()=>Promise.all([fetch('/api/hist?mac='+okMac(t.mac)).then(r=>{if(!r.ok)throw Error(r.status);return r.arrayBuffer()}),cv0||fetch('/api/curve?mac='+okMac(t.mac)).then(r=>r.json())])
    .then(([buf,cv])=>({mac:t.mac,ck,t:Date.now()/1000,cv,base:parse(buf,cv.h).map(([ts,mm])=>[ts,toL(mm,cv)])})));
@@ -907,7 +907,7 @@ function todayCost(A,ok,macs,F){
  $('d_c3').textContent='7-day '+(av(7)!=null?c(av(7)):'–')+'\n'+(+A.recentDays.toFixed(1))+'-day '+c(A.recent)}
 let TFC=null;
 async function dashAll(ts){$('d_name').textContent=ts.length>2?'All tanks':'Both tanks';$('navHist').href='/history?mac=all';
- const ck=JSON.stringify(ts.map(t=>[t.mac,t.cfg])),fresh=AN&&AN.mac==='all'&&AN.ck===ck&&Date.now()/1000-AN.t<600,vk='all|'+ck;ANK=vk;if(fresh)ANW=0;
+ const ck=JSON.stringify(ts.map(t=>[t.mac,t.cfg])),fresh=AN&&AN.mac==='all'&&AN.ck===ck&&Date.now()/1000-AN.t<600&&anDay(AN.t),vk='all|'+ck;ANK=vk;if(fresh)ANW=0;
  const cvs0=AN&&AN.mac==='all'&&AN.ck===ck?AN.cvs:null;
  if(!fresh)await anLoad('all',ck,()=>Promise.all(ts.map((t,k)=>Promise.all([fetch('/api/hist?mac='+okMac(t.mac)).then(r=>{if(!r.ok)throw Error(r.status);return r.arrayBuffer()}),cvs0&&cvs0[k]||fetch('/api/curve?mac='+okMac(t.mac)).then(r=>r.json())])))
    .then(got=>({mac:'all',ck,t:Date.now()/1000,cvs:got.map(g=>g[1]),bases:got.map(([buf,cv])=>parse(buf,cv.h).map(([ts,mm])=>[ts,toL(mm,cv)]))})));
