@@ -224,9 +224,8 @@ async def serve1(r, w, me, buf, again):
             return await send(w, 404, '"no icon"')
         return await send_file(w, 'icon.png.html', 'image/png', 'max-age=604800')
     if path == '/widget.js':  # (the Scriptable widget, with this Pico's own name already in it: Config, On your phone)
-        with open('widget.js.html') as f:
-            js = f.read().replace("'http://hawki-pico.local'", "'http://%s.local'" % HOSTNAME)
-        return await send(w, 200, js, 'text/plain; charset=utf-8')
+        return await send_file(w, 'widget.js.html', 'text/plain; charset=utf-8',  # (streamed, its name put in near the top: core.send_file)
+                               sub=(b"'http://hawki-pico.local'", ("'http://%s.local'" % HOSTNAME).encode()))
     if path == '/manifest.webmanifest':  # (Android's "Install app"; iPhones use the page's apple-* tags)
         return await send(w, 200, WEB_MANIFEST, 'application/manifest+json')
     if path == '/api/state':

@@ -106,8 +106,8 @@ const tank = (o) => Object.assign({ mac: 'aa:bb:cc:00:00:01', name: 'Tank 1', li
     const V = +/\nconst WIDGET_V = (\d+);/.exec(src)[1], core = fs.readFileSync(path.join(__dirname, '..', 'firmware', 'core.py'), 'utf8');
     ok(+(/\nWIDGET_V = (\d+)/.exec(core) || [])[1] === V, 'the monitor\'s WIDGET_V (core.py) is this script\'s, ' + V);
     const wr = fs.readFileSync(path.join(__dirname, '..', 'firmware', 'webreq.py'), 'utf8');
-    ok(src.split("'http://hawki-pico.local'").length === 2 && /\nconst PICO_DEFAULT = 'http:\/\/hawki-pico\.local';/.test(src) && wr.includes(`.replace("'http://hawki-pico.local'", "'http://%s.local'" % HOSTNAME)`),
-      'the monitor puts its name in the one place: PICO_DEFAULT (webreq.py /widget.js)');
+    ok(src.split("'http://hawki-pico.local'").length === 2 && /\nconst PICO_DEFAULT = 'http:\/\/hawki-pico\.local';/.test(src) && wr.includes(`sub=(b"'http://hawki-pico.local'", ("'http://%s.local'" % HOSTNAME).encode())`) && src.indexOf("'http://hawki-pico.local'") + 30 < 2048,
+      'the monitor puts its name in the one place: PICO_DEFAULT, within the first 2 KB it reads (webreq.py /widget.js, core.send_file sub)');
     const st = n => ({ primary: 'aa:bb:cc:00:00:01', tanks: [tank()], widget_v: n });
     /* the monitor's copy, as webreq.py hands it out: its own name put in, and (here) the next version */
     const next = src.replace("'http://hawki-pico.local'", "'http://oil.local'").replace('\nconst WIDGET_V = ' + V + ';', '\nconst WIDGET_V = ' + (V + 1) + ';');

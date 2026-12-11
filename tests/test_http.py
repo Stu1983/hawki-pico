@@ -196,7 +196,7 @@ class GW(KW):
         if self.k == 2:
             if self.how == 'grow':
                 open(fn, 'ab').write(b'APPEND')
-            else:
+            elif self.how == 'shrink':
                 open(fn, 'r+b').truncate(4096)
 
 
@@ -207,6 +207,17 @@ for how in ('grow', 'shrink'):
     bodylen = len(gw.out.split(b'\r\n\r\n', 1)[1])
     ok((bodylen == 20000 and gw.ka and b'APPEND' not in gw.out) if how == 'grow' else (bodylen < 20000 and not gw.ka),
        'a file that %ss while it is sent: %s (%d bytes)' % (how, 'exactly the length said, still kept' if how == 'grow' else 'short, so the connection is not kept', bodylen))
+# sub (v1.3.256, /widget.js): put in once within the first 2 KB, the length said is the length sent, the rest as it is
+for size, at in ((20000, 700), (20000, 2040), (1500, 100), (20000, 3000)):
+    raw = bytearray(b'abcdefghij' * (size // 10))
+    raw[at:at + 6] = b"'OLD!'"
+    open(fn, 'wb').write(raw)
+    gw = GW('none')
+    asyncio.run(g['send_file'](gw, fn, 'text/plain', sub=(b"'OLD!'", b"'a-much-longer-name'")))
+    hd, body = gw.out.split(b'\r\n\r\n', 1)
+    want = bytes(raw).replace(b"'OLD!'", b"'a-much-longer-name'", 1) if at + 6 <= 2048 else bytes(raw)
+    ok(body == want and b'Content-Length: %d' % len(want) in hd and gw.ka,
+       'sub, %d bytes with it at %d: %s, length %d said and sent' % (size, at, 'put in' if at + 6 <= 2048 else 'past 2 KB: left (sent as it is)', len(body)))
 for hd in (b'Content-Length: 5\r\nContent-Length: 0', b'Content-Length : 19', b'Transfer-Encoding : chunked', b'Content-Length: 0'):
     w, hs = conn([b'GET /nope HTTP/1.1\r\n' + hd + b'\r\n\r\n', b'GET /nope HTTP/1.1\r\n\r\n'])
     ok(len(hs) == 1 and 'Connection: close' in hs[0], 'a GET that speaks of a body (%s): answered and closed' % hd.decode().replace('\r\n', ' + '))

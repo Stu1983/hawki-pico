@@ -3091,14 +3091,28 @@ async def send_parts(w, name, segs, ctype, cache='no-store'):
         raise
 
 
-async def send_file(w, name, ctype, cache='no-store', etag=None, more=''):
+async def send_file(w, name, ctype, cache='no-store', etag=None, more='', sub=None):
+    # sub: (old, new) bytes put in once within the file's first 2 KB, the rest sent as it is (/widget.js: the Pico's own
+    # name. v1.3.256: it read the whole 12 KB script, copied it to put the name in, and encoded that: three 12 KB blocks in
+    # one piece each on a heap whose largest free block is ~22 KB)
     size = os.stat(name)[6]
+    first = b''
+    if sub:
+        with open(name, 'rb') as f:
+            first = f.read(min(2048, size))
+        k = first.find(sub[0])
+        if k >= 0:
+            first = first[:k] + sub[1] + first[k + len(sub[0]):]
+    left = size - (min(2048, size) if sub else 0)
     hv, hc = _conn(w)
     w.write(('%s 200 OK\r\nContent-Type: %s\r\nContent-Length: %d\r\nCache-Control: %s\r\n%s%s%s\r\n'
-             % (hv, ctype, size, cache, 'ETag: %s\r\n' % etag if etag else '', more, hc)).encode())
-    left = size  # (exactly the length said, whatever the file does meanwhile: a history file gains readings as it is
-    try:         # sent, and on a kept connection anything past the length would be read as the next answer's start)
+             % (hv, ctype, len(first) + left, cache, 'ETag: %s\r\n' % etag if etag else '', more, hc)).encode())
+    # (exactly the length said, whatever the file does meanwhile: a history file gains readings as it is
+    try:  # sent, and on a kept connection anything past the length would be read as the next answer's start)
         with open(name, 'rb') as f:
+            if sub:
+                f.seek(size - left)
+                w.write(first)
             while left > 0:
                 chunk = _rd(f, left)
                 if not chunk:
