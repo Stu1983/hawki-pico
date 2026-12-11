@@ -38,6 +38,19 @@ exec(compile(ast.Module([n for n in tree.body if isinstance(n, ast.FunctionDef) 
 os.chdir(__import__('tempfile').mkdtemp())
 
 
+def near(a, b):
+    # the same moment to within 2 minutes, and the same day in London unless that close to midnight: since v1.3.253 the
+    # date is the moment within the day the reserve is reached, so the dashboard's rounding (t0 to the second, totals to
+    # 0.001 L = up to 86 s at 0.5 L/day; 4-byte floats on the Pico) shows as seconds (3-7 at 3-15 L/day, ~45 at 0.5, Codex)
+    if a is None or b is None or abs(a - b) >= 120:
+        return False
+    import datetime, zoneinfo
+    lon = lambda e: datetime.datetime.fromtimestamp(e, zoneinfo.ZoneInfo('Europe/London'))
+    la, lb = lon(a), lon(b)
+    return la.date() == lb.date() or min(abs((x - x.replace(hour=0, minute=0, second=0, microsecond=0)).total_seconds()) for x in (la, lb)) < 120 or \
+        min(86400 - (x - x.replace(hour=0, minute=0, second=0, microsecond=0)).total_seconds() for x in (la, lb)) < 120
+
+
 def js(now, per_day, start, key=M):
     r = subprocess.run(['node', '-e', JS, os.path.join(ROOT, 'firmware', 'common.js.html'), str(now), str(per_day), str(start), key],
                        capture_output=True, text=True)
@@ -55,24 +68,31 @@ except Exception:
 
 if have_node:
     now = 1795400000
-    for per_day, start in ((8, 900), (3, 900), (15, 1100), (6, 600)):
+    for per_day, start in ((8, 900), (3, 900), (15, 1100), (6, 600), (0.5, 250)):  # (0.5 L/day: summer hot water only, the rounding's worst, Codex)
         d = js(now, per_day, start)
         clock[0] = now
         g['set_forecast'](dict(d['body']))
         f = g['forecasts'][M]
         got = g['order_by'](f, f['cur'], f['t0'], 200)
-        ok(got is not None and d['ord'] is not None and abs(got - d['ord']) < 1, '%d L/day from %d L: the Pico\'s date %s = the dashboard\'s %s' % (
+        ok(got is not None and d['ord'] is not None and near(got, d['ord']), '%g L/day from %d L: the Pico\'s date %s = the dashboard\'s %s' % (
             per_day, start, got and time.strftime('%d %b %Y %H:%M', time.gmtime(got)),
             d['ord'] and time.strftime('%d %b %Y %H:%M', time.gmtime(d['ord']))))
         if d['ord'] and d['ord'] - d['body']['t0'] > 6 * 86400:  # five days on, used as forecast: same date
             cum = d['body']['cum']
             later = g['order_by'](f, f['cur'] - cum[4], f['t0'] + 5 * 86400, 200)
-            ok(later is not None and abs(later - d['ord']) < 1, '   five days on, used as forecast: still %s' % (later and time.strftime('%d %b', time.gmtime(later))))
+            ok(later is not None and near(later, d['ord']), '   five days on, used as forecast: still %s' % (later and time.strftime('%d %b', time.gmtime(later))))
     d = js(now, 8, 900, 'all')
     g['set_forecast'](dict(d['body'], tanks=[M]))  # (the tanks it was worked out for, as the dashboard sends them)
     f = g['forecasts']['all']
-    ok(abs(g['order_by'](f, f['cur'], f['t0'], 200) - d['ord']) < 1, 'the all-tanks forecast too')
+    ok(near(g['order_by'](f, f['cur'], f['t0'], 200), d['ord']), 'the all-tanks forecast too')
 
+# v1.3.253: the moment within the day, in whole seconds from int(at): the Pico's floats are 4-byte (128 s apart at today's
+# epoch), so the epoch itself must never go through one (CPython's 8-byte floats here would never show it)
+ok('return int(at) + (j - j0) * 86400 + int(' in src, 'order_by keeps the epoch in integers (4-byte floats on the Pico)')
+clock[0] = 1795400000
+f1 = {'t0': clock[0], 'cur': 350.0, 'cum': [10.0 * (i + 1) for i in range(400)]}
+ok(g['order_by'](f1, 355.0, clock[0], 150) == clock[0] + 20 * 86400 + 43200, '355 L at 10 L/day to 150 L: 20.5 days on, the moment it gets there (not the end of day 21)')
+ok(g['order_by'](f1, 350.0, clock[0], 150) == clock[0] + 20 * 86400, '...350 L: exactly 20 days on')
 # what the Pico accepts
 clock[0] = 1795400000
 good = {'v': '9.9.9', 'mac': M, 't0': clock[0] - 3600, 'cur': 500, 'reserve': 200, 'cum': [5.0 * (i + 1) for i in range(400)]}

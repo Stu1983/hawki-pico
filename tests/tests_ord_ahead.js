@@ -8,12 +8,12 @@ const DAY=86400,T0=Date.UTC(2026,11,11,12)/1000,fmt=t=>new Date(t*1000).toISOStr
 /* A forecast as analyse() gives it: rate(t) (step i from T0 ahead; pastRate a day before T0), the path sim() makes from it
    (clipped at empty), the order date the first step at or under the reserve; the weather h: need(i) ahead, pastNeed before. */
 function A(rate,need,pastNeed,o={}){const t0=o.t0||T0,start=o.start??350,reserve=o.reserve??150,pastRate=o.pastRate??(pastNeed&&need?rate(0)*pastNeed/need(0):rate(0));
- const R=t=>t<t0?pastRate:rate(Math.floor((t-t0)/DAY));const p=[[t0,start]];let l=start,ord=null;
- for(let i=0;i<60;i++){const t=t0+i*DAY;l-=R(t);p.push([t+DAY,Math.max(0,l)]);if(ord==null&&l<=reserve)ord=t+DAY}
+ const R=t=>t<t0?pastRate:rate(Math.floor((t-t0)/DAY));const p=[[t0,start]];let l=start,ord=null,ordK=null;
+ for(let i=0;i<60;i++){const t=t0+i*DAY;l-=R(t);p.push([t+DAY,Math.max(0,l)]);if(ord==null&&l<=reserve){ord=t+DAY;ordK=p.length-1}}  /* (ordK: the step it is reached in, as analyse()'s sim since v1.3.253) */
  let h=null;if(need){h=o.h||(t=>t<t0?pastNeed:need(Math.floor((t-t0)/DAY)));h.has=t=>o.noPast?t>=t0:true}
  /* the same forecast in other weather (analyse()'s rateWith): its use scales with the weather's need, or (flat) takes no notice of it */
  const rateWith=hf=>o.flat||!h?R:(t=>R(t)*hf(t)/h(t));
- return Object.assign({fc:{ord,path:p},rate:R,rateWith,wxh:h,wx:'Town'},o.A||{})}
+ return Object.assign({fc:{ord,path:p,ordK},rate:R,rateWith,wxh:h,wx:'Town'},o.A||{})}
 {const a=A(()=>10,()=>2,1.5),o=ctx.ordAhead(a),t=ctx.ordAheadText(a,fmt);
  ok(Math.abs(o.r-10)<1e-9&&o.days===20,'10 L a day to the date: r '+o.r+' over '+o.days+' days');
  ok(Math.abs(o.w-2/1.5)<1e-9&&t.text==='10 L/day: colder','33% more heating than the last 7 days, use up with it: "'+t.text+'"');

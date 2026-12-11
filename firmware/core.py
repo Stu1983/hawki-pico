@@ -2340,9 +2340,14 @@ def order_by(f, litres, at, reserve):
     if j0 >= len(cum):
         return None
     base = cum[j0 - 1] if j0 else 0.0
+    prev = litres
     for j in range(j0, len(cum)):
-        if litres - (cum[j] - base) <= reserve:
-            return int(at) + (j - j0 + 1) * 86400
+        lv = litres - (cum[j] - base)
+        if lv <= reserve:  # within that day, the moment it gets there, as analyse() (v1.3.253: the step's end was up to a day late)
+            used = prev - lv
+            return int(at) + (j - j0) * 86400 + int(((prev - reserve) / used if used > 0 else 1) * 86400)  # (in whole seconds: the Pico's
+            # floats are 4-byte, 128 s apart at today's epoch, so the epoch never goes through one)
+        prev = lv
     return None
 
 
