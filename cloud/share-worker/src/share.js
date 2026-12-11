@@ -247,6 +247,12 @@ const NO_BOOST = '<style>h2:has(+.card #bstL),.card:has(#bstL){display:none!impo
   + '<script>addEventListener(\'DOMContentLoaded\',()=>{const l=document.getElementById(\'bstL\'),c=l&&l.closest(\'.card\');if(!c)return;c.style.display=\'none\';'
   + 'const h=c.previousElementSibling;if(h&&h.tagName===\'H2\')h.style.display=\'none\'})</script>';  // the same two, the nodes kept for bstDraw)
 
+// Heating opened at its House address (/heating#house, a reload) on a Pico with tado but no boiler sensor: pages before
+// v1.3.249 hid every section while no tab had data and never showed House again once it came (Stu, 11 Dec: Conor's backup
+// view, an empty House tab). The tab asked for, shown, pressed, with its section hidden and no other section shown: clicked,
+// so the page's own page() shows it. Never true on a page with the fix.
+export const TABFIX = `<script>addEventListener('DOMContentLoaded',()=>{const g=document.getElementById('pgs');if(!g||!/\\/heating$/.test(location.pathname))return;const fix=()=>{const b=g.querySelector('button[aria-pressed=true]:not([hidden])'),s=b&&document.querySelector('.pg_'+b.dataset.pg);if(s&&s.hidden&&![...document.querySelectorAll('.pg')].some(d=>!d.hidden))b.click()};new MutationObserver(fix).observe(g,{subtree:true,attributes:true,attributeFilter:['hidden','aria-pressed']})})</script>`;
+
 export function inject(html, id, u, B) {
   const at = Math.max(0, Math.floor(+u.at || 0)), when = new Date(at * 1000).toISOString().slice(0, 16).replace('T', ' ');
   const area = u.area && u.area.pc ? ' · ' + u.area.pc : '';
@@ -257,7 +263,7 @@ addEventListener('DOMContentLoaded',()=>{const b=document.createElement('div');b
 b.style.cssText='position:sticky;top:0;z-index:99;background:#7a4a00;color:#fff;font:600 13px system-ui;padding:6px 10px;text-align:center';document.body.prepend(b)});
 const V=V0,keep=e=>{const a=e.target&&e.target.closest&&e.target.closest('a[href]'),h=a&&a.getAttribute('href');if(h&&h[0]==='/'&&(h==='/'||'#?'.indexOf(h[1])>=0||(h.indexOf('/history')===0||h.indexOf('/heating')===0)))a.setAttribute('href',V+h)};
 ['click','auxclick','contextmenu','touchstart','mousedown','focusin'].forEach(k=>addEventListener(k,keep,true))})();${RO}</script>`;
-  return html.replace(/<head[^>]*>/i, m => m + s + NO_BOOST + (heatData(u) ? HEAT_LINK : ''));
+  return html.replace(/<head[^>]*>/i, m => m + s + NO_BOOST + (heatData(u) ? HEAT_LINK + TABFIX : ''));
 }
 
 async function page(name, fw, also) {
