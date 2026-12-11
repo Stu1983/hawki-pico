@@ -63,7 +63,8 @@ svg text{font:11px system-ui,sans-serif;fill:var(--mut)}
 .rmtr{height:8px;border-radius:4px;background:var(--grid);overflow:hidden;margin:4px 0;display:flex}.rmtr i{display:block;height:100%;background:var(--s1)}.rg[hidden]{display:none}.rg{display:flex;gap:4px;flex-wrap:wrap;margin:2px 0 6px}.rg button{font-size:12px;padding:3px 8px;border-radius:6px}
 #tip{position:fixed;pointer-events:none;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:13px;box-shadow:0 4px 14px #0003;z-index:9;max-width:min(220px,calc(100vw - 16px));overflow-wrap:anywhere}
 #tip b{display:block;font-size:15px}
-table{border-collapse:collapse;width:100%;font-size:13px;margin-top:8px}th,td{text-align:right;padding:4px 6px;border-bottom:1px solid var(--line)}th:first-child,td:first-child{text-align:left}
+table{border-collapse:collapse;width:100%;font-size:13px;margin-top:8px}
+.cpr{display:grid;grid-template-columns:2.6em minmax(0,1fr) auto minmax(0,1fr);gap:4px;align-items:center;margin:4px 0;font-size:14px}.cpr input{width:100%;min-width:0;font-size:13px;padding:3px 4px;margin:0}#cpT{table-layout:fixed}#cpT td{white-space:nowrap}#cpT td:first-child{white-space:normal}th,td{text-align:right;padding:4px 6px;border-bottom:1px solid var(--line)}th:first-child,td:first-child{text-align:left}
 details summary{cursor:pointer;color:var(--acc);font-size:14px;margin-top:8px}
 .fd{padding:8px 0;border-bottom:1px solid var(--line)}.fd:last-child{border:0}.fd .mut{margin-top:2px;overflow-wrap:anywhere}.fd .sum{white-space:nowrap}@media (max-width:340px){.fd .sum{white-space:normal}}.fd .row>div{overflow-wrap:anywhere;min-width:0}.fd .row{display:flex;justify-content:space-between;align-items:center;gap:10px}.fd button{flex:none}
 .fl{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}.fl:last-child{border:0}.fl .mut{margin-top:2px}.fl .r{text-align:right;white-space:nowrap}.fl .r button{margin-top:4px}
@@ -145,6 +146,21 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);co
  <div class="mut" style="margin:14px 0 4px">When it runs: average minutes in each hour of the day</div>
  <svg id="cb2" viewBox="0 0 640 170" role="img" aria-label="Average minutes the burner fired, and the heating was on with the burner off, in each hour of the day, last 14 days"></svg>
  <div class="legend"><span><i style="background:var(--s3)"></i>Burner firing</span><span><i style="background:var(--s3);opacity:.35"></i>Heating on, burner off</span></div>
+</div>
+<div class="card" id="cpCard">
+ <div class="mut" style="margin-bottom:4px">Compare two periods: say before and after a change to the thermostats or the schedules</div>
+ <div class="cpr"><b>First</b> <input type="date" id="cpA0" aria-label="First period from"> to <input type="date" id="cpA1" aria-label="First period to"></div>
+ <div class="cpr"><b>Then</b> <input type="date" id="cpB0" aria-label="Second period from"> to <input type="date" id="cpB1" aria-label="Second period to"></div>
+ <table id="cpT"><colgroup><col><col style="width:5.6em"><col style="width:5.6em"></colgroup><tr><th></th><th>First</th><th>Then</th></tr>
+  <tr><td>Whole days</td><td id="cpA_n">–</td><td id="cpB_n">–</td></tr>
+  <tr><td>Of them, read in detail</td><td id="cpA_d">–</td><td id="cpB_d">–</td></tr>
+  <tr><td>Outside (mean)</td><td id="cpA_t">–</td><td id="cpB_t">–</td></tr>
+  <tr><td>Burner firing a day</td><td id="cpA_f">–</td><td id="cpB_f">–</td></tr>
+  <tr><td>Burner starts a day</td><td id="cpA_s">–</td><td id="cpB_s">–</td></tr>
+  <tr><td>Minutes a start</td><td id="cpA_m">–</td><td id="cpB_m">–</td></tr>
+  <tr><td>Heating on, burner off, a day</td><td id="cpA_p">–</td><td id="cpB_p">–</td></tr>
+  <tr><td>Rooms below target (each room, a day)</td><td id="cpA_r">–</td><td id="cpB_r">–</td></tr></table>
+ <div class="mut" id="cpN" style="min-height:8.4em;margin-top:8px">&nbsp;</div>
 </div>
 </div>
 </div>
@@ -352,7 +368,7 @@ async function loadTado(g){const get=u=>fetch(u).then(r=>r.ok?r.arrayBuffer():ne
  let rows=roomsParse(br),rf=from;
  if(!rows.length){const b2=await get('/api/tado?f=r');if(g!==LG)return;const r2=roomsParse(b2);if(r2.length){rows=r2;rf=0}}  /* (nothing in the last weeks, tado off since, say: every day there is, so older history still shows) */
  TD={h:tadoParse(b),r:rows,rFrom:rf,n:nm&&typeof nm==='object'?nm:{},kinds};  /* (kinds: as loaded with these days, so the list never changes under the reader) */
- RALL=null;drawTado()}
+ RALL=null;drawTado();drawCmp()}
 let RALL=null;  /* the promise of every day of every room, asked for once when something needs days before TD.rFrom */
 function roomsAll(){if(!TD||!TD.rFrom)return Promise.resolve(false);if(RALL)return RALL;const g=LG,td=TD;
  RALL=fetch('/api/tado?f=r').then(r=>r.ok?r.arrayBuffer():null).catch(()=>null).then(b=>{if(!b||g!==LG||TD!==td){RALL=null;return false}const r=roomsParse(b);if(!r.length){RALL=null;return false}TD.r=r;TD.rFrom=0;return true});return RALL}
@@ -877,7 +893,7 @@ function schedEdit(id,day){if(!schedEdit.n)schedEdit.n=0;const E=$('r1SchE'),DAY
 let BL=null;  /* {d: {hour: [firing s, pump s, starts, covered %]} worked out from every reading, e: {hour: firing s} estimated from hourly averages (older hours)} */
 async function loadBoil(g){const get=u=>fetch(u).then(r=>r.ok?r.arrayBuffer():new ArrayBuffer(0)).catch(()=>new ArrayBuffer(0));
  const[b,bh]=await Promise.all([get('/api/boiler'),get('/api/boiler?f=h')]);if(g!==LG)return;
- BL=boilParse(b,bh);drawBoil();drawTado()}  /* (tado's charts compare with the boiler: drawn again once it's in) */
+ BL=boilParse(b,bh);drawBoil();drawCmp();drawTado()}  /* (tado's charts compare with the boiler: drawn again once it's in) */
 /* a day's firing: {h hours, st starts (detail only), est: some hours only estimated, cov: hours with readings} */
 /* (cov: hours' worth read, a part-read hour counting its part; n: the day's hours, 23 or 25 when the clocks change) */
 function boilDay(t){const h0=Math.floor(t/3600),h1=Math.floor(addDays(t,1)/3600),r={h:0,p:0,st:0,est:false,cov:0,hr:0,n:h1-h0};
@@ -935,6 +951,45 @@ async function loadWx(g){const wget=u=>fetch(u).then(r=>r.ok?r.arrayBuffer():new
  {const mw={};for(const x of[bw]){const vw=new DataView(x);for(let i=0;i+4<=x.byteLength;i+=4){const w=vw.getUint16(i+2,true);if(w===65535)continue;const d=new Date((946684800+vw.getUint16(i,true)*86400)*1000);mw[d.getUTCFullYear()+'-'+pad(d.getUTCMonth()+1)+'-'+pad(d.getUTCDate())]=w/10}}WXW=mw}
  for(let i=0;i+6<=b.byteLength;i+=6){const d=new Date((946684800+v.getUint16(i,true)*86400)*1000),k=d.getUTCFullYear()+'-'+pad(d.getUTCMonth()+1)+'-'+pad(d.getUTCDate());if(v.getInt16(i+2,true)!==-32768)m[k]=[v.getInt16(i+2,true)/10,v.getInt16(i+4,true)/10]}
  WX=m}catch(e){if(g!==LG)return;WX={}}drawWeather()}  /* (g: an older load's late answer is dropped) */
+/* ---------- compare two periods (v1.3.248, Stu: the thermostats' modes, "is it fair to compare across a much longer period?") ----------
+   whole days (firing: those read in detail and those estimated from hourly averages; starts and the pump: in detail only), each period's averages, and the
+   second period's firing against the first's AT THE SAME OUTSIDE TEMPERATURE: a straight line through the first period's days
+   (firing against the day's mean outside temperature) read at each of the second's. Rooms: the minutes below target, each room's
+   average a day (never "asking the boiler": wall thermostats and valves report that differently). */
+function cmpFit(A,B){  /* A, B: [{fire, T}] -> {d: mean minutes a day B fired over A's line at B's temperatures, se, why} */
+ const a=A.filter(x=>x.T!=null),b=B.filter(x=>x.T!=null);if(a.length<5)return{why:'the first period needs 5 whole days with temperatures'};if(!b.length)return{why:'no whole days with temperatures in the second period'};
+ const n=a.length,mt=a.reduce((s,x)=>s+x.T,0)/n,mf=a.reduce((s,x)=>s+x.fire,0)/n,sxx=a.reduce((s,x)=>s+(x.T-mt)**2,0);
+ if(Math.max(...a.map(x=>x.T))-Math.min(...a.map(x=>x.T))<2)return{why:'the first period\'s days need at least 2 °C between the mildest and the coldest'};
+ const k=a.reduce((s,x)=>s+(x.T-mt)*(x.fire-mf),0)/sxx,c=mf-k*mt,sd=Math.sqrt(a.reduce((s,x)=>s+(x.fire-c-k*x.T)**2,0)/(n-2));
+ const m=b.length,tb=b.reduce((s,x)=>s+x.T,0)/m,d=b.reduce((s,x)=>s+x.fire-(c+k*x.T),0)/m,exp=c+k*tb;
+ const lo=Math.min(...a.map(x=>x.T)),hi=Math.max(...a.map(x=>x.T));
+ return{d,exp,se:sd*Math.sqrt(1/m+1/n+(tb-mt)**2/sxx),out:tb<lo-1||tb>hi+1,k}}  /* (se: of the difference of means, the line's own uncertainty at that temperature included; out: the second period's weather outside the first's) */
+let CPG=0;
+function cpDefault(){const y=addDays(midnight(now),-1),f=t=>ymdL(t);return[f(addDays(y,-13)),f(addDays(y,-7)),f(addDays(y,-6)),f(y)]}
+function cpInit(){const ids=['cpA0','cpA1','cpB0','cpB1'];if($('cpA0').dataset.on)return;$('cpA0').dataset.on=1;
+ let v=null;try{v=JSON.parse(localStorage.hawkiCmp||'null')}catch(e){}if(!Array.isArray(v)||v.length!==4||!v.every(x=>/^\d{4}-\d\d-\d\d$/.test(x)))v=cpDefault();
+ ids.forEach((id,i)=>{$(id).value=v[i];$(id).max=ymdL(now);$(id).onchange=()=>{try{localStorage.hawkiCmp=JSON.stringify(ids.map(x=>$(x).value))}catch(e){}drawCmp()}})}  /* (the periods picked are kept: a mode tried for a fortnight is compared again next week) */
+async function drawCmp(){if(!BL||PG!=='boil')return;cpInit();const g=++CPG;
+ const day=s=>{const m=/^(\d{4})-(\d\d)-(\d\d)$/.exec(s||'');return m?new Date(+m[1],m[2]-1,+m[3]).getTime()/1000:null};
+ const P=[['cpA0','cpA1'],['cpB0','cpB1']].map(([x,y])=>[day($(x).value),day($(y).value)]);
+ const wx=await roomWx();if(g!==CPG)return;
+ if(TD&&TD.rFrom&&P.some(([a])=>a!=null&&Math.round(Date.UTC(new Date(a*1000).getFullYear(),new Date(a*1000).getMonth(),new Date(a*1000).getDate())/864e5)-10957<TD.rFrom)){await roomsAll();if(g!==CPG)return}  /* (rooms' days older than the first load's: every day of them, once) */
+ const RB={};if(TD&&TD.r)for(const r of TD.r)if(r[6]!=null){const o=RB[r[0]]=RB[r[0]]||[0,0];o[0]+=r[6];o[1]++}
+ const S2=P.map(([a,b])=>{const ds=[];if(a==null||b==null||b<a)return ds;for(let t=a;t<=b&&t<midnight(now);t=addDays(t,1)){const x=boilDay(t),det=!x.est&&x.hr>=x.n-1;if(x.cov<x.n-1)continue;  /* (read near enough in full, as the litres an hour: hours half read count half, Codex) */
+   const d=new Date(t*1000),di=Math.round(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/864e5)-10957,w=wx[di],rb=RB[di];
+   ds.push({fire:x.h*60,pump:det?x.p*60:null,st:det?x.st:null,T:w?(w[0]+w[1])/2:null,below:rb?rb[0]/rb[1]:null})}return ds});
+ const mn=(a,f)=>{const v=a.map(f).filter(x=>x!=null);return v.length?v.reduce((s,x)=>s+x,0)/v.length:null},hm=v=>{if(v==null)return'–';const m=Math.round(v);return m>=90?Math.floor(m/60)+'h '+String(m%60).padStart(2,'0')+'m':m+' min'};
+ ['A','B'].forEach((k,i)=>{const a=S2[i],f=mn(a,x=>x.fire),s=mn(a,x=>x.st),T=mn(a,x=>x.T),r=mn(a,x=>x.below);
+  $('cp'+k+'_n').textContent=a.length;$('cp'+k+'_d').textContent=a.filter(x=>x.st!=null).length;$('cp'+k+'_t').textContent=T==null?'–':T.toFixed(1)+' °C';$('cp'+k+'_f').textContent=hm(f);
+  const fd=mn(a.filter(x=>x.st!=null),x=>x.fire);$('cp'+k+'_s').textContent=s==null?'–':s.toFixed(1);$('cp'+k+'_m').textContent=s?(fd/s).toFixed(1):'–';$('cp'+k+'_p').textContent=hm(mn(a,x=>x.pump));$('cp'+k+'_r').textContent=hm(r)});
+ const ov=P[0][0]!=null&&P[1][0]!=null&&P[0][0]<=P[1][1]&&P[1][0]<=P[0][1],F=ov?{why:'the two periods overlap: pick days in one or the other'}:cmpFit(S2[0],S2[1]);let t;  /* (a day in both compares with itself: no difference however different the periods, Codex) */
+ if(F.why)t='At the same outside temperature: '+F.why+'.';
+ else{const d=Math.round(F.d),se=Math.round(F.se),pc=F.exp>=10?Math.round(F.d/F.exp*100):null,same=Math.abs(F.d)<=2*F.se;  /* (a percentage only of a first period that fired: of nothing it was +Infinity%; nothing against nothing is no difference, Codex) */
+  t='At the same outside temperature, the second period fired '+(d===0?'the same':Math.abs(d)+' min a day '+(d>0?'more':'less')+(pc!=null?' ('+(pc>0?'+':'')+pc+'%)':''))+', give or take '+se+' min: '+(same?'no clear difference.':'a clear difference.')+
+   (F.out?' Its weather was outside the first period\'s: a guess beyond it.':'')+(F.k>0?' The first period fired more on milder days: something else changed within it.':'')}
+ if(S2.some(a=>a.some(x=>x.st==null)))t+=' Starts and the heating on with the burner off: the days read in detail only.';
+ $('cpN').textContent=t}
+
 function drawWeather(){drawDow();const c4=$('c4'),c5=$('c5'),c6=$('c6');[c4,c5,c6].forEach(x=>x.textContent='');
  const has=WX&&Object.keys(WX).length,note=$('wxNote');
  const H4=150,W=fit(c4,H4);fit(c5,H4);const H6=220,W6=fit(c6,H6),ml=46,mr=8,mt=10,mb=24,pw=W-ml-mr;
@@ -1319,7 +1374,7 @@ document.querySelectorAll('#pgs button').forEach(b=>{if(!(b.dataset.pg in PGS))b
 function page(k,quiet){if(!(k in PGS))return;PG=k;try{localStorage[PKEY]=k}catch(e){}history.replaceState(null,'',location.pathname+location.search+(k==='rooms'&&ROOM?'#rooms/'+ROOM:PGS[k]));document.querySelectorAll('.pg').forEach(d=>d.hidden=!d.classList.contains('pg_'+k));
  document.querySelectorAll('#pgs button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.pg===k));
  if(k==='del'&&FITPEND&&!quiet)fitCap();
- if(quiet)return;if(k==='boil')drawBoil();else if(k==='heat')drawTado();else if(k==='rooms')drawRooms();  /* (the house's heating needs no tank history: drawn without one too) */
+ if(quiet)return;if(k==='boil'){drawBoil();drawCmp()}else if(k==='heat')drawTado();else if(k==='rooms')drawRooms();  /* (the house's heating needs no tank history: drawn without one too) */
  else if(typeof A==='undefined'||!A)return;else if(k==='use'){drawLevel();drawMonths();drawHours();drawWeather()}else if(k==='cost')drawPrices()}
 page(PG,true);
 run();
