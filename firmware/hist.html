@@ -1166,9 +1166,9 @@ function tiles(){
  for(const[id,key]of[['ord','ord'],['dry','dry']]){const c=fo&&A.fc[key],tl=$('tl_'+id);tl.className='card tile';
   $('t_'+id).textContent=!fo?'–':c==null?'2+ years':c<=now+DAY?'Now':fmtD(c);
   $('t_'+id+'2').textContent=!fo?'':id==='ord'?'when it reaches '+reserve+' L':c==null?'':c<=now+DAY?'':(d=>d<14?'in '+d+' day'+(d===1?'':'s'):'in '+Math.floor(d/7)+' weeks')(Math.round((c-now)/DAY));  /* (not 'in 0 weeks' or 'in 1 weeks') */
-  if(fo&&c!=null&&c<now+(id==='ord'?14:30)*DAY)tl.classList.add(id==='ord'?'warn':'bad')}
+  if(fo&&c!=null&&c<now+(id==='ord'?14:30)*DAY)tl.classList.add(id==='ord'&&c>now+DAY?'warn':'bad')}  /* (the order tile red once it says Now, as the dashboard's: it stayed amber, v1.3.254) */
  $('t_ord3').textContent=fo&&A.fc.ord!=null&&A.fc.ord>now+DAY&&likeText(A,fmtD)||' ';
- if(!fo&&T.litres!=null&&T.litres<=reserve){$('t_ord').textContent='Now';$('t_ord2').textContent='below the reorder level';$('tl_ord').classList.add('warn')}
+ if(!fo&&T.litres!=null&&T.litres<=reserve){$('t_ord').textContent='Now';$('t_ord2').textContent='below the reorder level';$('tl_ord').classList.add('bad')}  /* (red, as every 'Now': it was amber, Codex v1.3.254) */
  renderDeliveries();costs();
  /* a fact a line (common.js howLines) */
  drawHow(fo)}

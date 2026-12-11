@@ -2329,7 +2329,7 @@ def fc_save():
 
 
 def order_by(f, litres, at, reserve):
-    # epoch of the day the oil reaches `reserve`, stepping like the dashboard from `litres` read at `at`; None
+    # epoch of the moment the oil reaches `reserve`, stepping like the dashboard from `litres` read at `at`; None
     # without a reading, or not within the 400 days the forecast covers
     if litres is None or at is None:
         return None

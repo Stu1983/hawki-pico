@@ -76,10 +76,24 @@ const tank = (o) => Object.assign({ mac: 'aa:bb:cc:00:00:01', name: 'Tank 1', li
   r = await run({ fail: true });
   ok(/Can't reach the monitor/.test(r.all) && /home Wi-Fi/.test(r.all), 'out of reach with nothing kept: says so, and to check the home Wi-Fi');
 
-  for (const [ob, want, colour] of [[new Date(2026, 10, 25, 9).toISOString(), /Order by/, '#c4423b'], [new Date(2026, 11, 5, 9).toISOString(), /Order by/, '#c98a1a'], [new Date(2026, 10, 10, 9).toISOString(), /Order now/, '#c4423b']]) {
+  /* (v1.3.254: the dashboard's rule - "Order now" in red from a day before the date, amber within 14 days; "now" is 18 Nov 12:00 UTC) */
+  for (const [ob, want, colour] of [['2026-11-19T11:00:00Z', /Order now/, '#c4423b'], ['2026-11-19T13:00:00Z', /Order by/, '#c98a1a'],
+    [new Date(2026, 10, 25, 9).toISOString(), /Order by/, '#c98a1a'], ['2026-12-02T11:00:00Z', /Order by/, '#c98a1a'],
+    ['2026-12-02T13:00:00Z', /Order by/, '#6b7385'], [new Date(2026, 11, 5, 9).toISOString(), /Order by/, '#6b7385'], [new Date(2026, 10, 10, 9).toISOString(), /Order now/, '#c4423b']]) {
     r = await run({ state: { primary: 'aa:bb:cc:00:00:01', tanks: [tank({ order_by: ob })] } });
     const t = r.texts.find(x => /Order/.test(x.s));
     ok(t && want.test(t.s) && t.textColor.hex === colour, ob.slice(0, 10) + ': "' + (t && t.s) + '" in ' + colour);
+  }
+  /* a standby tank with oil: switch to it, as the dashboard says (v1.3.254); not one under its reorder level, nor in the all-tanks view */
+  const spare = (l, mode = 'standby') => tank({ mac: 'b', name: 'Spare', litres: l, cfg: { capacity_l: 1300, reserve_l: 200, mode } });
+  for (const [label, st, want] of [
+    ['standby with 500 L, the date 12 h ahead', { primary: 'aa:bb:cc:00:00:01', tanks: [tank({ order_by: '2026-11-19T00:00:00Z' }), spare(500)] }, /^Switch to Spare now$/],
+    ['...the date 10 days ahead', { primary: 'aa:bb:cc:00:00:01', tanks: [tank({ order_by: '2026-11-28T09:00:00Z' }), spare(500)] }, /^Switch to Spare by Sat 28 Nov$/],
+    ['standby under its reorder level (150 L): order', { primary: 'aa:bb:cc:00:00:01', tanks: [tank({ order_by: '2026-11-19T00:00:00Z' }), spare(150)] }, /^Order now$/],
+    ['the spare switched off: order', { primary: 'aa:bb:cc:00:00:01', tanks: [tank({ order_by: '2026-11-19T00:00:00Z' }), spare(500, 'off')] }, /^Order now$/]]) {
+    r = await run({ state: st });
+    const t = r.texts.find(x => /Order|Switch/.test(x.s));
+    ok(t && want.test(t.s), label + ': "' + (t && t.s) + '"');
   }
   r = await run({ state: { primary: 'aa:bb:cc:00:00:01', tanks: [tank({ order_by: null })] } });
   ok(!/Order/.test(r.all), 'no forecast yet (the dashboard not opened): no order-by line');

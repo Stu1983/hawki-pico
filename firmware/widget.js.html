@@ -20,7 +20,7 @@ async function fetchState() {
   return await r.loadJSON();
 }
 
-const modeOf = c => (c && c.mode) || (c && c.isolated ? 'standby' : 'use');
+const modeOf = c => c && (c.mode === 'use' || c.mode === 'standby' || c.mode === 'off') ? c.mode : c && c.isolated ? 'standby' : 'use';  // (as the dashboard's: an unknown mode is 'use')
 
 // What to show: the tank picked for the dashboard, or every tank not switched off added together. Chosen before
 // looking at the readings: a tank with none yet is said, never quietly swapped for another or left out of a total.
@@ -36,7 +36,12 @@ function pick(s) {
   const full = shown.reduce((a, t) => a + cap(t), 0);
   const orders = shown.map(t => t.order_by).filter(Boolean).sort();
   const ages = shown.map(t => t.age).filter(a => a != null);
+  // one tank in use with a standby tank that still has oil above its reorder level: switch to it rather than order, as the
+  // dashboard's Weeks left tile says (the fullest; v1.3.254: the widget said "Order now" beside "Switch to Spare now")
+  const sp = shown.length === 1 && modeOf(shown[0].cfg) === 'use' ? (s.tanks || []).filter(x => x.mac !== shown[0].mac && modeOf(x.cfg) === 'standby' &&
+    x.litres != null && x.litres > ((x.cfg && x.cfg.reserve_l) ?? 200)).sort((a, b) => b.litres - a.litres)[0] : null;
   return {
+    spare: sp ? sp.name : null,
     name,
     litres: Math.round(litres),
     percent: full > 0 ? Math.round(litres * 100 / full) : null,
@@ -53,12 +58,15 @@ function ago(secs) {
   return Math.round(secs / 86400) + ' days ago';
 }
 
-function orderText(d) {
+function orderText(d, spare) {
   if (!d) return { text: '', color: DIM };
-  const days = Math.floor((d - new Date()) / 86400000);
+  const days = (d - new Date()) / 86400000;
   const when = d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
-  if (days < 0) return { text: 'Order now', color: BAD };
-  return { text: 'Order by ' + when, color: days <= 7 ? BAD : days <= 21 ? WARN : DIM };
+  // as the dashboard's Weeks left tile and the Oil page: "Order now" (red) from a day before, amber within 14 days. It said
+  // "Order now" only once the date had gone, and was red a week ahead and amber three: a phone and the dashboard beside it
+  // disagreed for a day, and on the colour for weeks (v1.3.254)
+  if (days <= 1) return { text: spare ? 'Switch to ' + spare + ' now' : 'Order now', color: BAD };
+  return { text: (spare ? 'Switch to ' + spare + ' by ' : 'Order by ') + when, color: days < 14 ? WARN : DIM };
 }
 
 function asOf(d) {
@@ -119,7 +127,7 @@ function build(v, stale, err) {
     text(w, 'No reading yet', 12, DIM, false);
     return w;
   }
-  const o = orderText(v.orderBy);
+  const o = orderText(v.orderBy, v.spare);
   const pc = v.percent != null ? v.percent + '%' : '';
   const when = stale ? asOf(stale) : 'read ' + ago(v.age);
   if (fam === 'accessoryInline') { text(w, 'Oil ' + v.litres + ' L · ' + (stale ? asOf(stale) : pc), 12, FG, false); return w; }
