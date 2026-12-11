@@ -160,7 +160,7 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);co
   <tr><td>Minutes a start</td><td id="cpA_m">–</td><td id="cpB_m">–</td></tr>
   <tr><td>Heating on, burner off, a day</td><td id="cpA_p">–</td><td id="cpB_p">–</td></tr>
   <tr><td>Rooms below target (each room, a day)</td><td id="cpA_r">–</td><td id="cpB_r">–</td></tr></table>
- <div class="mut" id="cpN" style="min-height:8.4em;margin-top:8px">&nbsp;</div>
+ <div class="mut" id="cpN" style="min-height:12.7em;margin-top:8px">&nbsp;</div>
 </div>
 </div>
 </div>
@@ -956,12 +956,12 @@ async function loadWx(g){const wget=u=>fetch(u).then(r=>r.ok?r.arrayBuffer():new
    second period's firing against the first's AT THE SAME OUTSIDE TEMPERATURE: a straight line through the first period's days
    (firing against the day's mean outside temperature) read at each of the second's. Rooms: the minutes below target, each room's
    average a day (never "asking the boiler": wall thermostats and valves report that differently). */
-function cmpFit(A,B){  /* A, B: [{fire, T}] -> {d: mean minutes a day B fired over A's line at B's temperatures, se, why} */
- const a=A.filter(x=>x.T!=null),b=B.filter(x=>x.T!=null);if(a.length<5)return{why:'the first period needs 5 whole days with temperatures'};if(!b.length)return{why:'no whole days with temperatures in the second period'};
- const n=a.length,mt=a.reduce((s,x)=>s+x.T,0)/n,mf=a.reduce((s,x)=>s+x.fire,0)/n,sxx=a.reduce((s,x)=>s+(x.T-mt)**2,0);
+function cmpFit(A,B,f='fire'){  /* A, B: [{fire, below, T}] -> {d: mean minutes a day B's figure f (firing; the rooms' minutes below target, v1.3.252) ran over A's line at B's temperatures, se, why} */
+ const a=A.filter(x=>x.T!=null&&x[f]!=null),b=B.filter(x=>x.T!=null&&x[f]!=null);if(a.length<5)return{why:'the first period needs 5 whole days with temperatures'};if(!b.length)return{why:'no whole days with temperatures in the second period'};
+ const n=a.length,mt=a.reduce((s,x)=>s+x.T,0)/n,mf=a.reduce((s,x)=>s+x[f],0)/n,sxx=a.reduce((s,x)=>s+(x.T-mt)**2,0);
  if(Math.max(...a.map(x=>x.T))-Math.min(...a.map(x=>x.T))<2)return{why:'the first period\'s days need at least 2 °C between the mildest and the coldest'};
- const k=a.reduce((s,x)=>s+(x.T-mt)*(x.fire-mf),0)/sxx,c=mf-k*mt,sd=Math.sqrt(a.reduce((s,x)=>s+(x.fire-c-k*x.T)**2,0)/(n-2));
- const m=b.length,tb=b.reduce((s,x)=>s+x.T,0)/m,d=b.reduce((s,x)=>s+x.fire-(c+k*x.T),0)/m,exp=c+k*tb;
+ const k=a.reduce((s,x)=>s+(x.T-mt)*(x[f]-mf),0)/sxx,c=mf-k*mt,sd=Math.sqrt(a.reduce((s,x)=>s+(x[f]-c-k*x.T)**2,0)/(n-2));
+ const m=b.length,tb=b.reduce((s,x)=>s+x.T,0)/m,d=b.reduce((s,x)=>s+x[f]-(c+k*x.T),0)/m,exp=c+k*tb;
  const lo=Math.min(...a.map(x=>x.T)),hi=Math.max(...a.map(x=>x.T));
  return{d,exp,se:sd*Math.sqrt(1/m+1/n+(tb-mt)**2/sxx),out:tb<lo-1||tb>hi+1,k}}  /* (se: of the difference of means, the line's own uncertainty at that temperature included; out: the second period's weather outside the first's) */
 let CPG=0;
@@ -987,6 +987,7 @@ async function drawCmp(){if(!BL||PG!=='boil')return;cpInit();const g=++CPG;
  else{const d=Math.round(F.d),se=Math.round(F.se),pc=F.exp>=10?Math.round(F.d/F.exp*100):null,same=Math.abs(F.d)<=2*F.se;  /* (a percentage only of a first period that fired: of nothing it was +Infinity%; nothing against nothing is no difference, Codex) */
   t='At the same outside temperature, the second period fired '+(d===0?'the same':Math.abs(d)+' min a day '+(d>0?'more':'less')+(pc!=null?' ('+(pc>0?'+':'')+pc+'%)':''))+', give or take '+se+' min: '+(same?'no clear difference.':'a clear difference.')+
    (F.out?' Its weather was outside the first period\'s: a guess beyond it.':'')+(F.k>0?' The first period fired more on milder days: something else changed within it.':'')}
+ if(!ov&&S2.every(a=>a.some(x=>x.below!=null))){const R=cmpFit(S2[0],S2[1],'below');t+=R.why?' Rooms below target: '+R.why.replace('whole days with temperatures','days with room figures and temperatures')+'.':' Rooms below target (each room, a day), at the same outside temperature: '+(Math.round(R.d)===0?'the same in both periods':Math.abs(Math.round(R.d))+' min '+(R.d>0?'more':'less')+' in the second period')+', give or take '+Math.round(R.se)+' min: '+(Math.abs(R.d)<=2*R.se?'no clear difference.':'a clear difference.')+(R.out?' The rooms\' days in the second period were milder or colder than any of the first\'s: a guess beyond them.':'')}  /* (the rooms' own line: room days can be fewer than the firing's, so its range is its own, Codex) */  /* (the note's room: 12.7em holds firing + rooms + starts at 320-390 px, measured; only the rare extra caveats run past it, and nothing sits below this card) */  /* (Stu, 11 Dec: did a mode that runs the pump longer get the boiler's leftover heat to rooms holding a low setting? The rooms' own figure, put to the weather the same way; never 'asking the boiler', v1.3.252) */
  if(S2.some(a=>a.some(x=>x.st==null)))t+=' Starts and the heating on with the burner off: the days read in detail only.';
  $('cpN').textContent=t}
 

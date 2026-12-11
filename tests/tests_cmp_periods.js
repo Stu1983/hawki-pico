@@ -18,6 +18,13 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
  r=F([5,5.5,6,6.2,6.5].map(T=>({T,fire:100})),B);ok(/2 °C/.test(r.why||''),'the first period\'s days all within 2 °C: no line ('+r.why+')');
  r=F(A,[{T:null,fire:50}]);ok(/no whole days with temperatures/.test(r.why||''),'no temperatures in the second period: said so');
  /* with noise the se is the difference of means' (the line's uncertainty included) */
+ /* any figure, not just the firing: the rooms' minutes below target (v1.3.252); days without it left out of that figure only */
+ {const Ar=[2,4,6,8,10].map(T=>({T,fire:line(T),below:90-3*T})),Br=[3,7,9].map(T=>({T,fire:line(T),below:90-3*T-20})).concat([{T:5,fire:line(5),below:null}]);
+  const rb=F(Ar,Br,'below'),rf=F(Ar,Br);ok(Math.abs(rb.d+20)<1e-9&&Math.abs(rf.d)<1e-9,'rooms 20 min a day less below target at the same temperature: '+rb.d+' (firing: '+rf.d+')');
+  ok(/5 whole days/.test(F(Ar.map((x,i)=>i?x:{...x,below:null}),Br,'below').why||''),'a first-period day with no rooms figure: 4 days, not enough for the rooms line')
+  /* rooms read only on the first period's cold days, the second period mild: the rooms line is stretched though the firing one isn't (Codex) */
+  const Aw=[2,4,6,8,10,14,18,20].map(T=>({T,fire:line(T),below:T<=10?90-3*T:null})),Bw=[18,19,20].map(T=>({T,fire:line(T),below:60}));
+  ok(F(Aw,Bw,'below').out&&!F(Aw,Bw).out,'the rooms line beyond its own days, the firing one not: flagged for the rooms only')}
  const An=[1,3,5,7,9,11].map((T,i)=>({T,fire:line(T)+(i%2?6:-6)}));r=F(An,[{T:6,fire:line(6)}]);ok(r.se>0&&Math.abs(r.d)<6,'noisy first period: d '+r.d.toFixed(1)+' se '+r.se.toFixed(1))}
 /* 2) the card on the page: made-up boiler hours, weather and rooms */
 (async()=>{
@@ -40,6 +47,8 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
  ok(v('cpA_r')==='60 min'&&v('cpB_r')==='30 min','rooms below target, each room a day: '+v('cpA_r')+' | '+v('cpB_r'));
  ok(/fired 15 min a day more/.test(v('cpN'))&&/clear difference/.test(v('cpN')),'at the same outside temperature: '+v('cpN').slice(0,120));
  ok(/the days read in detail only/.test(v('cpN')),'says where starts come from when some days are estimated');
+ /* the rooms' minutes below target put to the weather the same way (v1.3.252, Stu: did running the pump longer get the heat to the rooms?) */
+ ok(/Rooms below target \(each room, a day\), at the same outside temperature: 30 min less in the second period, give or take 0 min: a clear difference\./.test(v('cpN')),'the rooms at the same outside temperature: '+v('cpN').slice(v('cpN').indexOf('Rooms')));
  /* a period picked: kept */
  d.getElementById('cpB1').value='2026-11-13';d.getElementById('cpB1').onchange();await wait(50);
  ok(JSON.parse(w.localStorage.hawkiCmp)[3]==='2026-11-13'&&v('cpB_n')==='3','a new end date: kept and used ('+w.localStorage.hawkiCmp+', '+v('cpB_n')+' days)');
@@ -58,4 +67,15 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
  /* overlapping periods: not compared (Codex: the same days on both sides read as no difference with a spread) */
  d.getElementById('cpA0').value='2026-11-01';d.getElementById('cpA1').value='2026-11-06';d.getElementById('cpB0').value='2026-11-06';d.getElementById('cpB1').value='2026-11-07';
  await w.eval('drawCmp()');ok(/overlap/.test(v('cpN')),'periods sharing a day: '+v('cpN').slice(0,90));
+ /* the rooms read only on the first period's cold days, the second mild: the rooms' sentence says it is a guess beyond them (Codex) */
+ {const BLx={},wxx={},rx=[],T=d=>d<=8?[2,4,6,8,10,14,18,20][d-1]:d<=10?5:[18,19,20][d-11];
+  for(let k=1;k<=13;k++){const t=day(2026,11,k),hh=Math.floor(t/3600);for(let h=0;h<24;h++)BLx[hh+h]=[(200-5*T(k))*60/24,0,1,100];wxx[di(2026,11,k)]=[T(k)-1,T(k)+1];if(k<=5||k>10)for(let r=1;r<=2;r++)rx.push([di(2026,11,k),r,0,0,19,20,k>10?60:90-3*T(k)])}
+  w.eval('BL={d:'+JSON.stringify(BLx)+',e:{}};RWX=Promise.resolve('+JSON.stringify(wxx)+');TD={h:{},r:'+JSON.stringify(rx)+',rFrom:0,n:{},kinds:{}}');
+  d.getElementById('cpA0').value='2026-11-01';d.getElementById('cpA1').value='2026-11-08';d.getElementById('cpB0').value='2026-11-11';d.getElementById('cpB1').value='2026-11-13';
+  await w.eval('drawCmp()');const s=v('cpN');ok(/27 min more in the second period/.test(s)&&/The rooms' days in the second period were milder or colder than any of the first's: a guess beyond them\./.test(s)&&!/Its weather was outside/.test(s),'rooms only on cold first-period days: '+s.slice(s.indexOf('Rooms')))}
+ /* too few room days in the first period: the rooms' sentence says what it needs, in words that read */
+ {const BLy={},wxy={},ry=[];for(let k=1;k<=13;k++){const T=k%5*2,t=day(2026,11,k),hh=Math.floor(t/3600);for(let h=0;h<24;h++)BLy[hh+h]=[(200-5*T)*60/24,0,1,100];wxy[di(2026,11,k)]=[T-1,T+1];if(k<=3||k>10)ry.push([di(2026,11,k),1,0,0,19,20,50])}
+  w.eval('BL={d:'+JSON.stringify(BLy)+',e:{}};RWX=Promise.resolve('+JSON.stringify(wxy)+');TD={h:{},r:'+JSON.stringify(ry)+',rFrom:0,n:{},kinds:{}}');
+  d.getElementById('cpA0').value='2026-11-01';d.getElementById('cpA1').value='2026-11-08';d.getElementById('cpB0').value='2026-11-11';d.getElementById('cpB1').value='2026-11-13';
+  await w.eval('drawCmp()');ok(/Rooms below target: the first period needs 5 days with room figures and temperatures\./.test(v('cpN')),'3 room days in the first period: '+v('cpN').slice(v('cpN').indexOf('Rooms')))}
  console.log(fails?fails+' FAILED':'all passed');process.exit(fails?1:0)})();
