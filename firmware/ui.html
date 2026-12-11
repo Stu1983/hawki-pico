@@ -64,7 +64,7 @@ dialog::backdrop{background:#0008}
 /* the level chart full screen (its Full screen button) */
 #lfull{width:100vw;height:100vh;max-width:none;max-height:none;margin:0;padding:12px;box-sizing:border-box;border:0;border-radius:0;background:var(--bg)}
 #lfull[open]{display:flex;flex-direction:column}#lfull svg{flex:1;min-height:0;width:100%;height:100%}#lfull .row,#lfull .lg{flex:none}
-.bt{font-weight:600;white-space:nowrap}.bt.good{color:var(--good)}.bt.warn{color:var(--warn)}.bt.bad{color:var(--bad)}
+@media (max-width:389px){#d_w3{min-height:36px;min-height:2lh}} /* (the line under the order date can wrap up to 389 px ('As last 4 wks: Dec 30' does, measured): two lines kept for it, so the tiles don't grow when it comes and goes, v1.3.251, Codex) */ .bt{font-weight:600;white-space:nowrap}.bt.good{color:var(--good)}.bt.warn{color:var(--warn)}.bt.bad{color:var(--bad)}
 </style></head><body><main>
 <h1>Oil Tanks</h1><div class="sub" id="status">Loading…</div>
 <nav class="tabs" role="tablist"><button role="tab" data-p="dash">Dashboard</button><button role="tab" data-p="tanks">Tanks</button><a role="tab" id="navHist" href="/history">Oil</a><a role="tab" id="navHeat" href="/heating" hidden>Heating</a><button role="tab" data-p="cfg">Config</button></nav>
@@ -855,7 +855,7 @@ async function dash(){if(!S.update)return;await dlvLoad();swHint();const act=S.t
  if(S.primary==='all'&&act.length>1)return dashAll(act);const t=S.primary==='all'?act[0]:S.tanks.find(x=>x.mac===S.primary);
  $('d_name').textContent=t?t.name:S.tanks.length?'All tanks are off':'No tanks yet';
  $('navHist').href=t?'/history?mac='+okMac(t.mac):'/history';
- if(!t){ANK='none';  /* (an older render still loading stops: it would fill in a forecast for no tank) */['d_l','d_r','d_w','d_c'].forEach(i=>$(i).textContent='–');$('d_c2').textContent=$('d_c3').textContent=' ';$('d_l2').textContent=S.tanks.length?'Set a tank to In use: Tanks → Edit.':'Add a tank under Config → Sensors nearby.';$('d_r2').textContent=$('d_r3').textContent=$('d_w1').textContent=$('d_w2').textContent=$('d_w3').textContent=NB;$('d_r3').title='';$('d_rT').textContent='Using';$('d_rT').title='';DKEY='';drawTank(null);drawRate(null);drawLvl(null);drawMonthsTo({svg:'d_mon',lg:'d_monL',sum:'d_monS'},null,Date.now()/1000,{noFc:true});return}
+ if(!t){ANK='none';  /* (an older render still loading stops: it would fill in a forecast for no tank) */['d_l','d_r','d_w','d_c'].forEach(i=>$(i).textContent='–');$('d_c2').textContent=$('d_c3').textContent=' ';$('d_l2').textContent=S.tanks.length?'Set a tank to In use: Tanks → Edit.':'Add a tank under Config → Sensors nearby.';$('d_r2').textContent=$('d_r3').textContent=$('d_w1').textContent=$('d_w2').textContent=$('d_w3').textContent=NB;$('d_r3').title='';$('d_rT').textContent='Using';$('d_rT').title='';$('d_w3').title='';DKEY='';drawTank(null);drawRate(null);drawLvl(null);drawMonthsTo({svg:'d_mon',lg:'d_monL',sum:'d_monS'},null,Date.now()/1000,{noFc:true});return}
  const ck=JSON.stringify(t.cfg),fresh=AN&&AN.mac===t.mac&&AN.ck===ck&&Date.now()/1000-AN.t<600,vk=t.mac+'|'+ck;ANK=vk;if(fresh)ANW=0;
  const cv0=AN&&AN.mac===t.mac&&AN.ck===ck?AN.cv:null;  /* the curve only changes with the settings: keep it */
  if(!fresh)await anLoad(t.mac,ck,()=>Promise.all([fetch('/api/hist?mac='+okMac(t.mac)).then(r=>{if(!r.ok)throw Error(r.status);return r.arrayBuffer()}),cv0||fetch('/api/curve?mac='+okMac(t.mac)).then(r=>r.json())])
@@ -883,9 +883,9 @@ async function dash(){if(!S.update)return;await dlvLoad();swHint();const act=S.t
   /* three lines, always: what to do, when, and "as last 4 wks" (weather like the last 4 weeks; it said "If still cold" beside a week the month tip called 2% milder: Stu would read that as a contradiction; v1.3.210) */
   $('d_w1').textContent=c.ord==null?NB:c.ord<=now+DAY?(sp?'Switch to '+sp.name+' now':'Order now'):(sp?'Switch to '+sp.name+' around:':'Order around:');
   $('d_w2').textContent=c.ord==null?NB:c.ord<=now+DAY?'(at '+reserve+' L)':fmtD(c.ord)+' (at '+reserve+' L)';
-  $('d_w3').textContent=c.ord!=null&&c.ord>now+DAY&&likeShown(A)&&('As last 4 wks: '+fmtD(A.like.ord))||NB;
+  {const lk=c.ord!=null&&c.ord>now+DAY&&likeShown(A)&&Math.abs(A.like.ord-c.ord)>=3*DAY,oa=c.ord!=null&&c.ord>now+DAY&&!lk?ordAheadText(A,fmtD):null;$('d_w3').textContent=lk?'As last 4 wks: '+fmtD(A.like.ord):oa?oa.text:NB;$('d_w3').title=oa?oa.title:''}  /* (no 'As last 4 wks' date 3+ days away: the forecast's own use to the date instead, so it squares with the use beside it; 'As last 4 wks: Dec 30' under 'Dec 31' said nothing about 9 L/day ahead after 5.6 measured, v1.3.251) */
   if(c.ord!=null&&c.ord<now+14*DAY)wt.classList.add(c.ord<now+DAY?'bad':'warn')}
- else{$('d_w').textContent='–';$('d_w1').textContent=off?'Off: no forecast or warnings':NB;$('d_w2').textContent=$('d_w3').textContent=NB}
+ else{$('d_w').textContent='–';$('d_w1').textContent=off?'Off: no forecast or warnings':NB;$('d_w2').textContent=$('d_w3').textContent=NB;$('d_w3').title=''}
  drawTank(t);
  const key=t.mac+'|'+ck+'|'+(AN&&AN.t)+'|'+(WV&&WV.heat?WXC.key+WXC.at:'-')+'|'+t.level+'|'+$('c_rate').getBoundingClientRect().width;if(key===DKEY)return;DKEY=key;  // redraw only when something changed (keeps a hover open)
  if(!fo||off)A.fc=null;  /* no forecast line until the tiles have one too (and never for an off tank) */
@@ -928,9 +928,9 @@ async function dashAll(ts){$('d_name').textContent=ts.length>2?'All tanks':'Both
   $('d_w').textContent=c.dry==null?'2+ years':wk(c.dry)<1?'Under a week':Math.floor(wk(c.dry))+' week'+(Math.floor(wk(c.dry))===1?'':'s');
   $('d_w1').textContent=c.ord==null?NB:c.ord<=now+DAY?'Order now':'Order around:';
   $('d_w2').textContent=c.ord==null?NB:c.ord<=now+DAY?'(at '+reserve+' L in all)':fmtD(c.ord)+' (at '+reserve+' L in all)';
-  $('d_w3').textContent=c.ord!=null&&c.ord>now+DAY&&likeShown(A)&&('As last 4 wks: '+fmtD(A.like.ord))||NB;
+  {const lk=c.ord!=null&&c.ord>now+DAY&&likeShown(A)&&Math.abs(A.like.ord-c.ord)>=3*DAY,oa=c.ord!=null&&c.ord>now+DAY&&!lk?ordAheadText(A,fmtD):null;$('d_w3').textContent=lk?'As last 4 wks: '+fmtD(A.like.ord):oa?oa.text:NB;$('d_w3').title=oa?oa.title:''}  /* (no 'As last 4 wks' date 3+ days away: the forecast's own use to the date instead, so it squares with the use beside it; 'As last 4 wks: Dec 30' under 'Dec 31' said nothing about 9 L/day ahead after 5.6 measured, v1.3.251) */
   if(c.ord!=null&&c.ord<now+14*DAY)wt.classList.add(c.ord<now+DAY?'bad':'warn')}
- else{$('d_w').textContent='–';$('d_w1').textContent=$('d_w2').textContent=$('d_w3').textContent=NB}
+ else{$('d_w').textContent='–';$('d_w1').textContent=$('d_w2').textContent=$('d_w3').textContent=NB;$('d_w3').title=''}
  drawTanks(ts);
  const key='all|'+ck+'|'+(AN&&AN.t)+'|'+(WV&&WV.heat?WXC.key+WXC.at:'-')+'|'+ts.map(t=>t.level).join(',')+'|'+$('c_rate').getBoundingClientRect().width;if(key===DKEY)return;DKEY=key;
  if(!fo)A.fc=null;
