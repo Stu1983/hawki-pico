@@ -862,7 +862,7 @@ async function dash(){if(!S.update)return;await dlvLoad();swHint();const act=S.t
    .then(([buf,cv])=>({mac:t.mac,ck,t:Date.now()/1000,cv,base:parse(buf,cv.h).map(([ts,mm])=>[ts,toL(mm,cv)])})));
  if(ANK!==vk)return;const HF=anFailed(t.mac,ck);  /* (another tank or setting asked for meanwhile: its render draws) */
  const now=Date.now()/1000;let P=AN?AN.base.slice():[];
- if(t.level!=null&&t.age!=null&&t.age<1800&&t.level!==16383&&AN){const lt=now-t.age;if(!P.length||lt>P[P.length-1][0])P.push([lt,toL(t.level,AN.cv)])}  /* (only if newer than the last saved one) */
+ if(AN){const l=liveAdd(t,P,mm=>toL(mm,AN.cv));if(l)P.push(l.slice(0,2))}  /* (the Pico's newest saved reading, if newer than the last one here: liveAdd) */
  if(t.cfg.isolated)P=holdIsolated(P,t.cfg.isolated);  /* valve closed: its readings never count as use */
  const WV=await wxLoad(S);if(ANK!==vk)return;const BD=blendFor(S,[t])?await heatBlend(S):null;if(ANK!==vk)return;const reserve=t.cfg.reserve_l??200,A=anCached(vk,P,{now,reserve,heat:WV&&WV.heat,wxName:WV&&WV.name,yearL:yearFor(S,[t.mac]),blend:BD},WV);
  // oil left (+ unusable)
@@ -887,7 +887,7 @@ async function dash(){if(!S.update)return;await dlvLoad();swHint();const act=S.t
   if(c.ord!=null&&c.ord<now+14*DAY)wt.classList.add(c.ord<=now+DAY?'bad':'warn')}
  else{$('d_w').textContent='–';$('d_w1').textContent=off?'Off: no forecast or warnings':NB;$('d_w2').textContent=$('d_w3').textContent=NB;$('d_w3').title=''}
  drawTank(t);
- const key=t.mac+'|'+ck+'|'+(AN&&AN.t)+'|'+(WV&&WV.heat?WXC.key+WXC.at:'-')+'|'+t.level+'|'+$('c_rate').getBoundingClientRect().width;if(key===DKEY)return;DKEY=key;  // redraw only when something changed (keeps a hover open)
+ const key=t.mac+'|'+ck+'|'+(AN&&AN.t)+'|'+(WV&&WV.heat?WXC.key+WXC.at:'-')+'|'+t.level+'|'+t.last_saved+'|'+$('c_rate').getBoundingClientRect().width;if(key===DKEY)return;DKEY=key;  // redraw only when something changed (keeps a hover open)
  if(!fo||off)A.fc=null;  /* no forecast line until the tiles have one too (and never for an off tank) */
  drawRate(ok?A:null,now);drawLvl(P.length?{A,P,reserve,now,cap:+t.cfg.capacity_l}:null,HF&&LOADFAIL);
  drawMonthsTo({svg:'d_mon',lg:'d_monL',sum:'d_monS'},P.length?A:null,now,{noFc:!fo||off,priceAt:at=>monthPpl(DLV&&DLV.d,[t.mac],S.tanks.map(x=>x.mac),S.price&&S.price.now&&S.price.now[2],at,{[t.mac]:A&&A.fills})})}  /* (the Oil page's month chart, common.js: from the same figures as the tiles, blended when they are) */
@@ -912,7 +912,7 @@ async function dashAll(ts){$('d_name').textContent=ts.length>2?'All tanks':'Both
  if(!fresh)await anLoad('all',ck,()=>Promise.all(ts.map((t,k)=>Promise.all([fetch('/api/hist?mac='+okMac(t.mac)).then(r=>{if(!r.ok)throw Error(r.status);return r.arrayBuffer()}),cvs0&&cvs0[k]||fetch('/api/curve?mac='+okMac(t.mac)).then(r=>r.json())])))
    .then(got=>({mac:'all',ck,t:Date.now()/1000,cvs:got.map(g=>g[1]),bases:got.map(([buf,cv])=>parse(buf,cv.h).map(([ts,mm])=>[ts,toL(mm,cv)]))})));
  if(ANK!==vk)return;const HF=anFailed('all',ck);
- const now=Date.now()/1000,series=AN?AN.bases.map((b,k)=>{const s=b.slice(),t=ts[k];if(t.level!=null&&t.age!=null&&t.age<1800&&t.level!==16383&&(!s.length||now-t.age>s[s.length-1][0]))s.push([now-t.age,toL(t.level,AN.cvs[k])]);return s}):[];  /* (the live reading only when newer than the last saved one, as one tank and the history page: an older one put a step out of time order, Codex) */
+ const now=Date.now()/1000,series=AN?AN.bases.map((b,k)=>{const s=b.slice(),l=liveAdd(ts[k],s,mm=>toL(mm,AN.cvs[k]));if(l)s.push(l.slice(0,2));return s}):[];  /* (the live reading only when newer than the last saved one, as one tank and the history page: an older one put a step out of time order, Codex) */
  const P=AN?combine(series,ts.map(t=>t.cfg.isolated)):[],reserve=Math.max(...ts.map(t=>t.cfg.reserve_l??200)),WV=await wxLoad(S);if(ANK!==vk)return;const BD=blendFor(S,ts)?await heatBlend(S):null;if(ANK!==vk)return;const A=anCached(vk,P,{now,reserve,heat:WV&&WV.heat,wxName:WV&&WV.name,yearL:yearFor(S,ts.map(t=>t.mac)),blend:BD},WV);
  const sum=f=>ts.reduce((a,t)=>a+(f(t)||0),0),lit=sum(t=>t.litres),cap=sum(t=>+t.cfg.capacity_l),un=sum(t=>t.unusable&&t.unusable[0]),known=ts.every(t=>t.litres!=null);
  $('d_l').textContent=known?L0(lit):'–';$('d_l2').textContent=(known&&cap?Math.round(lit/cap*1000)/10+'% full\n':'')+ts.map(t=>t.name+' '+(t.litres==null?'–':L0(t.litres))+(modeOf(t.cfg)==='standby'?' (standby)':'')).join('\n')+(un?'\n+ about '+L0(un)+' unusable':'');
@@ -932,7 +932,7 @@ async function dashAll(ts){$('d_name').textContent=ts.length>2?'All tanks':'Both
   if(c.ord!=null&&c.ord<now+14*DAY)wt.classList.add(c.ord<=now+DAY?'bad':'warn')}
  else{$('d_w').textContent='–';$('d_w1').textContent=$('d_w2').textContent=$('d_w3').textContent=NB;$('d_w3').title=''}
  drawTanks(ts);
- const key='all|'+ck+'|'+(AN&&AN.t)+'|'+(WV&&WV.heat?WXC.key+WXC.at:'-')+'|'+ts.map(t=>t.level).join(',')+'|'+$('c_rate').getBoundingClientRect().width;if(key===DKEY)return;DKEY=key;
+ const key='all|'+ck+'|'+(AN&&AN.t)+'|'+(WV&&WV.heat?WXC.key+WXC.at:'-')+'|'+ts.map(t=>t.level+':'+t.last_saved).join(',')+'|'+$('c_rate').getBoundingClientRect().width;if(key===DKEY)return;  /* (and each tank's newest saved reading: one saved later at the same level moves the start, Codex) */DKEY=key;
  if(!fo)A.fc=null;
  drawRate(ok?A:null,now);drawLvl(P.length?{A,P,reserve,now,cap}:null,HF&&LOADFAIL);
  drawMonthsTo({svg:'d_mon',lg:'d_monL',sum:'d_monS'},P.length?A:null,now,{noFc:!fo,priceAt:at=>monthPpl(DLV&&DLV.d,ts.map(x=>x.mac),S.tanks.map(x=>x.mac),S.price&&S.price.now&&S.price.now[2],at,TF)})}

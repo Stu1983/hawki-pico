@@ -2461,7 +2461,10 @@ def tank_view(mac, t, now):
         ob = order_by_iso(mac, t)
     except Exception:  # (never let it break /api/state)
         ob = None
+    s = saved_last(mac)  # the newest saved reading [time, mm]: the pages add it to a history they loaded earlier, so the
+    # forecast starts from the very readings order_by_iso does (the advert's level counted as one more reading set it alone)
     return {'mac': mac, 'name': t.get('name', mac), 'level': lvl, 'litres': lit, 'percent': pct, 'order_by': ob,
+            'last_saved': [s[0], s[1]] if s else None,
             # misread: the rejected reading (-1: no level at all), or None
             'misread': (-1 if d['bad_level'] is None else d['bad_level']) if 'bad_level' in d else None, 'good_at': d.get('good_at'), 'saved': bool(d.get('saved')), 'litres_standard': std, 'total': r1(tot), 'total_standard': r1(tot_std), 'unusable': list(un) if un else un, 'listen': listener.info(mac),
             'battery': batt_of(d), 'starting': starting(d) or poke.stuck(d), 'poked': poke_info.get(mac), 'clock_set': clock_info.get(mac), 'rssi': d.get('rssi'),
