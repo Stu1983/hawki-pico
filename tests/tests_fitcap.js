@@ -25,4 +25,10 @@ function open(hash){const curves=[];const w=new JSDOM(html,{url:'http://pico/his
  {const p=open('#deliveries');let n=0;const real=p.w.fetch;p.w.fetch=async u=>{if(/tank_l=/.test(u)&&++n===3)throw new TypeError('Failed to fetch');return real(u)};
   await wait(800);const a=p.curves.length;p.w.fetch=real;p.w.renderDeliveries();await wait(800);
   ok(p.curves.length>a,'after a failed request the next showing fits again ('+(p.curves.length-a)+' more requests)')}
- process.exit(fails?1:0)})();
+ /* the very first curve request fails (the Pico busy; a backup view, which works none out): said so, never "working out..." for good (v1.3.250) */
+ {const p=open('#deliveries');const real=p.w.fetch;p.w.fetch=async u=>{if(/tank_l=/.test(u))return{ok:false,status:404,json:async()=>({})};return real(u)};
+  p.w.renderDeliveries();await wait(800);const t=p.w.document.getElementById('fit').textContent;
+  ok(!/working out/.test(t)&&/Could not work out/.test(t),'no curve answered: "'+t.slice(0,110)+'"');
+  p.w.fetch=real;const c0=p.curves.length;p.w.page('cost');p.w.page('del');await wait(800);ok(p.curves.length>c0,'...another tab and back to Deliveries tries again, as the message says ('+(p.curves.length-c0)+' requests; Codex)');
+  p.w.renderDeliveries();await wait(800);ok(/capacity|fits/.test(p.w.document.getElementById('fit').textContent)&&!/Could not/.test(p.w.document.getElementById('fit').textContent),'...and the next showing works it out')}
+ console.log(fails?fails+' FAILED':'all passed');process.exit(fails?1:0)})();

@@ -253,6 +253,10 @@ const NO_BOOST = '<style>h2:has(+.card #bstL),.card:has(#bstL){display:none!impo
 // so the page's own page() shows it. Never true on a page with the fix.
 export const TABFIX = `<script>addEventListener('DOMContentLoaded',()=>{const g=document.getElementById('pgs');if(!g||!/\\/heating$/.test(location.pathname))return;const fix=()=>{const b=g.querySelector('button[aria-pressed=true]:not([hidden])'),s=b&&document.querySelector('.pg_'+b.dataset.pg);if(s&&s.hidden&&![...document.querySelectorAll('.pg')].some(d=>!d.hidden))b.click()};new MutationObserver(fix).observe(g,{subtree:true,attributes:true,attributeFilter:['hidden','aria-pressed']})})</script>`;
 
+// the Deliveries page's tank-capacity check asks the Pico for trial curves; a backup works none out (/api/curve with tank_l:
+// 404), so the line waited on "working out..." for good (pages before v1.3.250) or says it could not: not shown in a backup
+export const NO_FIT = '<style>#fit{display:none!important}</style>';
+
 export function inject(html, id, u, B) {
   const at = Math.max(0, Math.floor(+u.at || 0)), when = new Date(at * 1000).toISOString().slice(0, 16).replace('T', ' ');
   const area = u.area && u.area.pc ? ' · ' + u.area.pc : '';
@@ -263,7 +267,7 @@ addEventListener('DOMContentLoaded',()=>{const b=document.createElement('div');b
 b.style.cssText='position:sticky;top:0;z-index:99;background:#7a4a00;color:#fff;font:600 13px system-ui;padding:6px 10px;text-align:center';document.body.prepend(b)});
 const V=V0,keep=e=>{const a=e.target&&e.target.closest&&e.target.closest('a[href]'),h=a&&a.getAttribute('href');if(h&&h[0]==='/'&&(h==='/'||'#?'.indexOf(h[1])>=0||(h.indexOf('/history')===0||h.indexOf('/heating')===0)))a.setAttribute('href',V+h)};
 ['click','auxclick','contextmenu','touchstart','mousedown','focusin'].forEach(k=>addEventListener(k,keep,true))})();${RO}</script>`;
-  return html.replace(/<head[^>]*>/i, m => m + s + NO_BOOST + (heatData(u) ? HEAT_LINK + TABFIX : ''));
+  return html.replace(/<head[^>]*>/i, m => m + s + NO_BOOST + NO_FIT + (heatData(u) ? HEAT_LINK + TABFIX : ''));
 }
 
 async function page(name, fw, also) {

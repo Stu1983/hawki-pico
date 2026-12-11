@@ -208,6 +208,7 @@ globalThis.fetch = realFetch;
   ok(!heatData({files: {tadoh: '%%not base64%%'}}), 'a file that is not base 64: no link, no error');
   const yes = inject(page, SID, {at: 1, state: st, files: {tadoh: b('HKT1' + 'x'.repeat(48))}}, {}), no = inject(page, SID, {at: 1, state: st, files: {}}, {});
   ok(yes.includes('#navHeat[hidden],#nHeat[hidden]{display:inline-block!important}') && !no.includes('#nHeat[hidden]'), 'the page gets the rule only when there is heating data');
+  ok(yes.includes('#fit{display:none!important}') && no.includes('#fit{display:none!important}'), 'the capacity check (it needs trial curves a backup never works out) hidden in every view');
   ok(yes.includes("button[aria-pressed=true]:not([hidden])") && !no.includes('aria-pressed=true]:not'), 'and the House-tab fix for older pages (TABFIX), only with heating data too');
   const s1 = await api({state: st, files: {tadoh: b('HKT1' + 'x'.repeat(48))}}, '/api/state', new URLSearchParams()).json();
   ok(JSON.stringify(s1) === JSON.stringify(st), '...and the state stays as uploaded (nothing says tado is connected)');
