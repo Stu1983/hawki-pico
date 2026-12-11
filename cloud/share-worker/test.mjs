@@ -224,8 +224,16 @@ globalThis.fetch = realFetch;
     const t1 = all.readUInt32LE(6), fn = new Function('B', 'location', 'Response', 'atob', SHIM + 'return ans;')(B, {href: 'https://share.test/', origin: 'https://share.test'}, Response, atob);
     const got = new Uint8Array(await fn('/api/hist?mac=' + m0.toUpperCase() + '&since=' + t1).arrayBuffer());
     const srv = new Uint8Array(await (await view('/api/hist?mac=' + m0 + '&since=' + t1)).arrayBuffer());
-    ok(got.length === srv.length && got.every((x, i) => x === srv[i]) && fn('https://elsewhere.example/api/state') === null && fn('/api/curve?mac=' + m0 + '&tank_l=900') === null,
-       'the page answers "since" as the server would; other sites and trial capacities still go out');
+    ok(got.length === srv.length && got.every((x, i) => x === srv[i]) && fn('https://elsewhere.example/api/state') === null ,
+       'the page answers "since" as the server would; other sites still go out');
+  }
+  { /* (whatever the upload holds) a trial capacity's curve: answered in the page, never sent to the worker (v1.3.257) */
+    const fn = new Function('B', 'location', 'Response', 'atob', (await import('./src/share.js')).SHIM_FOR_TEST + 'return ans;')(B, {href: 'https://share.test/', origin: 'https://share.test'}, Response, atob);
+    const tr = fn('/api/curve?mac=' + m0 + '&tank_l=900'), sv = await view('/api/curve?mac=' + m0 + '&tank_l=900');
+    ok(tr && tr.status === 404 && sv.status === 404 && JSON.stringify(await tr.json()) === JSON.stringify(await sv.json()),
+       'a trial capacity\'s curve: answered in the page as the server answers it (404, the same words), never sent');
+    const own = fn('/api/curve?mac=' + m0);
+    ok(B['/api/curve?mac=' + m0] ? own && own.status === 200 : own === null, '...the tank\'s own curve as before (in the bundle, or asked of the server)');
   }
 }
 

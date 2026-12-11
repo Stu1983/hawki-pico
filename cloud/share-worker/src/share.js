@@ -198,12 +198,15 @@ export function bundle(u, priceh) {
   for (const k of Object.keys(B)) if (B[k][0] === 'b') { const v = B[k][1].replace(/\s+/g, ''); if (/^[A-Za-z0-9+/=]*$/.test(v)) B[k][1] = v; else delete B[k]; }
   return B;
 }
-// (No backslashes in here: it sits in a template string.)
+// (No backslashes in here: it sits in a template string.) A trial capacity's curve (the Deliveries page's capacity check, hidden in
+// a backup: NO_FIT) is answered here as the server would, "not in a shared view", without asking it: the check's bisection sent
+// a dozen requests to the worker that could only fail, each a console error (live audit of v1.3.256's backup, 11 Dec)
 const SHIM = `const KEY=u=>{const p=u.pathname,q=u.searchParams,m=(q.get('mac')||'').toLowerCase();
- if(p==='/api/curve'&&q.get('tank_l'))return null;
+ if(p==='/api/curve'&&q.get('tank_l'))return '';
  return p+(m?'?mac='+m:'')+(['1','w','fw','h'].includes(q.get('f'))?'?f='+q.get('f'):'')+(q.get('h')==='1'?'?h=1':'')};
 const ans=(x)=>{let u;try{u=new URL(typeof x==='string'?x:x.url,location.href)}catch(e){return null}if(u.origin!==location.origin)return null;
- const k=KEY(u),e=k&&B[k];if(!e)return null;
+ const k=KEY(u);if(k==='')return new Response(JSON.stringify({error:'not in a shared view'}),{status:404,headers:{'Content-Type':'application/json'}});
+ const e=k&&B[k];if(!e)return null;
  if(e[0]==='j')return new Response(e[1],{status:200,headers:{'Content-Type':'application/json'}});
  let b=Uint8Array.from(atob(e[1]),c=>c.charCodeAt(0));const since=+u.searchParams.get('since')||0;
  if(since&&u.pathname==='/api/hist'){const v=new DataView(b.buffer);let i=0;while(i+6<=b.length&&v.getUint32(i,true)<since)i+=6;b=b.slice(i)}
