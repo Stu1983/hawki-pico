@@ -1081,7 +1081,7 @@ function lvlBack(){}
 function lvlFull(){const d=$('lfull');if(!d.open){$('lfullL').innerHTML=document.querySelector('#c1').parentNode.querySelector('.legend').innerHTML;d.showModal()}
  requestAnimationFrame(()=>{if(d.open&&typeof A!=='undefined'&&A)drawLevel()})}
 // ---------- chart 2: monthly usage, a bar per year ----------
-function drawMonths(){drawMonthsTo({svg:'c2',lg:'lg2',sum:'c2s',tbl:'tbl'},A,now,{priceAt})}  /* (common.js: the dashboard draws the same chart) */
+function drawMonths(){drawMonthsTo({svg:'c2',lg:'lg2',sum:'c2s',tbl:'tbl'},A,now,{priceAt,noFc:!(A&&A.fc)})}  /* (no forecast bars without a forecast, as the dashboard's noFc: Codex) */  /* (common.js: the dashboard draws the same chart) */
 // Average L/hour for each hour of the day over the last 30 days, from consecutive hourly readings (deliveries
 // skipped). Readings move in 5 mm steps (3-5 L, by the tank and its level) and flicker a step up and down as the oil
 // cools and warms, so this goes by a smoothed level (analyse(): A.hrs, the level hour by hour that only falls,
@@ -1256,7 +1256,7 @@ function costs(){const ids=['c_last','c_avg','c_spent','c_run'];ids.forEach(i=>{
  if(cp&&A&&A.recent!=null&&A.span>=2){const lp=cp.p,p=lp/100,av=d=>A.avgs&&A.avgs[d]!=null?A.avgs[d]:null,a3=av(3);  /* same figures as the dashboard's Costing tile */
   {const e=$('c_run'),u=document.createElement('small');e.textContent=gbp((a3!=null?a3:A.recent)*p);u.textContent='/day';e.appendChild(document.createElement('wbr'));e.appendChild(u)}  /* (the unit small: '£10.46/day' at full size was cut off by a 360 px phone's tile) */$('c_run2').textContent=(a3!=null?'3-day':Math.round(A.recentDays)+'-day')+' average\n'+cp.src;
   $('c_run3').textContent='7d '+(av(7)!=null?gbp(av(7)*p):'–')+' · '+Math.round(A.recentDays)+'d '+gbp(A.recent*p);
-  let s30=0;for(let d=0,t=A.fc.path[0][0];d<30;d++,t+=DAY)s30+=A.rate(t);$('c_run4').textContent='next 30 days ≈ '+gbp0(s30*p)}}
+  if(A.fc){let s30=0;for(let d=0,t=A.fc.path[0][0];d<30;d++,t+=DAY)s30+=A.rate(t);$('c_run4').textContent='next 30 days ≈ '+gbp0(s30*p)}else $('c_run4').textContent='next 30 days: no forecast yet'}}  /* (no forecast: all tanks while one has no reading yet, v1.3.259 - Codex: A.fc.path threw and stopped the charts) */
 /* every tank's saved receipts (a delivery split across tanks counts once). Oil bought one year is often burnt the
    next, so the fair figure is a rolling 2-year average: each year shown with the average of it and the year before. */
 function receipts(){const out=[];for(const mac in D)for(const r of D[mac]||[]){const l=r.litres!=null&&r.litres>0?r.litres:null,c=r.total!=null?r.total:r.ppl!=null&&l!=null?r.ppl*l/100:null;if(l!=null||c!=null)out.push({t:r.t,l,c})}return out}
@@ -1345,22 +1345,22 @@ async function load(){const g=++LG;FITGEN++;
  const tb=$('tabs');tb.textContent='';if(multi)(allOk?[{mac:'all',name:'All tanks'}]:[]).concat(s0.tanks).forEach(t=>{const b=document.createElement('button');b.textContent=t.name;b.setAttribute('aria-pressed',t.mac===mac);b.onclick=()=>{history.replaceState(null,'','?mac='+t.mac);run()};tb.appendChild(b)});
  if(!mac){S=s0;if(HPAGE){loadBoil(g);loadTado(g);return}$('ttl').textContent='';$('sub').textContent='No tanks set up yet.';return}  /* (heating without a tank: the boiler and tado still) */
  const nw=Date.now()/1000;
- const dlP=fetch('/api/deliveries').then(r=>r.json()).catch(()=>({}));let late=[],t1,cv1=null,p1,cvs=null,tf=null;
+ const dlP=fetch('/api/deliveries').then(r=>r.json()).catch(()=>({}));let late=[],t1,cv1=null,p1,cvs=null,tf=null,SL=null;
  if(mac==='all'){const ts=act,got=await Promise.all(ts.map(t=>Promise.all([fetch('/api/hist?mac='+t.mac).then(r=>r.arrayBuffer()),fetch('/api/curve?mac='+t.mac).then(r=>r.json())])));if(g!==LG)return;
   cvs={};got.forEach(([buf,cv],k)=>{cvs[ts[k].mac]=cv});const series=got.map(([buf,cv],k)=>{const s=parse(buf,cv.h).map(([t,mm])=>[t,toL(mm,cv)]),l=liveAdd(ts[k],s,mm=>toL(mm,cv));if(l)s.push(l.slice(0,2));return s});
   const sum=f=>ts.reduce((a,t)=>a+(+f(t)||0),0),known=ts.every(t=>t.litres!=null),cap=sum(t=>t.cfg.capacity_l);
   t1={mac:'all',all:true,tanks:ts,name:ts.length>2?'All tanks':'Both tanks',cfg:{capacity_l:cap,reserve_l:Math.max(...ts.map(t=>t.cfg.reserve_l??200))},litres:known?sum(t=>t.litres):null,percent:known&&cap?Math.round(sum(t=>t.litres)/cap*1000)/10:null};
-  p1=combine(series,ts.map(t=>t.cfg.isolated)).map(p=>[p[0],p[1],null]);tf={};ts.forEach((t,k)=>{tf[t.mac]=analyse(series[k],{now:nw}).fills});
+  p1=combine(series,ts.map(t=>t.cfg.isolated)).map(p=>[p[0],p[1],null]);SL=series.every(s=>s.length)?series.reduce((a,s)=>a+startLevel(s),0):null;tf={};ts.forEach((t,k)=>{tf[t.mac]=analyse(series[k],{now:nw}).fills});
   const t0=p1.length?p1[0][0]:0;late=series.map((s,k)=>s.length&&s[0][0]>t0+DAY?ts[k].name+' from '+fmtDY(s[0][0]):null).filter(Boolean)}  /* tanks whose readings start later: held level before then */
  else{t1=s0.tanks.find(t=>t.mac===mac);const[buf,cv]=await Promise.all([fetch('/api/hist?mac='+mac).then(r=>r.arrayBuffer()),fetch('/api/curve?mac='+mac).then(r=>r.json())]);if(g!==LG)return;
-  cv1=cv;p1=parse(buf,cv.h).map(([t,mm])=>[t,toL(mm,cv),mm]);const l=liveAdd(t1,p1,mm=>toL(mm,cv));if(l)p1.push(l);  /* (the Pico's newest saved reading if this history doesn't have it: liveAdd; never one out of time order: it read as a delivery) */if(t1.cfg.isolated)p1=holdIsolated(p1,t1.cfg.isolated)}  /* valve closed: its readings never count as use */
+  cv1=cv;p1=parse(buf,cv.h).map(([t,mm])=>[t,toL(mm,cv),mm]);const l=liveAdd(t1,p1,mm=>toL(mm,cv));if(l)p1.push(l);  /* (the Pico's newest saved reading if this history doesn't have it: liveAdd; never one out of time order: it read as a delivery) */SL=startLevel(p1);if(t1.cfg.isolated)p1=holdIsolated(p1,t1.cfg.isolated)}  /* valve closed: its readings never count as use */
  const d0=(await dlP)||{};if(g!==LG)return;
  const WV=await wxLoad(s0);if(g!==LG)return;
   /* the Oil page's figures as the dashboard's: the tank, the burner and tado blended (analyse's o.blend) for a view of the whole house in use;
      the Heating page goes by the tank's own days (its rates are fitted to them) */
   const BD=!HPAGE&&blendFor(s0,t1.all?t1.tanks:[t1])?await heatBlend(s0):null;if(g!==LG)return;
-  const ao={now:nw,reserve:t1.cfg.reserve_l??200,heat:WV&&WV.heat,wxName:WV&&WV.name,yearL:yearFor(s0,t1.all?t1.tanks.map(t=>t.mac):[mac]),blend:BD},a=analyse(p1,ao);AO=ao;
- if(!hasFc(a))a.fc=null;  /* no forecast line until there's a forecast */
+  const ao={now:nw,reserve:t1.cfg.reserve_l??200,heat:WV&&WV.heat,wxName:WV&&WV.name,yearL:yearFor(s0,t1.all?t1.tanks.map(t=>t.mac):[mac]),blend:BD,cur:SL},a=analyse(p1,ao);  /* (cur: the Pico's start level, startLevel) */AO=ao;
+ if(!hasFc(a)||SL==null)a.fc=null;  /* no forecast line until there's a forecast (nor while a tank in it has no reading: its oil unknown, as the dashboard and the Pico, v1.3.259) */
  S=s0;now=nw;T=t1;CV=cv1;P=p1;D=d0;A=a;if(cvs){CVS=cvs;TF=tf}FITGEN++;  /* the page's data, all at once (and any capacity fit still running for the last one is dropped) */
  if(HPAGE){$('ttl').textContent='Heating';$('sub').textContent='The house: the boiler, tado and each room'+(T.all?' (oil from all tanks together)':'')}
  else{$('ttl').textContent=T.name;
