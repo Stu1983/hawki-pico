@@ -209,6 +209,7 @@ globalThis.fetch = realFetch;
   const yes = inject(page, SID, {at: 1, state: st, files: {tadoh: b('HKT1' + 'x'.repeat(48))}}, {}), no = inject(page, SID, {at: 1, state: st, files: {}}, {});
   ok(yes.includes('#navHeat[hidden],#nHeat[hidden]{display:inline-block!important}') && !no.includes('#nHeat[hidden]'), 'the page gets the rule only when there is heating data');
   ok(yes.includes('#fit{display:none!important}') && no.includes('#fit{display:none!important}'), 'the capacity check (it needs trial curves a backup never works out) hidden in every view');
+  ok(yes.includes('a[href="/widget.js"],a[href$="/widget.js"]{display:none!important}') && no.includes('a[href$="/widget.js"]'), 'the widget script\'s "Show it" link (nothing to show in a backup) hidden in every view');
   ok(yes.includes("button[aria-pressed=true]:not([hidden])") && !no.includes('aria-pressed=true]:not'), 'and the House-tab fix for older pages (TABFIX), only with heating data too');
   const s1 = await api({state: st, files: {tadoh: b('HKT1' + 'x'.repeat(48))}}, '/api/state', new URLSearchParams()).json();
   ok(JSON.stringify(s1) === JSON.stringify(st), '...and the state stays as uploaded (nothing says tado is connected)');
@@ -232,6 +233,12 @@ globalThis.fetch = realFetch;
     const tr = fn('/api/curve?mac=' + m0 + '&tank_l=900'), sv = await view('/api/curve?mac=' + m0 + '&tank_l=900');
     ok(tr && tr.status === 404 && sv.status === 404 && JSON.stringify(await tr.json()) === JSON.stringify(await sv.json()),
        'a trial capacity\'s curve: answered in the page as the server answers it (404, the same words), never sent');
+    for (const pth of ['/api/discover', '/widget.js']) {
+      const a = fn(pth);
+      ok(a && a.status === 404 && (await a.json()).error === 'not in a shared view', pth + ': answered in the page (404), never sent (Config\'s Sensors nearby, Notifications\' widget card)');
+    }
+    { const st = fn('/api/state'), d2 = fn('/api/discover?x=1');
+      ok(d2 && d2.status === 404 && fn('/widget.jsx') === null && fn('/api/widget.js') === null && (st === null || st.status === 200), '...any query on discover too; nothing else caught by it'); }
     const own = fn('/api/curve?mac=' + m0);
     ok(B['/api/curve?mac=' + m0] ? own && own.status === 200 : own === null, '...the tank\'s own curve as before (in the bundle, or asked of the server)');
   }

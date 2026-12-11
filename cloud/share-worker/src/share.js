@@ -201,8 +201,10 @@ export function bundle(u, priceh) {
 // (No backslashes in here: it sits in a template string.) A trial capacity's curve (the Deliveries page's capacity check, hidden in
 // a backup: NO_FIT) is answered here as the server would, "not in a shared view", without asking it: the check's bisection sent
 // a dozen requests to the worker that could only fail, each a console error (live audit of v1.3.256's backup, 11 Dec)
+// The same for Config's "Sensors nearby" (/api/discover: asks the monitor to look around) and Notifications' widget script
+// (/widget.js: a backup has no monitor to name in it, and its Copy button is greyed out), each a 404 on every visit
 const SHIM = `const KEY=u=>{const p=u.pathname,q=u.searchParams,m=(q.get('mac')||'').toLowerCase();
- if(p==='/api/curve'&&q.get('tank_l'))return '';
+ if(p==='/api/curve'&&q.get('tank_l')||p==='/api/discover'||p==='/widget.js')return '';
  return p+(m?'?mac='+m:'')+(['1','w','fw','h'].includes(q.get('f'))?'?f='+q.get('f'):'')+(q.get('h')==='1'?'?h=1':'')};
 const ans=(x)=>{let u;try{u=new URL(typeof x==='string'?x:x.url,location.href)}catch(e){return null}if(u.origin!==location.origin)return null;
  const k=KEY(u);if(k==='')return new Response(JSON.stringify({error:'not in a shared view'}),{status:404,headers:{'Content-Type':'application/json'}});
@@ -259,6 +261,9 @@ export const TABFIX = `<script>addEventListener('DOMContentLoaded',()=>{const g=
 // the Deliveries page's tank-capacity check asks the Pico for trial curves; a backup works none out (/api/curve with tank_l:
 // 404), so the line waited on "working out..." for good (pages before v1.3.250) or says it could not: not shown in a backup
 export const NO_FIT = '<style>#fit{display:none!important}</style>';
+// Notifications' "Show it" (the widget script, opened as a page): a backup has no monitor to hand it out (a 404), and its Copy
+// button beside it is greyed out (RO): not shown (Codex, 11 Dec; pages of every release link it so)
+export const NO_WIDGET = '<style>a[href="/widget.js"],a[href$="/widget.js"]{display:none!important}</style>';
 
 export function inject(html, id, u, B) {
   const at = Math.max(0, Math.floor(+u.at || 0)), when = new Date(at * 1000).toISOString().slice(0, 16).replace('T', ' ');
@@ -270,7 +275,7 @@ addEventListener('DOMContentLoaded',()=>{const b=document.createElement('div');b
 b.style.cssText='position:sticky;top:0;z-index:99;background:#7a4a00;color:#fff;font:600 13px system-ui;padding:6px 10px;text-align:center';document.body.prepend(b)});
 const V=V0,keep=e=>{const a=e.target&&e.target.closest&&e.target.closest('a[href]'),h=a&&a.getAttribute('href');if(h&&h[0]==='/'&&(h==='/'||'#?'.indexOf(h[1])>=0||(h.indexOf('/history')===0||h.indexOf('/heating')===0)))a.setAttribute('href',V+h)};
 ['click','auxclick','contextmenu','touchstart','mousedown','focusin'].forEach(k=>addEventListener(k,keep,true))})();${RO}</script>`;
-  return html.replace(/<head[^>]*>/i, m => m + s + NO_BOOST + NO_FIT + (heatData(u) ? HEAT_LINK + TABFIX : ''));
+  return html.replace(/<head[^>]*>/i, m => m + s + NO_BOOST + NO_FIT + NO_WIDGET + (heatData(u) ? HEAT_LINK + TABFIX : ''));
 }
 
 async function page(name, fw, also) {
