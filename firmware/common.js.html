@@ -411,7 +411,12 @@ function analyse(pts,o){
  const hwOk=!!(yearL&&hw),hwCap=hwOk&&hw.b0*HW_MEAN*365>0.6*yearL;  /* (never more than 60% of the figure: a figure that small is not this house's, but the forecast must not jump as it is crossed) */
  const hwYear=yearL?(hwOk?Math.min(hw.b0*HW_MEAN*365,0.6*yearL):HW_SHARE*yearL):0;
  const synHw=t=>hwYear/365*hwShape(t)/HW_MEAN,synHeatIn=hf=>t=>(yearL-hwYear)/365*hf(t),synHeat=synHeatIn(uH);
- const syn=yearL?t=>synHw(t)+synHeat(t):null;let kS=null,nS=0,kU=1,kW=1,wW=0,kSU=null;const KS_N=17;  /* (v1.3.208, from 21: on Stu's readings the next 7/14 days' error over every cut-off from 20 Oct 13.3/13.4% -> 10.7/10.4%,
+ const syn=yearL?t=>synHw(t)+synHeat(t):null;let kS=null,nS=0,kU=1,kW=1,wW=0,kSU=null;const KS_N=15;  /* (v1.3.246, from 17: on Stu's readings to 11 Dec, the next 7/14 days' error over every cut-off from 20 Oct 9.1/11.6% ->
+   7.1/9.3%, from 10 Nov 7.6/9.2 -> 7.0/8.8, from 1 Oct 24.6/19.9 -> 23.3/18.4; the scale's biggest day-to-day step 0.14 -> 0.17 (14 days: 0.20,
+   no more accurate). It follows a change in how the heating is run sooner: the thermostats' 'On heat request' mode from 4 Dec fired ~30%
+   more than 'Gas Boiler' in the same weather, and 17 days left the week after 3 Dec 7% under. Rest of December 11.1% under an average
+   year in its own weather beside 16.1% for 1-10 Dec (17 days: 13.4%) */
+ /* (v1.3.208, from 21: on Stu's readings the next 7/14 days' error over every cut-off from 20 Oct 13.3/13.4% -> 10.7/10.4%,
    from 10 Nov 9.2/10.9 -> 11.3/9.6%, as steady day to day; 7-12 days were noisy (up to 28% out, the scale jumping 0.2-0.7 in a
    day). And it agrees with the days just gone: on 8 Dec the rest of December came to 17.5% under an average year in its own
    weather beside 13.2% for 1-7 Dec; with 17 days 14.2%. Stu: a forecast very different from the days so far is a bug) */
