@@ -773,3 +773,87 @@ function drawMonthsTo(ids,A,now,opt){opt=opt||{};const priceAt=opt.priceAt||(()=
  mo.forEach((q,i)=>{const tr=document.createElement('tr');cell(tr,MON[q.m]);
   prev.forEach(yy=>{const y2=i<6?yy:yy+1,o=M[y2+'-'+q.m];cell(tr,o?usedTxt(o,y2,q.m):'–')});
   cell(tr,(q.o?usedTxt(q.o,q.y,q.m):'')+(q.fc>0?(q.o?' + ':'')+'≈'+Math.round(q.fc)+' L'+(q.o?' = ≈'+Math.round(q.used+q.est+Math.max(0,q.fc))+' L':''):'')||'–');if(hasAvg)cell(tr,q.avg!=null?Math.round(q.avg)+' L':'–');tbl.appendChild(tr)})}
+
+/* ---------- the chart over time (v1.3.245: from hist.html, so the dashboard's Litres a day has it too) ----------
+   Drawn at call time with each page's own $, el, fmtD, niceStep, showTip and hideTip. */
+/* charts are drawn at the size they are shown, so the text stays readable on a phone */
+function fit(svg,Hh){const W=Math.max(300,Math.round(svg.getBoundingClientRect().width)||640);svg.setAttribute('viewBox','0 0 '+W+' '+Hh);return W}
+function bar(x,y,w,h){const r=Math.min(4,w/2,h);return `M${x},${y+h}V${y+r}Q${x},${y} ${x+r},${y}H${x+w-r}Q${x+w},${y} ${x+w},${y+r}V${y+h}Z`}
+/* TC(id, spec): range buttons above the chart (remembered), drag sideways to move through time, pinch (or Ctrl + wheel /
+   a trackpad pinch) to zoom, a double tap back to the range. Charts in the same spec.group move together.
+   spec: {h: height, ranges: ['1','3',...,'365','all'], def, extent: ()=>[first, last] seconds, ahead: span=>seconds shown
+   past last, minSpan, render: (svg, W, Hh, v0, v1, res) => draws it all (a chart's own code), or std: (v0, v1, res) => the
+   standard chart's {series, tip, unit, ...} (stdChart below)}. res: 'hour' when 3 days or less are shown, else 'day'. */
+const TCS={},TCG={};
+const RLAB={'1':'1d','3':'3d','7':'7d','14':'14d','30':'30d','60':'60d','90':'90d','365':'1y','all':'All'};
+function TC(id,spec){const svg=$(id);if(!svg)return null;let c=TCS[id];if(!c){c=TCS[id]={id,svg,spec};
+  let row=document.getElementById(id+'_rg');if(!row){row=document.createElement('div');row.className='rg';row.id=id+'_rg';svg.parentNode.insertBefore(row,svg)}c.row=row;  /* (a row already in the page, there to hold its place before the first draw, is used as it is) */if(spec.norow)row.hidden=true;  /* (a strip under a chart: that chart's buttons) */
+  let k=null;try{k=localStorage.getItem('hawkiR_'+(spec.group||id))}catch(e){}c.rk=spec.ranges.includes(k)?k:spec.def;
+  if(spec.group){const g=TCG[spec.group]=TCG[spec.group]||[];if(g.length){c.rk=g[0].rk;c.v=g[0].v&&g[0].v.slice()}g.push(c)}tcGestures(c)}  /* (a new member of a group starts where the others are: the full screen shows the same days) */
+ c.spec=spec;tcButtons(c);tcDraw(c);return c}
+function tcPeers(c){return c.spec.group?TCG[c.spec.group]:[c]}
+function tcButtons(c){c.row.textContent='';for(const k of c.spec.ranges){const b=document.createElement('button');b.type='button';b.textContent=RLAB[k]||k+'d';
+  b.setAttribute('aria-pressed',k===c.rk);b.onclick=()=>{for(const p of tcPeers(c)){p.rk=k;p.v=null;tcButtons(p);tcDraw(p)}try{localStorage.setItem('hawkiR_'+(c.spec.group||c.id),k)}catch(e){}};c.row.appendChild(b)}}
+function tcWin(c){const sp=c.spec,[d0,d1]=sp.extent(),last=Math.max(d1,d0+DAY);
+ if(c.v)return c.v;if(!c.rk){c.rk=sp.def;tcButtons(c)}const span=c.rk==='all'?Math.max(DAY,last-d0):(+c.rk)*DAY,ah=sp.ahead?sp.ahead(span):0;
+ const v1=sp.end?sp.end(span):last+ah;return [Math.min(v1-span,c.rk==='all'?d0:v1-span),v1]}
+function tcRes(span){return span<=3.01*DAY?'hour':'day'}
+function tcDraw(c){const svg=c.svg,sp=c.spec;if(!svg.isConnected)return;svg.textContent='';const Hh=sp.h||170,W=fit(svg,Hh);
+ const [v0,v1]=tcWin(c),res=sp.res?sp.res(v1-v0):tcRes(v1-v0);c.win=[v0,v1];c.W=W;
+ if(sp.render)sp.render(svg,W,Hh,v0,v1,res);else stdChart(svg,W,Hh,v0,v1,res,sp.std(v0,v1,res))}
+function tcRedraw(){for(const id in TCS){const c=TCS[id];if(c.svg.isConnected&&c.svg.getBoundingClientRect().width)tcDraw(c)}}
+/* gestures: one finger or the mouse dragged sideways moves through time (a tap still reads a value); two fingers zoom */
+function tcGestures(c){const svg=c.svg,pts=new Map();let st=null;
+ const tAt=x=>{const r=svg.getBoundingClientRect(),[v0,v1]=c.win,ml=46,pw=c.W-ml-12;return v0+(((x-r.left)*c.W/r.width)-ml)/pw*(v1-v0)};
+ const setWin=(a,b)=>{if(!isFinite(a)||!isFinite(b)||b<=a)return;const sp=c.spec,[d0,d1]=sp.extent(),min=sp.minSpan||6*H,lo=d0-DAY,hi=Math.max(d1,d0+DAY)+(sp.ahead?sp.ahead(b-a):0)+DAY;
+  let s=Math.max(min,Math.min(b-a,hi-lo));let m=(a+b)/2;a=m-s/2;b=m+s/2;if(a<lo){b+=lo-a;a=lo}if(b>hi){a-=b-hi;b=hi}
+  for(const p of tcPeers(c)){p.v=[a,b];p.rk=null;tcButtons(p);tcDraw(p)}};
+ svg.addEventListener('pointerdown',e=>{pts.set(e.pointerId,e.clientX);if(pts.size===2){const x=[...pts.values()];st={pinch:true,d:Math.abs(x[0]-x[1])||1,w:c.win.slice(),m:tAt((x[0]+x[1])/2)}}
+  else st={x:e.clientX,y:e.clientY,w:c.win.slice(),drag:false}});
+ svg.addEventListener('pointermove',e=>{if(!pts.has(e.pointerId)||!st)return;pts.set(e.pointerId,e.clientX);const r=svg.getBoundingClientRect(),k=(c.win[1]-c.win[0])/((c.W-58)*r.width/c.W);
+  if(st.pinch&&pts.size===2){const x=[...pts.values()],f=st.d/(Math.abs(x[0]-x[1])||1),a=st.m-(st.m-st.w[0])*f,b=st.m+(st.w[1]-st.m)*f;hideTip();setWin(a,b);return}
+  if(!st.pinch){const dx=e.clientX-st.x,dy=e.clientY-st.y;if(st.scroll)return;if(!st.drag&&Math.abs(dy)>8&&Math.abs(dy)>Math.abs(dx)){st.scroll=true;return}  /* (up and down: the page scrolling, not the chart) */
+   if(!st.drag&&Math.abs(dx)>8&&Math.abs(dx)>1.5*Math.abs(dy)){st.drag=true;try{svg.setPointerCapture(e.pointerId)}catch(_){}}
+   if(st.drag){hideTip();const sec=dx*(st.w[1]-st.w[0])/((c.W-58)*r.width/c.W);setWin(st.w[0]-sec,st.w[1]-sec)}}});
+ const up=e=>{pts.delete(e.pointerId);if(!pts.size)st=null};svg.addEventListener('pointerup',up);svg.addEventListener('pointercancel',up);
+ svg.addEventListener('wheel',e=>{if(!e.ctrlKey&&!e.metaKey)return;e.preventDefault();const m=tAt(e.clientX),f=Math.exp(e.deltaY*0.01);setWin(m-(m-c.win[0])*f,m+(c.win[1]-m)*f)},{passive:false});
+ svg.addEventListener('dblclick',()=>{for(const p of tcPeers(c)){p.v=null;if(!p.rk)p.rk=p.spec.def;tcButtons(p);tcDraw(p)}})}
+/* x labels for any span: hours (a day or so), days, months */
+function tcTicks(svg,v0,v1,X,ml,mr,W,Hh){const span=v1-v0,out=[];
+ if(span<=4.01*DAY){const every=span<=1.6*DAY?3:span<=2.6*DAY?6:12;let t=midnight(v0);while(t<v1){for(let h=0;h<24;h+=every){const d=new Date(t*1000);d.setHours(h);const u=d/1000;if(u>v0&&u<v1)out.push([u,h===0?fmtD(u):String(h).padStart(2,'0')+':00',h===0])}t=addDays(t,1)}}
+ else if(span<=75*DAY){const every=span<=12*DAY?1:span<=30*DAY?3:7;let t=addDays(midnight(v0),1),i=0;while(t<v1){if(i++%every===0)out.push([t,fmtD(t)]);t=addDays(t,1)}}
+ else{const every=span<=400*DAY?1:3,d=new Date(v0*1000);d.setDate(1);d.setHours(0,0,0,0);d.setMonth(d.getMonth()+1);
+  while(d/1000<v1){const m=d.getMonth();if(every===1||m%3===0)out.push([d/1000,MON[m]+(m===0||every>1?' '+String(d.getFullYear()).slice(2):'')]);d.setMonth(m+1)}}
+ let lx=-1e9;for(const [t,lab,major] of out){const x=X(t);if(x<ml+12||x>W-mr-12||x-lx<50)continue;lx=x;el('line',{x1:x,x2:x,y1:Hh-24,y2:Hh-20,class:'ax'},svg);if(major)el('line',{x1:x,x2:x,y1:10,y2:Hh-24,class:'gl'},svg);el('text',{x,y:Hh-6,'text-anchor':'middle'},svg,lab)}}
+/* the standard chart: o = {unit, series: [{kind: 'bars'|'stack'|'line'|'dots'|'band', color, op, pts: [[t, v]] ([t, lo, hi] for
+   'band'), w: bucket seconds}], lines: [{v, label, cls}], ymin, empty: text when there's nothing, tip: (t) => lines or null} */
+function stdChart(svg,W,Hh,v0,v1,res,o){const ml=46,mr=12,mt=10,mb=24,pw=W-ml-mr,ph=Hh-mt-mb,X=t=>ml+(t-v0)/(v1-v0)*pw;
+ const vis=s=>s.pts.filter(p=>p[0]+(s.w||0)>v0&&p[0]<v1),S=o.series.map(s=>Object.assign({},s,{pts:vis(s)}));
+ let mx=o.ymax||0,mn=o.ymin!=null?o.ymin:0;const stk={};for(const s of S){for(const p of s.pts){if(s.kind==='stack'){stk[p[0]]=(stk[p[0]]||0)+p[1];mx=Math.max(mx,stk[p[0]])}else if(s.kind==='band'){mx=Math.max(mx,p[2]);mn=Math.min(mn,p[1])}else{mx=Math.max(mx,p[1]);if(o.ymin==null)mn=Math.min(mn,p[1])}}}
+ if(!S.some(s=>s.pts.length)){el('text',{x:W/2,y:Hh/2,'text-anchor':'middle'},svg,o.empty||'Nothing to show for these days');tcTicks(svg,v0,v1,X,ml,mr,W,Hh);el('line',{x1:ml,x2:W-mr,y1:mt+ph,y2:mt+ph,class:'ax'},svg);return}
+ if(mx-mn<1e-6)mx=mn+1;const st=niceStep(mx-mn,3),lo=Math.floor(mn/st)*st,hi=Math.ceil(mx/st)*st,eps=st*1e-6,Y=v=>mt+ph-(v-lo)/(hi-lo)*ph;
+ /* (a range of nearly nothing, days of 1e-15 L from rounding, counts as flat: until v1.3.245 its step of 2e-15 against a fixed 1e-9 end ran the
+    grid loop 500,000 times and the page out of memory) */
+ if(!o.noY)for(let i=0,v=lo;v<=hi+eps&&i<50;v=lo+(++i)*st){el('line',{x1:ml,x2:W-mr,y1:Y(v),y2:Y(v),class:Math.abs(v)<eps&&lo<0?'ax':'gl'},svg);el('text',{x:ml-6,y:Y(v)+4,'text-anchor':'end'},svg,+v.toFixed(2)+(v+st>hi+eps&&o.unit?' '+o.unit:''))}
+ tcTicks(svg,v0,v1,X,ml,mr,W,Hh);
+ const cid=svg.id+'_clip',cp=el('clipPath',{id:cid},el('defs',{},svg));el('rect',{x:ml,y:mt-2,width:pw,height:ph+4},cp);const g=el('g',{'clip-path':'url(#'+cid+')'},svg);
+ const bars=S.filter(s=>s.kind==='bars'),stkS=S.filter(s=>s.kind==='stack'),nb=bars.length+(stkS.length?1:0),base={};
+ S.forEach(s=>{const w=s.w||(res==='hour'?H:DAY),px=w/(v1-v0)*pw,gp=px>6?2:px*0.15,slot=px-gp;  /* (each bar inside its own hour or day: never over the next, so the tooltip names the bar touched) */
+  if(s.kind==='bars'||s.kind==='stack'){const k=s.kind==='stack'?bars.length:bars.indexOf(s),bw=slot/nb;
+   for(const p of s.pts){if(p[1]==null||p[1]<=0&&s.kind==='stack')continue;const b0=s.kind==='stack'?(base[p[0]]||0):0,y0=Y(b0),y1=Y(b0+Math.max(0,p[1])),hh=Math.max(p[1]>0?1:0,y0-y1);
+    if(s.kind==='stack')base[p[0]]=b0+p[1];el('path',{d:bar(X(p[0])+gp/2+k*bw,y0-hh,bw-(nb>1&&bw>3?1:0),hh),fill:s.color,opacity:s.op||1},g)}}
+  else if(s.kind==='band'){for(const p of s.pts)el('path',{d:bar(X(p[0])+gp/2,Y(p[2]),slot,Math.max(1,Y(p[1])-Y(p[2]))),fill:s.color,opacity:s.op||1},g)}
+  else if(s.kind==='line'){let d='',pv=null;for(const p of s.pts){if(p[1]==null){pv=null;continue}d+=(pv==null||p[0]-pv>(s.gap||3*DAY)?'M':'L')+X(p[0]+(s.w||0)/2).toFixed(1)+' '+Y(p[1]).toFixed(1);pv=p[0]}el('path',{d,fill:'none',stroke:s.color,'stroke-width':s.sw||2,'stroke-dasharray':s.dash||'',opacity:s.op||1,'stroke-linejoin':'round'},g)}
+  else if(s.kind==='dots'){for(const p of s.pts)if(p[1]!=null)el('circle',{cx:X(p[0]+(s.w||w)/2),cy:Y(p[1]),r:s.r||2.6,fill:s.color,stroke:'var(--card)','stroke-width':1},g)}});
+ for(const l of o.lines||[])if(l.v>=lo&&l.v<=hi){el('line',{x1:ml,x2:W-mr,y1:Y(l.v),y2:Y(l.v),class:l.cls||'rsv'},svg);if(l.label)el('text',{x:ml+4,y:Y(l.v)-4,class:(l.cls||'rsv')+'t'},svg,l.label)}
+ el('line',{x1:ml,x2:W-mr,y1:mt+ph,y2:mt+ph,class:'ax'},svg);
+ if(!o.tip)return;const bw0=res==='hour'?H:DAY,xh=el('line',{y1:mt,y2:mt+ph,class:'xh',visibility:'hidden'},svg),hit=el('rect',{x:ml,y:mt,width:pw,height:ph,fill:'transparent'},svg);
+ const mv=ev=>{const r=svg.getBoundingClientRect(),t=v0+((ev.clientX-r.left)*W/r.width-ml)/pw*(v1-v0),b=o.snap?o.snap(t):(res==='hour'?Math.floor(t/H)*H:midnight(t)),lines=o.tip(b);
+  if(!lines){xh.setAttribute('visibility','hidden');hideTip();return}const xx=X(b+(o.snap?0:bw0/2));xh.setAttribute('x1',xx);xh.setAttribute('x2',xx);xh.setAttribute('visibility','visible');showTip(ev,lines)};
+ hit.addEventListener('pointermove',mv);hit.addEventListener('pointerdown',mv);hit.addEventListener('pointerleave',()=>{xh.setAttribute('visibility','hidden');hideTip()})}
+/* the range buttons alone (charts by hour of the day, the room table: which days they cover) */
+const RGS={};
+function rangeRow(id,ranges,def,on){let r=RGS[id];const host=$(id);if(!host)return def;if(!r){const row=document.createElement('div');row.className='rg';host.parentNode.insertBefore(row,host);
+  let k=null;try{k=localStorage.getItem('hawkiR_'+id)}catch(e){}r=RGS[id]={row,k:ranges.includes(k)?k:def}}
+ r.row.textContent='';for(const k of ranges){const b=document.createElement('button');b.type='button';b.textContent=RLAB[k]||k+'d';b.setAttribute('aria-pressed',k===r.k);
+  b.onclick=()=>{r.k=k;try{localStorage.setItem('hawkiR_'+id,k)}catch(e){}on()};r.row.appendChild(b)}return r.k}

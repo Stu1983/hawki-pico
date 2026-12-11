@@ -39,7 +39,7 @@ dialog::backdrop{background:#0008}
 @media (max-width:560px){.tiles{grid-template-columns:1fr 1fr}.tiles .tile:first-child{grid-column:1/-1}.tiles .tile:not(:first-child){min-height:150px}.tile .big{font-size:22px;white-space:nowrap}}
 @media (max-width:340px){.tiles{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.tile .big{font-size:min(18px,5.5vw)}}  /* (a fold phone's cover screen, 300 px: '£9.25/day' at 22 px made the page 9 px wider than the screen) */
 .card .row button{white-space:nowrap}
-.ch{width:100%;height:auto;display:block;margin-top:6px;touch-action:pan-y}svg{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}.ch text{font:11px system-ui,sans-serif;fill:var(--mut)}
+.ch{width:100%;height:auto;display:block;margin-top:6px;touch-action:pan-y}.rg{display:flex;gap:4px;flex-wrap:wrap;margin:6px 0 0;min-height:26px}.rg button{font-size:12px;padding:3px 8px;border-radius:6px}.rg button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#fff}svg{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}.ch text{font:11px system-ui,sans-serif;fill:var(--mut)}
 .ch .gl{stroke:var(--line);stroke-width:1}.ch .ax{stroke:var(--mut);stroke-width:1}.ch .bx{fill:var(--acc2)}.ch .avg{fill:none;stroke:var(--acc);stroke-width:2}
 .ch .lv{fill:none;stroke:var(--oil);stroke-width:2}.ch .lvr{fill:none;stroke:var(--mut);stroke-width:1.2;opacity:.7}.ch .gp{fill:none;stroke:var(--oil);stroke-width:1.5;stroke-dasharray:1 4;stroke-linecap:round}.ch .fc{fill:none;stroke:var(--mut);stroke-width:2;stroke-dasharray:5 4}.ch .rs{stroke:var(--bad);stroke-width:1.5;stroke-dasharray:2 3}
 .ch .xh{stroke:var(--mut);stroke-width:1}.ch .dot{stroke:var(--card);stroke-width:2}.ch .nod{font-size:13px}
@@ -109,7 +109,7 @@ dialog::backdrop{background:#0008}
  <div class="card tile"><div class="tl">Costing</div><div class="big" id="d_c">–</div><div class="mut" id="d_c2">&nbsp;</div><div class="mut" id="d_c3">&nbsp;</div></div>
 </div>
 <div class="card"><div class="row"><b>In the tank now</b><span class="mut" id="d_tank2" style="white-space:nowrap">&nbsp;</span></div><svg id="d_tank" class="tkv" onclick="tankFull()" viewBox="0 0 400 230" role="img" aria-label="Front view of the tank with the oil level the sensor reads"></svg><div id="d_dots" class="dots" hidden></div></div>
-<div class="card"><div class="row"><b>Litres a day</b><span class="mut">last 30 days</span></div><svg id="c_rate" class="ch" viewBox="0 0 640 190" role="img" aria-label="Litres used each day over the last 30 days"></svg>
+<div class="card"><div class="row"><b>Litres a day</b></div><div class="rg" id="c_rate_rg"></div><svg id="c_rate" class="ch" viewBox="0 0 640 190" role="img" aria-label="Litres used each day"></svg>
 <div class="lg"><span><i class="sw" style="background:var(--acc2)"></i>each day</span><span><i class="sw ln" style="background:var(--acc)"></i>7-day average</span></div></div>
 <div class="card"><div class="row"><b>Usage by month</b><span class="mut">July to June</span></div><svg id="d_mon" class="ch" viewBox="0 0 640 220" role="img" aria-label="Litres used and forecast each month from July to June, against an average year"></svg>
 <div class="lg" id="d_monL"></div><div class="mut" id="d_monS" style="margin-top:4px;min-height:4.4em">&nbsp;</div></div>
@@ -1001,16 +1001,19 @@ function drawTanks(ts){const sv=$('d_tank'),dots=$('d_dots');TI=TMAC?ts.findInde
 function showTank(i){const ts=S.tanks.filter(x=>modeOf(x.cfg)!=='off');if(ts.length<2||S.primary!=='all')return;TI=(i+ts.length)%ts.length;TMAC=ts[TI].mac;try{localStorage.hawkiTankView=TMAC}catch(e){}drawTanks(ts)}
 // Both tanks as one: oil left = the two added; the level series is their sum, so daily use is the
 // combined drop (a tank you didn't draw from adds nothing, rather than dragging the average down)
-function drawRate(A,now){const svg=$('c_rate');if(!A){noData(svg,'Daily use shows after 2 days of readings');return}
- const t1=midnight(now),t0=addDays(t1,-30),ds=[];for(let t=t0;t<t1;t=addDays(t,1))if(A.days[t]!=null)ds.push([t,Math.max(0,A.days[t])]);
- if(!ds.length){noData(svg,'No full days in the last 30 yet');return}
- const avg=ds.map(([t],i)=>{const w=ds.filter(([s])=>s<=t&&s>t-7*DAY);return[t,w.reduce((a,b)=>a+b[1],0)/w.length]});
- const f=frame(svg,t0,t1,Math.max(1,...ds.map(d=>d[1]),...avg.map(a=>a[1]))*1.05,'L'),bw=(CW-ML-MR)/30;
- for(const[t,v]of ds){const x=f.X(t)+1,w=bw-2,y=f.Y(v),h=f.Y(0)-y,r=Math.min(3,w/2,h);
-  if(h>0)el('path',{class:'bx',d:`M${x},${y+h}V${y+r}Q${x},${y} ${x+r},${y}H${x+w-r}Q${x+w},${y} ${x+w},${y+r}V${y+h}Z`},svg)}
- el('path',{class:'avg',d:avg.map(([t,v],i)=>(i?'L':'M')+(f.X(t)+bw/2).toFixed(1)+','+f.Y(v).toFixed(1)).join('')},svg);
- hover(svg,ds.map(([t,v],i)=>[f.X(t)+bw/2,[new Date(t*1000).toLocaleDateString(undefined,{weekday:'short',day:'numeric',month:'short'}),v.toFixed(1)+' L that day','7-day average '+avg[i][1].toFixed(1)+' L/day']]),
-  (g,b)=>{const i=ds.findIndex(([t])=>Math.abs(f.X(t)+bw/2-b[0])<.01);if(i>=0)el('circle',{class:'dot',cx:b[0],cy:f.Y(avg[i][1]),r:4,fill:'var(--acc)'},g)})}
+function rateNone(msg){const c=TCS.c_rate;if(c){c.spec=Object.assign({},c.spec,{render:svg=>noData(svg,msg)});c.v=null;c.row.textContent=''}noData($('c_rate'),msg)}
+/* (no days to show: a zoom or a drag on the chart, through what the shared chart keeps, would draw the last tank's days again under
+   this one's name (Codex, v1.3.245); the buttons go, their row keeps its room) */
+function drawRate(A,now){if(!A){rateNone('Daily use shows after 2 days of readings');return}
+ /* on the shared chart over time (v1.3.245, Stu: as the other charts): the range buttons (30 days at first, as before),
+    drag sideways through the days, pinch or Ctrl + wheel to zoom, a double tap back to the range. Today is left out: not a whole day yet */
+ const t1=midnight(now),ds=[];for(const k in A.days){const t=+k;if(t<t1&&A.days[k]!=null)ds.push([t,Math.max(0,A.days[k])])}ds.sort((a,b)=>a[0]-b[0]);
+ if(!ds.length){rateNone('No full days yet');return}
+ /* the 7-day average: each day with the days before it that have figures, up to 7 days back */
+ const avg=ds.map(([t],i)=>{let s=0,n=0;for(let k=i;k>=0&&ds[k][0]>t-7*DAY;k--){s+=ds[k][1];n++}return[t,s/n]}),AV=new Map(avg),DV=new Map(ds);
+ TC('c_rate',{h:190,ranges:['7','14','30','60','90','365','all'],def:'30',extent:()=>[ds[0][0],t1],end:()=>t1,res:()=>'day',minSpan:5*DAY,
+  std:()=>({unit:'L',series:[{kind:'bars',color:'var(--acc2)',pts:ds,w:DAY},{kind:'line',color:'var(--acc)',pts:avg,w:DAY,gap:8*DAY}],empty:'No full days in these dates',
+   tip:t=>{const v=DV.get(t);if(v==null)return null;return[new Date(t*1000).toLocaleDateString(undefined,{weekday:'short',day:'numeric',month:'short'}),v.toFixed(1)+' L that day','7-day average '+AV.get(t).toFixed(1)+' L/day']}})})}
 
 const LOADFAIL='Could not load the readings: trying again in a minute';
 let LVL=null,LVLD=7;function drawLvl(o,msg,svg){const main=!svg;svg=svg||$('c_lvl');if(main){LVL=[o,msg];if($('lfull').open)lvlFull()}if(!o){noData(svg,msg||'No readings yet');return}
