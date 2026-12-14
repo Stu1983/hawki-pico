@@ -66,6 +66,10 @@ class Trickle:
         self.n += 1
         return b'x'
 
+    def readinto(self, b):  # (tlsres.Pieces reads this way: a byte at a time, 3 s each)
+        b[0:1] = self.recv(1)
+        return 1
+
     def close(self):
         pass
 

@@ -39,6 +39,11 @@ class Conn:
         r, self.reply = self.reply[:n], self.reply[n:]
         return r
 
+    def readinto(self, b):  # (tlsres.Pieces reads this way)
+        r = self.read(len(b))
+        b[:len(r)] = r
+        return len(r)
+
     def close(self):  # (as tlsres.Conn: the plain socket closed with it)
         closed.extend([self.ctx, 'raw'])
 
@@ -66,7 +71,7 @@ import weather  # noqa: E402
 rooms = []
 weather.tlsres = types.SimpleNamespace(ROOM=40960, ctx=lambda name, make: name, read_head=real_tlsres.read_head,
                                        wrap=lambda ctx, s, host, room=0: rooms.append(room) or Conn(ctx, room),
-                                       refused=real_tlsres.refused)
+                                       refused=real_tlsres.refused, Pieces=real_tlsres.Pieces)
 weather.socket = types.SimpleNamespace(getaddrinfo=lambda *a: [(2, 1, 0, '', ('1.2.3.4', 443))], socket=Sock, SOCK_STREAM=1)
 weather.time = types.SimpleNamespace(time=lambda: clock[0])
 weather._within = lambda *a, **k: None

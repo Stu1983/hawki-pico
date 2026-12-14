@@ -1407,7 +1407,7 @@ def _tls(s, host):
 
 def req(host, method, path, body=None, token=None, deadline=25, cap=90000, ctype='application/x-www-form-urlencoded'):
     """One HTTPS request, checked against tado's roots (ca_tado.pem). -> (status, body bytes)"""
-    import socket, weather
+    import socket, tlsres, weather
     t0 = time.time()
     try:
         ai = socket.getaddrinfo(host, 443, 0, socket.SOCK_STREAM)[0]
@@ -1428,11 +1428,10 @@ def req(host, method, path, body=None, token=None, deadline=25, cap=90000, ctype
         if method == 'POST':
             h += 'Content-Type: %s\r\nContent-Length: %d\r\n' % (ctype, len(b))
         (s.write if hasattr(s, 'write') else s.sendall)((h + '\r\n').encode() + b)
-        rd = s.read if hasattr(s, 'read') else s.recv
-        head, parts, n = b'', [], 0  # (the headers kept apart, so the body is joined once: the Pico's memory)
+        head, parts, n, pc = b'', [], 0, tlsres.Pieces(s)  # (the headers kept apart, so the body is joined once: the Pico's memory)
         while True:
             weather._within(s, raw, t0, deadline, host)
-            c = rd(1024)
+            c = pc.read()  # (smaller pieces when the memory is broken up: tlsres.Pieces)
             if not c:
                 break
             n += len(c)

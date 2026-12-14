@@ -410,6 +410,15 @@ class FakeSock:
     def connect(self, a): pass
     def sendall(self, b): pass
     def recv(self, n): return self.c.pop(0) if self.c else b''
+    def readinto(self, b):  # (tlsres.Pieces reads this way: a chunk at a time, any rest kept for the next)
+        if not self.c:
+            return 0
+        c = self.c.pop(0)
+        if len(c) > len(b):
+            self.c.insert(0, c[len(b):])
+            c = c[:len(b)]
+        b[:len(c)] = c
+        return len(c)
     def close(self): pass
 class FakeSocketMod:
     SOCK_STREAM = 1

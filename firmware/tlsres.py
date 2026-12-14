@@ -65,6 +65,49 @@ def take():
         return False
 
 
+class Pieces:
+    """A reply read a piece at a time, smaller pieces when the memory is broken up: tado's room list, read in 1 KB
+    pieces, stopped at 8 KB on the Pico with 35 KB free but none of it in one piece of 1 KB (2026-12-12 02:46, after
+    the handshake had taken the one 22 KB hole). Nothing is ever asked of the connection twice: memory is only
+    allocated where a failure has taken nothing from it - the buffer read into (before the read: readinto, which makes
+    nothing after it reads) and the copies out of that buffer (the data still in it) - each tried smaller, down to
+    64 bytes, if it doesn't fit. (Retrying read(n) itself is not safe: MicroPython makes its bytes object after the
+    read, so a MemoryError there has already taken the data - Codex 2026-12-12.) read() -> bytes, b'' at the end."""
+    def __init__(self, s, size=1024):
+        self.ri = s.readinto if hasattr(s, 'readinto') else s.recv_into  # (CPython's sockets: recv_into)
+        self.size = self.cs = size
+        self.mv, self.n, self.i = None, 0, 0
+
+    def read(self):
+        if self.i >= self.n:
+            while self.mv is None:
+                try:
+                    self.mv = memoryview(bytearray(self.size))
+                except MemoryError:
+                    self._smaller('size')
+            self.n, self.i = self.ri(self.mv) or 0, 0
+            if not self.n:
+                return b''
+        while True:
+            k = min(self.cs, self.n - self.i)
+            try:
+                c = bytes(self.mv[self.i:self.i + k])
+                break
+            except MemoryError:
+                self._smaller('cs')
+        self.i += k
+        return c
+
+    def _smaller(self, which):
+        v = getattr(self, which)
+        if v <= 64:
+            raise MemoryError('no memory for a piece of the reply')
+        setattr(self, which, v // 4)
+        if which == 'size':
+            self.cs = min(self.cs, self.size)
+        gc.collect()
+
+
 def free():
     """Let the blocks go (just before a TLS connection is set up), and collect, so their hole is there to be had."""
     if _blk:
@@ -175,6 +218,11 @@ class Conn:
         t = self.t
         f = t.read if hasattr(t, 'read') else t.recv
         return f(n) if self.shook else self._first(f, n)
+
+    def readinto(self, b):
+        t = self.t
+        f = t.readinto if hasattr(t, 'readinto') else t.recv_into  # (CPython's ssl sockets: recv_into)
+        return f(b) if self.shook else self._first(f, b)
 
     def write(self, b):
         t = self.t

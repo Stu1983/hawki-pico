@@ -242,11 +242,10 @@ def get(host, path, deadline=25):
     t0 = time.time()
     raw, s = _open(host, ('GET %s HTTP/1.0\r\nHost: %s\r\nUser-Agent: hawki-pico\r\nConnection: close\r\n\r\n' % (path, host)).encode(), t0, deadline)
     try:
-        rd = s.read if hasattr(s, 'read') else s.recv
-        parts, n = [], 0
+        parts, n, pc = [], 0, tlsres.Pieces(s)
         while True:
             _within(s, raw, t0, deadline, host)
-            c = rd(1024)
+            c = pc.read()  # (smaller pieces when the memory is broken up: tlsres.Pieces)
             if not c:
                 break
             n += len(c)
