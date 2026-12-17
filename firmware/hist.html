@@ -76,6 +76,7 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);co
 .nav{display:flex;gap:4px;margin:0 0 14px;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}.nav::-webkit-scrollbar{display:none}
 .nav a{text-decoration:none;white-space:nowrap;border-bottom:2px solid transparent;color:var(--mut);padding:8px 14px;font-weight:600}.nav a:hover{color:var(--fg)}
 .nav a[hidden]{display:none}.nav a[aria-current=page]{color:var(--fg);border-bottom-color:var(--acc)}@media(max-width:520px){.nav a{padding:8px 7px}}@media(max-width:430px){.nav a{padding:8px 5px;font-size:14px}.nav{gap:2px}}
+#fit{min-height:calc(var(--fn,1)*4em)}@media(max-width:599px){#fit{min-height:calc(var(--fn,1)*5.6em)}}@media(max-width:399px){#fit{min-height:calc(var(--fn,1)*7em)}}
 </style></head><body><main>
 <nav class="nav" aria-label="Pages"><a href="/#dash">Dashboard</a><a href="/#tanks">Tanks</a><a href="/history" id="nOil">Oil</a><a href="/heating" id="nHeat" hidden>Heating</a><a href="/#cfg">Config</a></nav>
 <h1 id="ttl">History</h1><div class="sub" id="sub">Loading…</div>
@@ -246,7 +247,7 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);co
 </div>
 <div class="pg pg_del">
 <h2>Deliveries</h2>
-<div class="card"><div class="mut" id="fit" style="margin-bottom:8px;min-height:2.8em;line-height:1.4;white-space:pre-line"></div><div id="fills"><div class="empty">Loading…</div></div><div class="acts" style="justify-content:flex-start;margin-top:8px"><button onclick="editDel(null)">Add a delivery</button></div></div>
+<div class="card"><div class="mut" id="fit" style="margin-bottom:8px;line-height:1.4;white-space:pre-line"></div><div id="fills"><div class="empty">Loading…</div></div><div class="acts" style="justify-content:flex-start;margin-top:8px"><button onclick="editDel(null)">Add a delivery</button></div></div>
 
 </div>
 <div class="pg pg_cost">
@@ -1218,7 +1219,7 @@ let FITGEN=0,FITPEND=false;const CVM={},FITC={};  /* curves for trial capacities
 async function fitCap(){if(PG!=='del'){FITPEND=true;$('fit').textContent='';return}FITPEND=false;  /* only when the Deliveries page is open */
  const gen=++FITGEN,box=$('fit');FIT={};box.textContent='';
  const list=T&&T.all?T.tanks.map(t=>({t,cv:CVS[t.mac],name:t.name})):T?[{t:T,cv:CV,name:null}]:[];
- {const n=list.filter(({t})=>deliveries().some(x=>x.mac===t.mac)).length;box.style.minHeight=(2.8*n)+'em';box.style.marginBottom=n?'8px':'0'}  /* room kept for two lines a tank above the list, none with no deliveries: the list never jumps (Codex) */
+ {const n=list.filter(({t})=>deliveries().some(x=>x.mac===t.mac)).length;box.style.setProperty('--fn',n);box.style.marginBottom=n?'8px':'0'}  /* room kept above the list for each tank's answer with its Use button (measured: 52 px wide, 70 px at 430 px, 88 px on a phone: see #fit's style), none with no deliveries: the list never jumps (Codex) */
  for(const{t,cv,name}of list){const d=document.createElement('div');box.appendChild(d);
   await fitOne(gen,d,t,cv,deliveries().filter(x=>x.mac===t.mac),name);if(gen!==FITGEN)return}}
 async function fitOne(gen,box,T,CV,dl,label){box.textContent=(label?label+': ':'')+'working out the tank capacity that fits your deliveries…';const mac=T.mac;

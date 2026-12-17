@@ -34,7 +34,7 @@ function open(hash){const curves=[];const w=new JSDOM(html,{url:'http://pico/his
  /* above the list, its room kept (two lines a tank with deliveries; none without): the list never jumps (v1.3.261) */
  {const p=open('#deliveries');await wait(800);const d=p.w.document,f=d.getElementById('fit');
   ok(!!(f.compareDocumentPosition(d.getElementById('fills'))&p.w.Node.DOCUMENT_POSITION_FOLLOWING),'the capacity line sits above the list');
-  ok(f.style.minHeight==='2.8em'&&f.style.marginBottom==='8px','one tank with deliveries: room for two lines ('+f.style.minHeight+')');
+  ok(f.style.getPropertyValue('--fn')==='1'&&f.style.marginBottom==='8px','one tank with deliveries: room for one answer ('+f.style.getPropertyValue('--fn')+')');
   p.w.deliveries=()=>[];p.w.renderDeliveries();await wait(300);
-  ok(f.style.minHeight==='0em'&&f.style.marginBottom==='0px'&&f.textContent==='','no deliveries: no gap ('+f.style.minHeight+', '+f.style.marginBottom+')')}
+  ok(f.style.getPropertyValue('--fn')==='0'&&f.style.marginBottom==='0px'&&f.textContent==='','no deliveries: no gap ('+f.style.getPropertyValue('--fn')+', '+f.style.marginBottom+')')}
  console.log(fails?fails+' FAILED':'all passed');process.exit(fails?1:0)})();
