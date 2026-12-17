@@ -246,7 +246,7 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);co
 </div>
 <div class="pg pg_del">
 <h2>Deliveries</h2>
-<div class="card"><div id="fills"><div class="empty">Loading…</div></div><div class="mut" id="fit" style="margin-top:8px;min-height:18px;white-space:pre-line"></div><div class="acts" style="justify-content:flex-start;margin-top:8px"><button onclick="editDel(null)">Add a delivery</button></div></div>
+<div class="card"><div class="mut" id="fit" style="margin-bottom:8px;min-height:2.8em;line-height:1.4;white-space:pre-line"></div><div id="fills"><div class="empty">Loading…</div></div><div class="acts" style="justify-content:flex-start;margin-top:8px"><button onclick="editDel(null)">Add a delivery</button></div></div>
 
 </div>
 <div class="pg pg_cost">
@@ -1218,6 +1218,7 @@ let FITGEN=0,FITPEND=false;const CVM={},FITC={};  /* curves for trial capacities
 async function fitCap(){if(PG!=='del'){FITPEND=true;$('fit').textContent='';return}FITPEND=false;  /* only when the Deliveries page is open */
  const gen=++FITGEN,box=$('fit');FIT={};box.textContent='';
  const list=T&&T.all?T.tanks.map(t=>({t,cv:CVS[t.mac],name:t.name})):T?[{t:T,cv:CV,name:null}]:[];
+ {const n=list.filter(({t})=>deliveries().some(x=>x.mac===t.mac)).length;box.style.minHeight=(2.8*n)+'em';box.style.marginBottom=n?'8px':'0'}  /* room kept for two lines a tank above the list, none with no deliveries: the list never jumps (Codex) */
  for(const{t,cv,name}of list){const d=document.createElement('div');box.appendChild(d);
   await fitOne(gen,d,t,cv,deliveries().filter(x=>x.mac===t.mac),name);if(gen!==FITGEN)return}}
 async function fitOne(gen,box,T,CV,dl,label){box.textContent=(label?label+': ':'')+'working out the tank capacity that fits your deliveries…';const mac=T.mac;

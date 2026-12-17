@@ -31,4 +31,10 @@ function open(hash){const curves=[];const w=new JSDOM(html,{url:'http://pico/his
   ok(!/working out/.test(t)&&/Could not work out/.test(t),'no curve answered: "'+t.slice(0,110)+'"');
   p.w.fetch=real;const c0=p.curves.length;p.w.page('cost');p.w.page('del');await wait(800);ok(p.curves.length>c0,'...another tab and back to Deliveries tries again, as the message says ('+(p.curves.length-c0)+' requests; Codex)');
   p.w.renderDeliveries();await wait(800);ok(/capacity|fits/.test(p.w.document.getElementById('fit').textContent)&&!/Could not/.test(p.w.document.getElementById('fit').textContent),'...and the next showing works it out')}
+ /* above the list, its room kept (two lines a tank with deliveries; none without): the list never jumps (v1.3.261) */
+ {const p=open('#deliveries');await wait(800);const d=p.w.document,f=d.getElementById('fit');
+  ok(!!(f.compareDocumentPosition(d.getElementById('fills'))&p.w.Node.DOCUMENT_POSITION_FOLLOWING),'the capacity line sits above the list');
+  ok(f.style.minHeight==='2.8em'&&f.style.marginBottom==='8px','one tank with deliveries: room for two lines ('+f.style.minHeight+')');
+  p.w.deliveries=()=>[];p.w.renderDeliveries();await wait(300);
+  ok(f.style.minHeight==='0em'&&f.style.marginBottom==='0px'&&f.textContent==='','no deliveries: no gap ('+f.style.minHeight+', '+f.style.marginBottom+')')}
  console.log(fails?fails+' FAILED':'all passed');process.exit(fails?1:0)})();
