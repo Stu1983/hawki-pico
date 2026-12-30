@@ -27,4 +27,14 @@ setTimeout(async()=>{const w=dom.window,d=w.document,ins=()=>[...d.querySelector
   eq(fail===f0+1&&posted===null,true,'top below the band height is refused');fail=f0;ins()[0].value='37.75';
   await w.saveTank({preventDefault(){}});await new Promise(r=>setTimeout(r,50));
   eq(posted&&posted.ribs_cm,[31.5,62.5,93.5],'saved as centres');
+  /* the windows' flat middle: shown, drawn straight-sided (a trapezoid, no curve) and saved */
+  const P=()=>[...d.querySelectorAll('#viz path')].map(p=>p.getAttribute('d')).find(x=>/Z$/.test(x)&&(x.match(/L/g)||[]).length===7);
+  const xs=()=>P().match(/-?[\d.]+/g).map(Number);
+  eq(!!P()&&!/Q/.test(d.querySelector('#viz').innerHTML),true,'end view: straight slopes, no curve');
+  eq(Math.abs(xs()[2]-xs()[4])<1e-6,true,'no flat middle given: the slopes meet in the middle');
+  d.getElementById('m_fl').value='34.5';w.draw();
+  {const x=xs();eq(+((x[4]-x[2])/(x[6]-x[0])).toFixed(3),0.5,'34.5 of 69 cm: flat for half the width')}
+  posted=null;await w.saveTank({preventDefault(){}});await new Promise(r=>setTimeout(r,50));
+  eq(posted&&posted.win_flat_cm,34.5,'flat middle saved');
+  w.fill(Object.assign({},state.tanks[0].cfg,{win_flat_cm:20}));eq(d.getElementById('m_fl').value,'20','and shown again');
   console.log(fail?fail+' FAILED':'all passed');process.exit(fail?1:0)},300);

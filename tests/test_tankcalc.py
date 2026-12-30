@@ -61,6 +61,23 @@ def test_measured_model():
     assert abs(litres(plain, 650) - 1323 / 2) < 0.01
 
 
+def test_window_flat_middle():
+    """win_flat_cm: the slopes end at a flat middle (a trapezoid); the volume the windows take out, by geometry"""
+    import tankcalc as T
+    m = dict(MEASURED, ribs_cm=[], windows=1, width_cm=60, win_bottom_cm=40, win_top_cm=80, win_outer_w_cm=40, win_inner_w_cm=20, win_inner_h_cm=10)
+    vol = lambda t: sum(T._win_rate(t, z + 0.5) for z in range(0, 1000))
+    def frustum(d):  # litres in a taper d cm deep, 40x40 to 20x10 cm (each side straight)
+        n = 2000
+        return sum((40 - 20 * (i + .5) / n) * (40 - 30 * (i + .5) / n) for i in range(n)) * d / n / 1000
+    for flat in (0, 15, 30, 45):
+        want = frustum(60 - flat) + 20 * 10 * flat / 1000
+        assert abs(vol(dict(m, win_flat_cm=flat)) - want) < want * 0.02, (flat, vol(dict(m, win_flat_cm=flat)), want)
+    assert abs(vol(dict(m, win_flat_cm=60)) - 20 * 10 * 60 / 1000) < 1.2  # flat all the way: a straight hole
+    for blank in ({}, {'win_flat_cm': None}, {'win_flat_cm': ''}, {'win_flat_cm': 0}):  # not given: as before it was added
+        for mm in (300, 555, 700, 903):
+            assert litres(dict(m, **blank), mm) == litres(m, mm)
+
+
 def test_whole_tank_capacity():
     from tankcalc import below, above, reading
     # spec-sheet capacity of the whole tank; the oil under the outlet is worked out and left out
@@ -187,5 +204,5 @@ def test_restore_groups():
 
 
 if __name__ == '__main__':
-    test_matches_magnus_app(); test_bounds_and_codes(); test_other_shapes(); test_measured_model(); test_whole_tank_capacity(); test_total(); test_litres_many_same_as_litres(); test_link(); test_restore_groups()
+    test_matches_magnus_app(); test_bounds_and_codes(); test_other_shapes(); test_measured_model(); test_window_flat_middle(); test_whole_tank_capacity(); test_total(); test_litres_many_same_as_litres(); test_link(); test_restore_groups()
     print('all ok')

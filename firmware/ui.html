@@ -297,7 +297,9 @@ dialog::backdrop{background:#0008}
 <label>Window top<input id="m_wt" type="number" step="0.5" min="0" max="1000" data-f="win"></label>
 <label>Opening width<input id="m_wo" type="number" step="0.5" min="0" max="1000" data-f="win"></label>
 <label>Narrowest width<input id="m_wi" type="number" step="0.5" min="0" max="1000" placeholder="half the opening" data-f="inner"></label>
-<label style="grid-column:1/-1">Narrowest height (in the middle)<input id="m_hi" type="number" step="0.5" min="0" max="1000" placeholder="half the opening" data-f="inner"></label>
+<label>Narrowest height<input id="m_hi" type="number" step="0.5" min="0" max="1000" placeholder="half the opening" data-f="inner"></label>
+<label>Flat middle depth<input id="m_fl" type="number" step="0.5" min="0" max="1000" placeholder="0" data-f="flat"></label>
+<div class="hint" style="grid-column:1/-1;margin-top:-4px">Flat middle depth: how far the narrowest part runs, front to back (end view above). 0 = the slopes meet in the middle.</div>
 </div></div>
 <div class="fpg" data-t="rib">
 <div class="hint" style="margin-bottom:8px"><div>· Heights up from the base of the tank, in cm, to the <b>top edge</b> of each rib</div><div>· Rough is fine: the total is always scaled to the capacity, so errors only move litres between heights</div></div>
@@ -423,7 +425,7 @@ function render(){
  $('found').innerHTML=$('found2').innerHTML=S.found.length?S.found.slice().sort((a,b)=>a.mac<b.mac?-1:1).map(f=>`<div class="card row"><div><b>${esc(f.name||f.mac)}</b><div class="mut">${f.rssi} dBm · ${ago(f.age)}${f.level!=null?' · '+f.level+' mm':''}</div></div><button class="pri" onclick="add('${okMac(f.mac)}')">Add</button></div>`).join('')
   :'<div class="empty">None heard right now. HAWKi monitors broadcast every few seconds; give it a minute.</div>';
 }
-const MF={m_wb:'win_bottom_cm',m_wt:'win_top_cm',m_wo:'win_outer_w_cm',m_wi:'win_inner_w_cm',m_hi:'win_inner_h_cm',m_rh:'rib_h_cm',m_rd:'rib_depth_cm'};
+const MF={m_wb:'win_bottom_cm',m_wt:'win_top_cm',m_wo:'win_outer_w_cm',m_wi:'win_inner_w_cm',m_hi:'win_inner_h_cm',m_fl:'win_flat_cm',m_rh:'rib_h_cm',m_rd:'rib_depth_cm'};
 let curLevel=null,focusF=null;
 /* ribs are entered by their TOP edge (easier to measure) but kept as centres: centre = top - band/2 */
 function ribHalf(){const v=$('m_rh').value;return (v===''?12:+v)/2}
@@ -433,7 +435,7 @@ function ribVals(){const h=ribHalf();return [...document.querySelectorAll('#ribb
 function draw(){const sv=$('viz');if(!sv)return;if($('f_shape').value!=='cuboid'){sv.innerHTML='<text x="200" y="118" text-anchor="middle" class="lbl">No drawing for this shape</text>';return}
  const g=k=>{const v=$(k).value;return v===''?null:+v};
  sv.innerHTML=tankSvg({L:+$('f_l').value||178,W:+$('f_w').value||75,nW:+$('f_windows').value,og:g('f_out'),top:g('f_top'),
-  wb0:g('m_wb'),wt0:g('m_wt'),wo0:g('m_wo'),wi:g('m_wi'),hi:g('m_hi'),rh:g('m_rh'),rd:g('m_rd'),rv:ribVals(),level:curLevel,end:true,focus:focusF})}
+  wb0:g('m_wb'),wt0:g('m_wt'),wo0:g('m_wo'),wi:g('m_wi'),hi:g('m_hi'),fl:g('m_fl'),rh:g('m_rh'),rd:g('m_rd'),rv:ribVals(),level:curLevel,end:true,focus:focusF})}
 // The tank, front (and end) view, all heights in cm above the base of the tank. Used by the tank form and the dashboard.
 function tankSvg(p){
  const L=p.L||178,W=p.W||75,nW=p.nW||0,og=p.og,out=og??(p.outGuess??8.5),top=Math.max(out+10,p.top??130),Hf=top-out,end=!!p.end,focusF=p.focus;
@@ -471,8 +473,10 @@ function tankSvg(p){
   // Only the narrowest part (solid) is a real hole through the tank.
   o+=`<rect class="${cls('wino','win',wg)}" x="${X(cx-wo/2)}" y="${Y(wt)}" width="${wo*sc}" height="${(wt-wb)*sc}"/>`;
   o+=`<rect class="${cls('inn','inner',p.wi==null||p.hi==null)}" x="${X(cx-wi/2)}" y="${Y((wb+wt)/2+hi/2)}" width="${wi*sc}" height="${hi*sc}"/>`}
- if(nW&&end){const c=(wb+wt)/2,a=ex(0),b=ex(W/2),d=ex(W),wg=wb0==null||wt0==null;  // end view: tunnel taper through the width
-  o+=`<path class="${cls('win','win',wg)}" d="M${a} ${Y(wt)} Q${b} ${Y(c+hi/2)} ${d} ${Y(wt)} L${d} ${Y(wb)} Q${b} ${Y(c-hi/2)} ${a} ${Y(wb)} Z"/>`;
+ if(nW&&end){const c=(wb+wt)/2,a=ex(0),d=ex(W),wg=wb0==null||wt0==null;  // end view: the tunnel through the width, sloping in from each face to a flat middle
+   const f2=Math.min(W,Math.max(0,p.fl??0))/2,m0=ex(W/2-f2),m1=ex(W/2+f2);
+  o+=`<path class="${cls('win','win',wg)}" d="M${a} ${Y(wt)} L${m0} ${Y(c+hi/2)} L${m1} ${Y(c+hi/2)} L${d} ${Y(wt)} L${d} ${Y(wb)} L${m1} ${Y(c-hi/2)} L${m0} ${Y(c-hi/2)} L${a} ${Y(wb)} Z"/>`;
+   if(focusF==='flat')o+=`<path class="${cls('inn','flat',false)}" d="M${m0} ${Y(c+hi/2)} H${m1} V${Y(c-hi/2)} H${m0} Z"/>`;
   if(!p.plain){o+=`<text class="lbl" x="${d+3}" y="${Y(wt)+3}">${wt0??'?'}</text><text class="lbl" x="${d+3}" y="${Y(wb)+3}">${wb0??'?'}</text>`;
   const cx=L/(nW+1);o+=`<text class="lbl" x="${X(cx)}" y="${Y(wt)-3}" text-anchor="middle">${wo0??'?'} wide</text>`}}
  if(out>0||og!=null){const r=Math.max(2.5,Math.min(2.5,out/2)*sc);  // the fitting (~5 cm): its TOP is the measured height

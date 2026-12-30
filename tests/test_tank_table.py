@@ -34,12 +34,12 @@ def old_table(t, H, cap):  # the table as v1.3.115 and before worked it out
 
 R = random.Random(7)
 BASE = {'shape': 'cuboid', 'window_model': 'measured', 'height_cm': 173, 'length_cm': 173, 'width_cm': 69, 'capacity_l': 1306, 'tank_l': 1306,
-        'outlet_cm': 8, 'windows': 2, 'win_bottom_cm': 40, 'win_top_cm': 130, 'win_outer_w_cm': 30, 'win_inner_w_cm': 12, 'win_inner_h_cm': 60,
+        'outlet_cm': 8, 'windows': 2, 'win_bottom_cm': 40, 'win_top_cm': 130, 'win_outer_w_cm': 30, 'win_inner_w_cm': 12, 'win_inner_h_cm': 60, 'win_flat_cm': 20,
         'ribs_cm': [35, 85, 135], 'rib_h_cm': 12, 'rib_depth_cm': 1.5, 'name': 'A', 'reserve_l': 100}
 cases = [dict(BASE)]
 for i in range(300):
     t = dict(BASE)
-    for k in ('win_bottom_cm', 'win_top_cm', 'win_outer_w_cm', 'win_inner_w_cm', 'win_inner_h_cm', 'outlet_cm', 'rib_h_cm', 'rib_depth_cm', 'width_cm', 'length_cm', 'height_cm'):
+    for k in ('win_bottom_cm', 'win_top_cm', 'win_outer_w_cm', 'win_inner_w_cm', 'win_inner_h_cm', 'win_flat_cm', 'outlet_cm', 'rib_h_cm', 'rib_depth_cm', 'width_cm', 'length_cm', 'height_cm'):
         c = R.random()
         if c < 0.15:
             t.pop(k, None) if k not in ('width_cm', 'length_cm', 'height_cm') else None

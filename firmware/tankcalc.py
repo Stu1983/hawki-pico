@@ -20,10 +20,12 @@ GROUND (easier than inside the tank):
   outlet_cm                     top of the outlet = the zero of the fill height
   win_bottom_cm, win_top_cm     outer opening of the windows (all windows assumed level)
   win_outer_w_cm                outer opening width, along the tank's length
-  win_inner_w_cm, win_inner_h_cm  the narrowest point, mid-way through the tank
+  win_inner_w_cm, win_inner_h_cm  the narrowest part, mid-way through the tank
+  win_flat_cm                   how far that narrowest part runs through the tank's width (blank/0: a point)
   ribs_cm                       list of rib centre heights; rib_h_cm (band height), rib_depth_cm
 Each window is a tunnel through the tank's width that tapers linearly from the outer opening
-to the inner size at the middle. Ribs are hollow bands that add depth x perimeter.
+to the inner size, reached at the flat middle (win_flat_cm: a trapezoid) or, without one, at the
+middle itself. Ribs are hollow bands that add depth x perimeter.
 The body cross-section is then scaled so the full height holds exactly capacity_l, so rough
 measurements only move litres between heights; they can't change the total.
 """
@@ -43,6 +45,15 @@ def _f(t, k, d=0.0):
     return d if v in (None, '') else float(v)
 
 
+def _slope(t, W):
+    """How much sooner than the middle a window gets to its narrowest: 1 = at the middle (no flat part), 2 = half way
+    there (a flat part half the tank's width W, mm)."""
+    flat = _f(t, 'win_flat_cm') * 10
+    if flat <= 0 or W <= 0:
+        return 1.0
+    return W / (W - flat) if flat < W * 0.99 else 100.0
+
+
 def _win_rate(t, z):
     """L per mm removed by the windows at height z (mm above the outlet)."""
     n = int(_f(t, 'windows'))
@@ -57,9 +68,10 @@ def _win_rate(t, z):
     wi = _f(t, 'win_inner_w_cm', wo / 10) * 10
     hi = _f(t, 'win_inner_h_cm', ho / 10) * 10
     W = _f(t, 'width_cm') * 10
+    k = _slope(t, W)
     steps, area = 24, 0.0
     for i in range(steps):  # walk through the width; symmetric, so face -> middle twice
-        f = (i + 0.5) / steps  # 0 at the face, 1 at the middle
+        f = min(1.0, (i + 0.5) / steps * k)  # 0 at the face, 1 from the flat middle on
         h = ho + (hi - ho) * f
         if abs(z - zc) <= h / 2:
             area += (wo + (wi - wo) * f) * (W / 2 / steps)
@@ -78,7 +90,7 @@ def _rib_rate(t, z):
 
 
 # what the measured table is worked out from, and nothing else (tests/test_tank_table.py holds _win_rate and _rib_rate to it)
-SHAPE_KEYS = ('windows', 'outlet_cm', 'win_bottom_cm', 'win_top_cm', 'win_outer_w_cm', 'win_inner_w_cm', 'win_inner_h_cm',
+SHAPE_KEYS = ('windows', 'outlet_cm', 'win_bottom_cm', 'win_top_cm', 'win_outer_w_cm', 'win_inner_w_cm', 'win_inner_h_cm', 'win_flat_cm',
               'width_cm', 'length_cm', 'ribs_cm', 'rib_h_cm', 'rib_depth_cm')
 
 
@@ -99,7 +111,8 @@ def _rates(t):
             hi = _f(t, 'win_inner_h_cm', ho / 10) * 10
             W = _f(t, 'width_cm') * 10
             steps = 24
-            fs = [(i + 0.5) / steps for i in range(steps)]
+            k = _slope(t, W)
+            fs = [min(1.0, (i + 0.5) / steps * k) for i in range(steps)]
             half = [(ho + (hi - ho) * f) / 2 for f in fs]  # (each slice of the window: half its height...)
             term = [(wo + (wi - wo) * f) * (W / 2 / steps) for f in fs]  # (...and what it takes out)
             # The slices a height lies within are the first few (a window narrowing inwards) or the last few (one

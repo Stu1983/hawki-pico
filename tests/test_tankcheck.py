@@ -50,6 +50,9 @@ ok(save(window_model='standard', tank_l=None, capacity_l=1180, windows=2) is Non
 e = save(height_cm=100, outlet_cm=100, length_cm=100, width_cm=100, tank_l=1000, win_bottom_cm=40, win_top_cm=60,
          win_outer_w_cm=100, win_inner_w_cm=100, win_inner_h_cm=20, ribs_cm=[])
 ok(e is not None, 'bad windows below the outlet (the whole tank checked too): refused: %s' % e)
+ok(save(win_flat_cm=34.5) is None and g['cfg']['tanks'][M].get('win_flat_cm') == 34.5, 'a flat middle of 34.5 cm: kept')
+e = save(win_flat_cm=345)
+ok(e and 'flat' in e, 'a flat middle longer than the tank is wide (typed in mm): refused: %s' % e)
 try:
     g['set_tank'](dict(REAL, mac=M, name='Tank 1', win_outer_w_cm=390, win_inner_w_cm=170), restore=True)
     ok(True, 'a backup with such settings still imports (refusing it would refuse the whole import)')

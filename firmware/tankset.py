@@ -81,6 +81,8 @@ def set_tank(b, restore=False):
             t['ribs_cm'] = [num(x, 0, 1000) for x in ribs][:6]
             if t['windows'] and not ('win_bottom_cm' in t and 'win_top_cm' in t and 'win_outer_w_cm' in t):
                 raise ValueError('measured windows need bottom, top and outer width')
+            if not restore and t['windows'] and t.get('win_flat_cm', 0) > t['width_cm']:
+                raise ValueError('the flat middle of the windows can\'t be longer than the tank is wide')
     if b.get('tank_l') not in (None, ''):
         # the whole tank (spec sheet): the usable part above the outlet is worked out from the shape
         t['tank_l'] = num(b['tank_l'], 1, 200000)

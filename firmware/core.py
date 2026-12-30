@@ -200,7 +200,7 @@ notify_done()  # (its context is kept by tlsres: notify.py itself let go till an
 HAWKI_UUID = bytes(reversed(binascii.unhexlify('000019231322ffdd3533886fdadce133')))
 AP_PASSWORD = 'oiltanks'
 MEASURED_KEYS = ('outlet_cm', 'win_bottom_cm', 'win_top_cm', 'win_outer_w_cm', 'win_inner_w_cm',
-                 'win_inner_h_cm', 'rib_h_cm', 'rib_depth_cm')
+                 'win_inner_h_cm', 'win_flat_cm', 'rib_h_cm', 'rib_depth_cm')
 CFG_KEYS = ('shape', 'height_cm', 'length_cm', 'width_cm', 'capacity_l', 'tank_l', 'windows', 'window_model',
             'ribs_cm', 'reserve_l', 'unusable_l', 'group', 'isolated', 'mode') + MEASURED_KEYS
 
