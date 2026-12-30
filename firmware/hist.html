@@ -1215,18 +1215,32 @@ function renderDeliveries(){const f=$('fills');f.textContent='';const list=deliv
 // "sensor saw" is a straight line in it. Least squares over every delivery with a receipt figure.
 let FIT={},CVS={};  /* FIT: suggested capacity per tank; CVS: each tank's curve (all-tanks view) */
 let FITGEN=0,FITPEND=false;const CVM={},FITC={};  /* curves for trial capacities, and fitted answers, kept for the page's life (each curve is ~2 s of the Pico's time) */
-/* the capacity check is per tank: in the all-tanks view, one line for each tank, from its own deliveries */
+/* the capacity check is per tank: in the all-tanks view, one line for each tank, from its own deliveries. Linked tanks (Same
+   tank as) are one tank twice: one answer from all their deliveries, on either one's page too (30 Dec 2026: two
+   Titans were told 1,296 and 1,372 L). FITM: a linked tank's own deliveries where this view hasn't its readings, per load */
+let FITM={};
+const matesOf=t=>t.cfg&&t.cfg.group?S.tanks.filter(x=>x.mac!==t.mac&&x.cfg.group===t.cfg.group):[];
+async function mateDlv(m,cv){let f=T&&T.all&&!m.cfg.isolated?TF[m.mac]:null;if(!f)f=FITM[m.mac];
+ if(!f){const keep=FITM,r=await fetch('/api/hist?mac='+m.mac);if(!r.ok)throw 0;const s=parse(await r.arrayBuffer(),cv.h).map(([t,mm])=>[t,toL(mm,cv)]),l=liveAdd(m,s,mm=>toL(mm,cv));if(l)s.push(l.slice(0,2));f=keep[m.mac]=analyse(m.cfg.isolated?holdIsolated(s,m.cfg.isolated):s,{now}).fills}  /* (linked: the same curve; the newest saved reading too, as load() adds it: a delivery just made; a closed valve's readings held, as on its own page: Codex) */
+ return match((D[m.mac]||[]).map(r=>Object.assign({mac:m.mac},r)),f,m.mac)}
 async function fitCap(){if(PG!=='del'){FITPEND=true;$('fit').textContent='';return}FITPEND=false;  /* only when the Deliveries page is open */
  const gen=++FITGEN,box=$('fit');FIT={};box.textContent='';
- const list=T&&T.all?T.tanks.map(t=>({t,cv:CVS[t.mac],name:t.name})):T?[{t:T,cv:CV,name:null}]:[];
- {const n=list.filter(({t})=>deliveries().some(x=>x.mac===t.mac)).length;box.style.setProperty('--fn',n);box.style.marginBottom=n?'8px':'0'}  /* room kept above the list for each tank's answer with its Use button (measured: 52 px wide, 70 px at 430 px, 88 px on a phone: see #fit's style), none with no deliveries: the list never jumps (Codex) */
- for(const{t,cv,name}of list){const d=document.createElement('div');box.appendChild(d);
-  await fitOne(gen,d,t,cv,deliveries().filter(x=>x.mac===t.mac),name);if(gen!==FITGEN)return}}
+ const seen={},list=(T&&T.all?T.tanks.map(t=>({t,cv:CVS[t.mac],name:t.name})):T?[{t:T,cv:CV,name:null}]:[]).filter(({t})=>{const g=t.cfg.group;if(!g)return true;if(seen[g])return false;return seen[g]=true})
+  .map(x=>{const ms=matesOf(x.t);return ms.length?Object.assign(x,{ms,name:S.tanks.filter(t=>t.mac===x.t.mac||ms.includes(t)).map(t=>t.name).join(' + ')}):x});
+ const has=t=>deliveries().some(x=>x.mac===t.mac);
+ {const n=list.reduce((a,{t,ms})=>a+(ms?has(t)||ms.some(m=>(D[m.mac]||[]).length)?2.1:0:has(t)?1:0),0);box.style.setProperty('--fn',n);box.style.marginBottom=n?'8px':'0'}  /* room kept above the list for each tank's answer with its Use button (measured: 52 px wide, 70 px at 430 px, 88 px on a phone: see #fit's style), none with no deliveries, more for linked tanks (their names, and what was left out): the list never jumps (Codex) */
+ for(const{t,cv,name,ms}of list){const d=document.createElement('div');box.appendChild(d);let dl=deliveries().filter(x=>x.mac===t.mac);
+  if(ms&&cv)try{if(T.all&&t.cfg.isolated)dl=[];for(const m of (T.all&&t.cfg.isolated?[t]:[]).concat(ms)){const l=await mateDlv(m,cv);if(gen!==FITGEN)return;dl=dl.concat(l)}}catch(e){if(gen!==FITGEN)return;FITPEND=true;d.textContent=name+': could not read every linked tank\'s deliveries just now, so no tank capacity is suggested: it tries again next time this page opens.';continue}
+  await fitOne(gen,d,t,cv,dl,name);if(gen!==FITGEN)return}}
 async function fitOne(gen,box,T,CV,dl,label){box.textContent=(label?label+': ':'')+'working out the tank capacity that fits your deliveries…';const mac=T.mac;
  const c=T.cfg,base=c&&(c.tank_l??c.tank_l_equiv);if(!base||!CV){box.textContent='';return}
  const xs=dl.filter(x=>x.f&&x.r&&x.r.litres>0);if(!xs.length){box.textContent='';if(dl.some(x=>x.f))box.textContent=(label?label+': ':'')+'Add the litres from the receipt to a delivery (Edit) and this will suggest a tank capacity that fits.';return}
  const inv=L=>{const l=CV.l;for(let i=1;i<l.length;i++)if(l[i]<=L){const a=l[i-1],b=l[i];return (i-1+(a===b?0:(a-L)/(a-b)))*CV.step}return CV.h};  // litres -> distance on the current curve
- const ms=xs.map(x=>[inv(x.f.from),inv(x.f.to),x.r.litres]);
+ /* A delivery that started at the outlet is left out while another can be used: with the oil down in the outlet's mouth its
+    surface can be a couple of cm under what the monitor says, and all of that lands in this one rise (Tank 2, 30 Dec 2026:
+    read 2 mm above the outlet, 500 L in, 476 L seen; 22 mm lower at the start and it agrees with Tank 1) */
+ const isLow=x=>inv(x.f.from)>CV.h-30,good=xs.filter(x=>!isLow(x)),out=good.length?xs.filter(isLow):[],us=good.length?good:xs;
+ const ms=us.map(x=>[inv(x.f.from),inv(x.f.to),x.r.litres]);
  const ck=JSON.stringify(c),cv=async v=>{v=Math.round(v);const mk=mac+'|'+ck+'|'+v;if(!CVM[mk]){const r=await fetch('/api/curve?mac='+encodeURIComponent(mac)+'&tank_l='+v);if(!r.ok)throw 0;CVM[mk]=await r.json()}return CVM[mk]};  // one at a time: the Pico works each out (~2 s)
  const err=k=>ms.reduce((a,[m0,m1,L])=>a+Math.pow(toL(m1,k)-toL(m0,k)-L,2),0);
  // sensor-saw is a straight line in the capacity for most shapes, but piecewise for some: fit, then re-fit
@@ -1237,8 +1251,10 @@ async function fitOne(gen,box,T,CV,dl,label){box.textContent=(label?label+': ':'
    let sa=0,sb=0;for(const[m0,m1,L]of ms){const d1=toL(m1,k1)-toL(m0,k1),d2=toL(m1,k2)-toL(m0,k2),al=(d2-d1)/(x2-x),be=d1-al*x;sa+=al*(L-be);sb+=al*al}
    if(!(sb>0)){x=Math.round(x*1.5);continue}/* flat here (some shapes): look further out */const nx=Math.round(sa/sb);if(!isFinite(nx)||nx<1||nx>200000)break;if(Math.abs(nx-x)<1){x=nx;break}x=nx}
   if(best[0]!==Math.round(x)&&x>=1&&x<=200000){const kx=await cv(x);if(gen!==FITGEN)return;const ex=err(kx);if(ex<best[1])best=[Math.round(x),ex]}}catch(e){FITPEND=true;  /* (Deliveries opened again tries again, as the message says, Codex) */if(!best){if(gen===FITGEN)box.textContent=(label?label+': ':'')+'Could not work out the tank capacity that fits your deliveries just now: it tries again next time this page opens.';return}partial=true}  /* (until v1.3.250 the first request failing left "working out..." up for good: a busy Pico, every backup view) */
- if(!best||gen!==FITGEN)return;if(!partial)FITC[fk]=best;  /* (only a fit that ran to the end is kept: one cut short by a failed request is tried again next time) */const fit=best[0],n=xs.length;box.textContent='';
- const what=n===1?'this delivery':'these '+n+' deliveries',same=Math.abs(fit-base)<1,rough=n===1?'\nOne delivery is only a rough guide.':'';
+ if(!best||gen!==FITGEN)return;if(!partial)FITC[fk]=best;  /* (only a fit that ran to the end is kept: one cut short by a failed request is tried again next time) */const fit=best[0],n=us.length;box.textContent='';
+ const nm=x=>(S.tanks.find(t=>t.mac===x.mac)||{}).name,dn=x=>nm(x)+'\'s '+fmtD(x.t)+' delivery',what=n===1?(us[0].mac!==mac||out.length?dn(us[0]):'this delivery'):'these '+n+' deliveries',same=Math.abs(fit-base)<1,
+  rough=(n===1?'\nOne delivery is only a rough guide.':'')+(good.length?'':'\nIt started at the outlet, where the reading can be a couple of cm out: one that starts higher will be a better guide.')
+   +(out.length?'\n'+(out.length>1?out.length+' deliveries are left out: they':dn(out[0])+' is left out: it')+' started at the outlet, where the reading can be a couple of cm out.':'');
  box.textContent=(label?label+': ':'')+(same?'Your tank capacity ('+Math.round(base).toLocaleString()+' L) fits '+what+'.'+rough:'A tank capacity of '+fit.toLocaleString()+' L would fit '+what+' better than your '+Math.round(base).toLocaleString()+' L.'+rough);
  if(Math.abs(fit-base)>=1){FIT[mac]=fit;const b=document.createElement('button');b.textContent='Use '+fit.toLocaleString()+' L';b.style.marginLeft='8px';b.onclick=()=>useFit(mac);box.append(' ',b)}}
 async function useFit(mac){const t=S.tanks.find(x=>x.mac===mac),v=FIT&&FIT[mac],g=t&&t.cfg.group,also=g?S.tanks.filter(x=>x.mac!==mac&&x.cfg.group===g).map(x=>x.name):[];
@@ -1363,7 +1379,7 @@ async function load(){const g=++LG;FITGEN++;
   const BD=!HPAGE&&blendFor(s0,t1.all?t1.tanks:[t1])?await heatBlend(s0):null;if(g!==LG)return;
   const ao={now:nw,reserve:t1.cfg.reserve_l??200,heat:WV&&WV.heat,wxName:WV&&WV.name,yearL:yearFor(s0,t1.all?t1.tanks.map(t=>t.mac):[mac]),blend:BD,cur:SL},a=analyse(p1,ao);  /* (cur: the Pico's start level, startLevel) */AO=ao;
  if(!hasFc(a)||SL==null)a.fc=null;  /* no forecast line until there's a forecast (nor while a tank in it has no reading: its oil unknown, as the dashboard and the Pico, v1.3.259) */
- S=s0;now=nw;T=t1;CV=cv1;P=p1;D=d0;A=a;if(cvs){CVS=cvs;TF=tf}FITGEN++;  /* the page's data, all at once (and any capacity fit still running for the last one is dropped) */
+ S=s0;now=nw;T=t1;CV=cv1;P=p1;D=d0;A=a;if(cvs){CVS=cvs;TF=tf}FITM={};FITGEN++;  /* the page's data, all at once (and any capacity fit still running for the last one is dropped) */
  if(HPAGE){$('ttl').textContent='Heating';$('sub').textContent='The house: the boiler, tado and each room'+(T.all?' (oil from all tanks together)':'')}
  else{$('ttl').textContent=T.name;
  $('sub').textContent=(P.length?'Readings since '+fmtDY(P[0][0])+' · '+(A.span<1?Math.round(A.span*24)+' hours':Math.round(A.span)+' days'):'No readings saved yet')+(late.length?' · readings for '+late.join(', ')+' (held level before then)':'')}
