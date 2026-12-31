@@ -24,7 +24,9 @@ dialog::backdrop{background:#0008}
 #viz .tk,.tkv .tk{fill:none;stroke:var(--fg);stroke-width:1.2}#viz .rib,.tkv .rib{fill:#2f9ee533;stroke:#2f9ee5}#viz .win,.tkv .win{fill:var(--card);stroke:#e0473f}
 #viz .inn,.tkv .inn{fill:var(--bg);stroke:#f08a24;stroke-width:1.2}#viz .wino,.tkv .wino{fill:none;stroke:#e0473f;stroke-dasharray:4 3}#viz .oil,.tkv .oil{fill:var(--oil);opacity:.35}#viz .oilx,.tkv .oilx{opacity:.15;stroke:var(--oil);stroke-dasharray:4 3}#viz .gnd,.tkv .gnd{stroke:var(--mut)}
 #viz .dim,.tkv .dim{stroke:var(--mut);stroke-width:.8;fill:none}#viz text,.tkv text{font:9px system-ui,sans-serif;fill:var(--mut)}#viz .g,.tkv .g{stroke-dasharray:4 3;opacity:.6}
-#viz .hl{stroke-width:2.6!important;opacity:1}#viz .lbl,.tkv .lbl{fill:var(--fg);font-weight:600}.acts{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}
+#viz .hl{stroke-width:2.6!important;opacity:1}#viz .ms{stroke:#c8201e;stroke-width:1.3;fill:none}#viz .mx{stroke:#c8201e;stroke-width:.8;stroke-dasharray:3 3;opacity:.7}#viz .mb{fill:#c8201e}#viz .ml{fill:#fff;font-weight:700;font-size:11px}#viz .body{fill:var(--card)}#viz .hole{fill:var(--bg);stroke:var(--fg);stroke-width:1.2}#viz .slp{stroke:var(--mut);stroke-width:.8}#viz .cut{stroke:var(--mut);stroke-dasharray:4 3}#viz .off{opacity:.25}
+.mrow{display:flex;align-items:center;gap:8px;min-height:44px;margin:0 0 6px}.mrow b{flex:none;width:22px;height:22px;border-radius:50%;background:#c8201e;color:#fff;font-size:13px;line-height:22px;text-align:center}.mrow span{flex:1}.mrow input{flex:none;width:104px;margin:0}
+#viz .lbl,.tkv .lbl{fill:var(--fg);font-weight:600}.acts{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}
 .lnk{color:var(--acc);font-size:14px;margin-right:8px;text-decoration:none;white-space:nowrap}.empty{color:var(--mut);font-size:14px;padding:6px 2px}.hint{font-size:12px;color:var(--mut);margin-top:3px}
 .tabs{display:flex;gap:4px;margin:12px 0 14px;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none;white-space:nowrap}.tabs::-webkit-scrollbar{display:none}.tabs>*{flex:none}.tabs a{text-decoration:none;display:inline-block}.tabs a[hidden]{display:none}.tabs button,.tabs a{border:0;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--mut);padding:8px 14px;font-weight:600}
 .tabs a:hover{color:var(--fg)}.tabs button[aria-selected=true]{color:var(--fg);border-bottom-color:var(--acc)}
@@ -108,7 +110,7 @@ dialog::backdrop{background:#0008}
  <div class="card tile" id="d_wt"><div class="tl">Weeks left</div><div class="big" id="d_w">–</div><div class="mut" id="d_w1">&nbsp;</div><div class="mut" id="d_w2">&nbsp;</div><div class="mut" id="d_w3">&nbsp;</div></div>
  <div class="card tile"><div class="tl">Costing</div><div class="big" id="d_c">–</div><div class="mut" id="d_c2">&nbsp;</div><div class="mut" id="d_c3">&nbsp;</div></div>
 </div>
-<div class="card"><div class="row"><b>In the tank now</b><span class="mut" id="d_tank2" style="white-space:nowrap">&nbsp;</span></div><svg id="d_tank" class="tkv" onclick="tankFull()" viewBox="0 0 400 230" role="img" aria-label="Front view of the tank with the oil level the sensor reads"></svg><div id="d_dots" class="dots" hidden></div></div>
+<div class="card"><div class="row"><b>In the tank now</b><span class="mut" id="d_tank2" style="white-space:nowrap">&nbsp;</span></div><svg id="d_tank" class="tkv" onclick="tankFull()" viewBox="0 0 400 230" role="img" aria-label="Side view of the tank with the oil level the sensor reads"></svg><div id="d_dots" class="dots" hidden></div></div>
 <div class="card"><div class="row"><b>Litres a day</b></div><div class="rg" id="c_rate_rg"></div><svg id="c_rate" class="ch" viewBox="0 0 640 190" role="img" aria-label="Litres used each day"></svg>
 <div class="lg"><span><i class="sw" style="background:var(--acc2)"></i>each day</span><span><i class="sw ln" style="background:var(--acc)"></i>7-day average</span></div></div>
 <div class="card"><div class="row"><b>Usage by month</b><span class="mut">July to June</span></div><svg id="d_mon" class="ch" viewBox="0 0 640 220" role="img" aria-label="Litres used and forecast each month from July to June, against an average year"></svg>
@@ -292,14 +294,14 @@ dialog::backdrop{background:#0008}
 <div class="fpg" data-t="win">
 <label id="wm_row">How the windows are worked out<select id="f_wm" onchange="wmShow()"><option value="standard">Standard (same maths as the Magnus app)</option><option value="measured">From my measurements</option></select></label>
 <div class="hint" id="wm_h" style="min-height:2.6em;margin-bottom:8px"></div>
-<div class="grid" id="wmeas">
-<label>Window bottom<input id="m_wb" type="number" step="0.5" min="0" max="1000" data-f="win"></label>
-<label>Window top<input id="m_wt" type="number" step="0.5" min="0" max="1000" data-f="win"></label>
-<label>Opening width<input id="m_wo" type="number" step="0.5" min="0" max="1000" data-f="win"></label>
-<label>Narrowest width<input id="m_wi" type="number" step="0.5" min="0" max="1000" placeholder="half the opening" data-f="inner"></label>
-<label>Narrowest height<input id="m_hi" type="number" step="0.5" min="0" max="1000" placeholder="half the opening" data-f="inner"></label>
-<label>Flat middle depth<input id="m_fl" type="number" step="0.5" min="0" max="1000" placeholder="0" data-f="flat"></label>
-<div class="hint" style="grid-column:1/-1;margin-top:-4px">Flat middle depth: how far the narrowest part runs, front to back (end view above). 0 = the slopes meet in the middle.</div>
+<div id="wmeas">
+<label class="mrow"><b>A</b><span>Base of the tank up to the window</span><input id="m_wb" type="number" step="0.5" min="0" max="1000" data-f="wb"></label>
+<label class="mrow"><b>B</b><span>Height of the window</span><input id="m_wh" type="number" step="0.5" min="0" max="1000" data-f="wh"></label>
+<label class="mrow"><b>C</b><span>Window, front to back</span><input id="m_wo" type="number" step="0.5" min="0" max="1000" data-f="wo"></label>
+<label class="mrow"><b>D</b><span>Narrowest part, front to back</span><input id="m_wi" type="number" step="0.5" min="0" max="1000" placeholder="half of C" data-f="wi"></label>
+<label class="mrow"><b>E</b><span>Narrowest part, height</span><input id="m_hi" type="number" step="0.5" min="0" max="1000" placeholder="half of B" data-f="hi"></label>
+<label class="mrow"><b>F</b><span>Narrowest part, side to side</span><input id="m_fl" type="number" step="0.5" min="0" max="1000" placeholder="0" data-f="fl"></label>
+<div class="hint"><div>· The front is the end with the outlet</div><div>· A starts at the tank's own base, even if it has sunk into the ground</div><div>· F: how far the narrowest part runs before it slopes out again. 0 = the slopes meet in the middle</div></div>
 </div></div>
 <div class="fpg" data-t="rib">
 <div class="hint" style="margin-bottom:8px"><div>· Heights up from the base of the tank, in cm, to the <b>top edge</b> of each rib</div><div>· Rough is fine: the total is always scaled to the capacity, so errors only move litres between heights</div></div>
@@ -425,25 +427,49 @@ function render(){
  $('found').innerHTML=$('found2').innerHTML=S.found.length?S.found.slice().sort((a,b)=>a.mac<b.mac?-1:1).map(f=>`<div class="card row"><div><b>${esc(f.name||f.mac)}</b><div class="mut">${f.rssi} dBm · ${ago(f.age)}${f.level!=null?' · '+f.level+' mm':''}</div></div><button class="pri" onclick="add('${okMac(f.mac)}')">Add</button></div>`).join('')
   :'<div class="empty">None heard right now. HAWKi monitors broadcast every few seconds; give it a minute.</div>';
 }
-const MF={m_wb:'win_bottom_cm',m_wt:'win_top_cm',m_wo:'win_outer_w_cm',m_wi:'win_inner_w_cm',m_hi:'win_inner_h_cm',m_fl:'win_flat_cm',m_rh:'rib_h_cm',m_rd:'rib_depth_cm'};
+const MF={m_wb:'win_bottom_cm',m_wo:'win_outer_w_cm',m_wi:'win_inner_w_cm',m_hi:'win_inner_h_cm',m_fl:'win_flat_cm',m_rh:'rib_h_cm',m_rd:'rib_depth_cm'};
 let curLevel=null,focusF=null;
 /* ribs are entered by their TOP edge (easier to measure) but kept as centres: centre = top - band/2 */
 function ribHalf(){const v=$('m_rh').value;return (v===''?12:+v)/2}
 function ribInputs(vals){const n=+$('m_nr').value,old=vals?vals.map(c=>c==null||c===''?'':+(+c+ribHalf()).toFixed(2)):[...document.querySelectorAll('#ribbox input')].map(i=>i.value);
  $('ribbox').innerHTML=Array.from({length:n},(_,i)=>`<label>Rib ${i+1}${i?'':' (lowest)'}: top edge<input type="number" step="any" min="0" max="1000" data-f="rib${i}" value="${esc(old[i]??'')}"></label>`).join('');wmShow()}
 function ribVals(){const h=ribHalf();return [...document.querySelectorAll('#ribbox input')].map(i=>i.value===''?null:Math.max(0,+(+i.value-h).toFixed(2)))}
+/* the window's height is typed, its top edge is what's saved: top = bottom + height */
+function winTop(){const a=$('m_wb').value,h=$('m_wh').value;return a===''||h===''?null:+(+a+ +h).toFixed(2)}
 function draw(){const sv=$('viz');if(!sv)return;if($('f_shape').value!=='cuboid'){sv.innerHTML='<text x="200" y="118" text-anchor="middle" class="lbl">No drawing for this shape</text>';return}
  const g=k=>{const v=$(k).value;return v===''?null:+v};
+ if(FT==='win'&&wmMode()==='measured'){sv.innerHTML=winSvg({L:+$('f_l').value||178,W:+$('f_w').value||75,nW:+$('f_windows').value||1,out:g('f_out'),top:g('f_top'),wb:g('m_wb'),wh:g('m_wh'),wo:g('m_wo'),wi:g('m_wi'),hi:g('m_hi'),fl:g('m_fl'),focus:focusF});return}
  sv.innerHTML=tankSvg({L:+$('f_l').value||178,W:+$('f_w').value||75,nW:+$('f_windows').value,og:g('f_out'),top:g('f_top'),
-  wb0:g('m_wb'),wt0:g('m_wt'),wo0:g('m_wo'),wi:g('m_wi'),hi:g('m_hi'),fl:g('m_fl'),rh:g('m_rh'),rd:g('m_rd'),rv:ribVals(),level:curLevel,end:true,focus:focusF})}
-// The tank, front (and end) view, all heights in cm above the base of the tank. Used by the tank form and the dashboard.
+  wb0:g('m_wb'),wt0:winTop(),wo0:g('m_wo'),wi:g('m_wi'),hi:g('m_hi'),fl:g('m_fl'),rh:g('m_rh'),rd:g('m_rd'),rv:ribVals(),level:curLevel,end:true,focus:focusF})}
+/* what to measure on a window, lettered like the boxes under it (to scale from what's typed; dashed = a guess). Left: from the
+   side, the outlet end (the front) on the left, cut off past the first window. Right: cut through the window, from the front */
+function winSvg(p){
+ const out=p.out??8.5,top=Math.max(out+10,p.top??130),wh=p.wh??24,wb=p.wb??Math.max(0,(out+top)/2-wh/2),wo=p.wo??30,wi=p.wi??wo/2,hi=p.hi??wh/2,wt=wb+wh,c=wb+wh/2,cx=p.L/(p.nW+1),fl=Math.min(p.W,Math.max(0,p.fl??0));
+ const gy=212,sc=Math.min(170/Math.max(10,wt),296/(cx+wo/2+p.W)),used=(cx+wo/2+p.W)*sc,x0=22+(296-used)/2,X=v=>x0+v*sc,Y=v=>gy-v*sc,r=v=>+v.toFixed(1),yt=8;
+ const xr=X(cx+wo/2)+44,e0=xr+24,E=v=>e0+v*sc,xa=X(cx-wo/2)-14,yc=Y(wt)-13,low=Y(wb)+35>gy,yd=low?yc-15:Y(wb)+13,xe=X(cx+wo/2)+14;
+ const ln=(k,a,b,d,e)=>`<line class="${k}" x1="${r(a)}" y1="${r(b)}" x2="${r(d)}" y2="${r(e)}"/>`,rc=(k,a,b,w,h)=>`<rect class="${k}" x="${r(a)}" y="${r(b)}" width="${r(Math.max(0,w))}" height="${r(Math.max(0,h))}"/>`;
+ /* one measurement: its two guide lines, the arrow, and its letter at (bx, by) */
+ const dim=(l,f,guess,a,b,d,e,bx,by,ext)=>{const v=a===d,n=Math.abs(v?e-b:d-a),h=Math.min(4,n/3),q=v?1:0,A=(x,y,s)=>q?`M${r(x-3)} ${r(y+s*h)}L${r(x)} ${r(y)}L${r(x+3)} ${r(y+s*h)}`:`M${r(x+s*h)} ${r(y-3)}L${r(x)} ${r(y)}L${r(x+s*h)} ${r(y+3)}`,s=(v?e>b:d>a)?1:-1;
+  return `<g data-m="${l}" class="${p.focus&&/^(w[bhoi]|hi|fl)$/.test(p.focus)&&p.focus!==f?'off':''}">${ext.map(z=>ln('mx',...z)).join('')}<path class="ms${guess?' g':''}${p.focus===f?' hl':''}" d="M${r(a)} ${r(b)}L${r(d)} ${r(e)}"/>${n>1?`<path class="ms" d="${A(a,b,s)}${A(d,e,-s)}"/>`:''}<circle class="mb" cx="${r(bx)}" cy="${r(by)}" r="8.5"/><text class="ml" x="${r(bx)}" y="${r(by+4)}" text-anchor="middle">${l}</text></g>`};
+ let o=ln('gnd',4,gy,396,gy)+rc('body',X(0),yt,xr-X(0),gy-yt)+ln('tk',X(0),yt,X(0),gy)+ln('tk',X(0),gy,xr,gy)+ln('cut',X(0),yt,xr,yt)+ln('cut',xr,yt,xr,gy);
+ o+=rc('tk',X(0)-7,Y(out),7,Math.min(5,out)*sc)+`<text x="${r(X(0)+3)}" y="${r(Y(out)+7)}">outlet</text>`;
+ const a=X(cx-wo/2),b=X(cx+wo/2),h0=X(cx-wi/2),h1=X(cx+wi/2),t=Y(c+hi/2),u=Y(c-hi/2),og=p.wb==null||p.wh==null||p.wo==null;
+ o+=rc('tk'+(og?' g':''),a,Y(wt),wo*sc,wh*sc)+ln('slp',a,Y(wt),h0,t)+ln('slp',b,Y(wt),h1,t)+ln('slp',a,Y(wb),h0,u)+ln('slp',b,Y(wb),h1,u)+rc('hole'+(p.wi==null||p.hi==null?' g':''),h0,t,wi*sc,hi*sc);
+ const m0=E(p.W/2-fl/2),m1=E(p.W/2+fl/2),z=E(p.W);
+ o+=rc('body',e0,yt,z-e0,gy-yt)+ln('cut',e0,yt,z,yt)+`<path class="hole${og||p.hi==null||p.fl==null?' g':''}" d="M${r(e0)} ${r(Y(wt))}L${r(m0)} ${r(t)}L${r(m1)} ${r(t)}L${r(z)} ${r(Y(wt))}L${r(z)} ${r(Y(wb))}L${r(m1)} ${r(u)}L${r(m0)} ${r(u)}L${r(e0)} ${r(Y(wb))}Z" style="stroke-width:0"/>`;
+ o+=`<path class="tk" d="M${r(e0)} ${yt}V${r(Y(wt))}L${r(m0)} ${r(t)}L${r(m1)} ${r(t)}L${r(z)} ${r(Y(wt))}V${yt}M${r(e0)} ${gy}V${r(Y(wb))}L${r(m0)} ${r(u)}L${r(m1)} ${r(u)}L${r(z)} ${r(Y(wb))}V${gy}Z"/>`;
+ o+=dim('A','wb',p.wb==null,xa,gy,xa,Y(wb),xa-13,(gy+Y(wb))/2,[[xa-5,Y(wb),a,Y(wb)]])+dim('B','wh',p.wh==null,xa,Y(wb),xa,Y(wt),xa-13,Y(c),[[xa-5,Y(wt),a,Y(wt)]]);
+ o+=dim('C','wo',p.wo==null,a,yc,b,yc,X(cx),yc,[[a,Y(wt),a,yc-4],[b,Y(wt),b,yc-4]])+dim('D','wi',p.wi==null,h0,yd,h1,yd,low?h1+14:X(cx),low?yd-2:yd+13,low?[[h0,t,h0,yd-4],[h1,t,h1,yd-4]]:[[h0,u,h0,yd+4],[h1,u,h1,yd+4]]) /* (a window near the ground: D goes above it) */;
+ o+=dim('E','hi',p.hi==null,xe,u,xe,t,xe+13,Y(c),[[h1,t,xe+4,t],[h1,u,xe+4,u]])+dim('F','fl',p.fl==null,m0,yc,m1,yc,E(p.W/2),fl*sc<24?yc-10:yc,[[m0,t,m0,yc-4],[m1,t,m1,yc-4]]);
+ return o+`<text x="${r((X(0)+xr)/2)}" y="${gy+12}" text-anchor="middle">from the side (front on the left)</text><text x="${r((e0+z)/2)}" y="${gy+12}" text-anchor="middle">cut through, from the front</text>`}
+// The tank, side (and front) view, all heights in cm above the base of the tank. Used by the tank form and the dashboard.
 function tankSvg(p){
  const L=p.L||178,W=p.W||75,nW=p.nW||0,og=p.og,out=og??(p.outGuess??8.5),top=Math.max(out+10,p.top??130),Hf=top-out,end=!!p.end,focusF=p.focus;
  const wb0=p.wb0,wt0=p.wt0,wo0=p.wo0;const mid=out+Hf/2;
  const wb=wb0??mid-12,wt=wt0??mid+12,wo=wo0??30,wi=p.wi??wo/2,hi=p.hi??(wt-wb)/2;
  const rh=p.rh??12,rd=p.rd??1.5,rv=Array.isArray(p.rv)?p.rv:[],nr=rv.length;
  const ribs=rv.map((v,i)=>v??(out+Hf*(i+1)/(nr+1)));
- // y: ground at 215; front view from LM, end view after a gap
+ // y: ground at 215; side view from LM, front view after a gap
  const GAP=30,RM=26,sc=Math.min((400-34-(end?GAP:0)-RM)/(L+(end?W:0)),190/top),LM=p.plain?(400-L*sc)/2:34,gy=215,X=x=>LM+x*sc,Y=y=>gy-y*sc,ex=x=>LM+L*sc+GAP+x*sc;
  const cls=(base,f,guess)=>base+(guess?' g':'')+(focusF&&f&&focusF==f?' hl':'');
  let o=`<line class="gnd" x1="4" y1="${gy}" x2="396" y2="${gy}"/>`;
@@ -469,14 +495,13 @@ function tankSvg(p){
  o+=`<rect class="tk" x="${X(0)}" y="${Y(top)}" width="${L*sc}" height="${(top-0)*sc}"/>`}
  if(end)o+=`<rect class="tk" x="${ex(0)}" y="${Y(top)}" width="${W*sc}" height="${top*sc}"/>`;
  for(let i=0;i<nW;i++){const cx=L*(i+1)/(nW+1),wg=wb0==null||wt0==null||wo0==null;
-  // seen from the front: the outer opening (dashed) is where the skin starts sloping in; oil fills that slope.
+  // seen from the side: the outer opening (dashed) is where the skin starts sloping in; oil fills that slope.
   // Only the narrowest part (solid) is a real hole through the tank.
-  o+=`<rect class="${cls('wino','win',wg)}" x="${X(cx-wo/2)}" y="${Y(wt)}" width="${wo*sc}" height="${(wt-wb)*sc}"/>`;
-  o+=`<rect class="${cls('inn','inner',p.wi==null||p.hi==null)}" x="${X(cx-wi/2)}" y="${Y((wb+wt)/2+hi/2)}" width="${wi*sc}" height="${hi*sc}"/>`}
- if(nW&&end){const c=(wb+wt)/2,a=ex(0),d=ex(W),wg=wb0==null||wt0==null;  // end view: the tunnel through the width, sloping in from each face to a flat middle
+  o+=`<rect class="${cls('wino','',wg)}" x="${X(cx-wo/2)}" y="${Y(wt)}" width="${wo*sc}" height="${(wt-wb)*sc}"/>`;
+  o+=`<rect class="${cls('inn','',p.wi==null||p.hi==null)}" x="${X(cx-wi/2)}" y="${Y((wb+wt)/2+hi/2)}" width="${wi*sc}" height="${hi*sc}"/>`}
+ if(nW&&end){const c=(wb+wt)/2,a=ex(0),d=ex(W),wg=wb0==null||wt0==null;  // front view: the tunnel through the width, sloping in from each face to a flat middle
    const f2=Math.min(W,Math.max(0,p.fl??0))/2,m0=ex(W/2-f2),m1=ex(W/2+f2);
-  o+=`<path class="${cls('win','win',wg)}" d="M${a} ${Y(wt)} L${m0} ${Y(c+hi/2)} L${m1} ${Y(c+hi/2)} L${d} ${Y(wt)} L${d} ${Y(wb)} L${m1} ${Y(c-hi/2)} L${m0} ${Y(c-hi/2)} L${a} ${Y(wb)} Z"/>`;
-   if(focusF==='flat')o+=`<path class="${cls('inn','flat',false)}" d="M${m0} ${Y(c+hi/2)} H${m1} V${Y(c-hi/2)} H${m0} Z"/>`;
+  o+=`<path class="${cls('win','',wg)}" d="M${a} ${Y(wt)} L${m0} ${Y(c+hi/2)} L${m1} ${Y(c+hi/2)} L${d} ${Y(wt)} L${d} ${Y(wb)} L${m1} ${Y(c-hi/2)} L${m0} ${Y(c-hi/2)} L${a} ${Y(wb)} Z"/>`;
   if(!p.plain){o+=`<text class="lbl" x="${d+3}" y="${Y(wt)+3}">${wt0??'?'}</text><text class="lbl" x="${d+3}" y="${Y(wb)+3}">${wb0??'?'}</text>`;
   const cx=L/(nW+1);o+=`<text class="lbl" x="${X(cx)}" y="${Y(wt)-3}" text-anchor="middle">${wo0??'?'} wide</text>`}}
  if(out>0||og!=null){const r=Math.max(2.5,Math.min(2.5,out/2)*sc);  // the fitting (~5 cm): its TOP is the measured height
@@ -484,14 +509,14 @@ function tankSvg(p){
  if(p.reorder&&p.reorder.h>0&&p.reorder.h<top){const yr=Y(p.reorder.h),hr=p.reorder.h,inRib=p.plain&&ribs.some(c=>hr>=c-rh/2&&hr<=c+rh/2),ext=inRib?Math.max(2,rd*sc*3):0;  /* inside a rib: run out to its outer wall */
   o+=`<line class="rsv" x1="${X(0)-ext}" y1="${yr}" x2="${X(L)+ext}" y2="${yr}"/><text class="rsvt" x="${X(L)-3}" y="${yr-3}" text-anchor="end">${p.reorder.text}</text>`}
  if(!p.plain){o+=`<line class="dim" x1="${X(L)+10}" y1="${Y(0)}" x2="${X(L)+10}" y2="${Y(top)}"/><text x="${X(L)+20}" y="${Y(top/2)}" text-anchor="middle" transform="rotate(-90 ${X(L)+20} ${Y(top/2)})">monitor ${+top.toFixed(1)} up</text>`;
- o+=`<text x="${X(L/2)}" y="${gy+11}" text-anchor="middle">front ${L} cm</text>`+(end?`<text x="${ex(W/2)}" y="${gy+11}" text-anchor="middle">end ${W} cm</text>`:'')}
+ o+=`<text x="${X(L/2)}" y="${gy+11}" text-anchor="middle">side ${L} cm</text>`+(end?`<text x="${ex(W/2)}" y="${gy+11}" text-anchor="middle">front ${W} cm</text>`:'')}
  return o}
 function hfOf(){const t=$('f_top').value,o=$('f_out').value;return t===''?null:+t-(o===''?0:+o)}
 function uEst(){const hf=hfOf();$('f_hh').textContent=hf==null?'Both measured up from the base of the tank.':hf<10?'The monitor must be at least 10 cm above the outlet.':'Fill height '+(+hf.toFixed(1))+' cm. The oil below the outlet isn\'t counted.';}
 /* the tank form's tabs: Windows and Ribs only open when the tank has them (always shown, so nothing moves) */
 let FT='det';
 function ftab(t){const b=document.querySelector('.ftabs button[data-t="'+t+'"]');if(!b||b.disabled)t='det';FT=t;
- document.querySelectorAll('.ftabs button').forEach(x=>x.setAttribute('aria-selected',x.dataset.t===t));document.querySelectorAll('.fpg').forEach(x=>x.hidden=x.dataset.t!==t)}
+ document.querySelectorAll('.ftabs button').forEach(x=>x.setAttribute('aria-selected',x.dataset.t===t));document.querySelectorAll('.fpg').forEach(x=>x.hidden=x.dataset.t!==t);draw()}
 document.querySelectorAll('.ftabs button').forEach(b=>b.onclick=()=>ftab(b.dataset.t));
 function wmMode(){const cub=$('f_shape').value=='cuboid';return !cub?'standard':+$('m_nr').value>0?'measured':+$('f_windows').value>0?$('f_wm').value:'standard'}
 function wmShow(){uEst();const cub=$('f_shape').value=='cuboid',nw=cub?+$('f_windows').value:0,nr=cub?+$('m_nr').value:0;
@@ -500,11 +525,11 @@ function wmShow(){uEst();const cub=$('f_shape').value=='cuboid',nw=cub?+$('f_win
  tb('win').title=nw?'':'Set the number of windows on Details first';tb('rib').title=nr?'':'Set the number of ribs on Details first';
  if(nr)$('f_wm').value='measured';$('f_wm').options[0].disabled=!!nr;
  const ms=wmMode()==='measured';$('wmeas').style.visibility=ms?'':'hidden';
- $('wm_h').textContent=nr?'This tank has ribs, which only work with your own measurements, so enter the window sizes below too (Standard is switched off). Heights up from the base of the tank, in cm.':ms?'Heights up from the base of the tank, in cm. Rough is fine: the total is always scaled to the capacity. Dashed parts of the drawing are guesses until you fill them in.':'Standard: the window size is worked out from the capacity, as the Magnus app does. Choose “From my measurements” if the readings look off in the middle of the tank.';
+ $('wm_h').textContent=nr?'This tank has ribs, which only work with your own measurements, so enter the window sizes below too (Standard is switched off). Each letter is shown in the drawing; all in cm.':ms?'Each letter is shown in the drawing; all in cm. Rough is fine: the total is always scaled to the capacity. Dashed parts of the drawing are guesses until you fill them in.':'Standard: the window size is worked out from the capacity, as the Magnus app does. Choose “From my measurements” if the readings look off in the middle of the tank.';
  $('vizN').textContent=cub?(ms?'Dashed parts are guesses until you fill them in. Tap a box to see where it is.':'The drawing shows the heights and size you enter.'):' ';
- ftab(FT);draw()}
+ ftab(FT)}
 function fill(c){$('f_name').value=c.name||'';$('f_mode').value=modeOf(c);$('f_isoL').style.display=S.tanks.length+(S.tanks.some(x=>x.mac===cur)?0:1)>1||modeOf(c)!=='use'?'block':'none';  /* (a lone tank that isn't in use must still be able to go back) */  /* only means something with 2+ tanks */$('f_shape').value=c.shape||'cuboid';$('f_windows').value=c.windows??0;$('f_top').value=c.height_cm!=null?Math.round((c.height_cm+(c.outlet_cm||0))*100)/100:'';$('f_out').value=c.outlet_cm??'';$('f_l').value=c.length_cm??'';$('f_w').value=c.width_cm??'';$('f_c').value=c.tank_l??c.tank_l_equiv??c.capacity_l??'';$('f_r').value=c.reserve_l??'';
- $('f_wm').value=c.window_model||'standard';for(const k in MF)$(k).value=c[MF[k]]??'';const r=c.ribs_cm||[];$('m_nr').value=r.length;ribInputs(r);wmShow();moffShow()}
+ $('f_wm').value=c.window_model||'standard';for(const k in MF)$(k).value=c[MF[k]]??'';$('m_wh').value=c.win_top_cm==null||c.win_bottom_cm==null?'':+(c.win_top_cm-c.win_bottom_cm).toFixed(2);const r=c.ribs_cm||[];$('m_nr').value=r.length;ribInputs(r);wmShow();moffShow()}
 function add(mac){FT='det';cur=mac;curLevel=(S.found.find(f=>f.mac==mac)||{}).level??null;$('dlgT').textContent='Add tank';$('dlgMac').textContent=mac;$('dlgDel').style.visibility='hidden';fill({});fromList();moffShow();dlg.showModal()}
 function edit(mac){FT='det';const t=S.tanks.find(x=>x.mac==mac);cur=mac;curLevel=t.level;$('dlgT').textContent='Edit tank';$('dlgMac').textContent=mac;$('dlgDel').style.visibility='visible';fill(Object.assign({name:t.name},t.cfg));fromList();moffShow();dlg.showModal()}
 // a Titan R1225 as measured on one (heights from the base of the tank; capacity checked against a metered delivery)
@@ -519,8 +544,8 @@ function copyFrom(){mHint();const t=S.tanks.find(x=>x.mac===$('m_from').value);i
 async function saveTank(e){e.preventDefault();const b={mac:cur,name:$('f_name').value.trim(),shape:$('f_shape').value,windows:+$('f_windows').value,height_cm:Math.round((hfOf()??0)*100)/100,outlet_cm:$('f_out').value===''?null:+$('f_out').value,length_cm:+$('f_l').value||null,width_cm:+$('f_w').value||null,tank_l:+$('f_c').value,reserve_l:$('f_r').value===''?null:+$('f_r').value,window_model:wmMode(),mode:$('f_mode').value,same_as:$('m_from').value};
  for(const el of $('dlg').querySelectorAll('input,select')){const pg=el.closest('.fpg'),tb=pg&&document.querySelector('.ftabs button[data-t="'+pg.dataset.t+'"]');if(el.closest('.cub')&&b.shape!=='cuboid'||tb&&tb.disabled)continue;  /* (a switched-off tab isn't saved) */if(!el.checkValidity()){ftab(el.closest('.fpg').dataset.t);el.reportValidity();return false}}  /* (on whichever tab it is) */
  if(!(b.height_cm>=10&&b.height_cm<=500)){ftab('mea');alert(b.height_cm>500?'The monitor can be at most 500 cm above the top of the outlet.':'The monitor must be at least 10 cm above the top of the outlet.');return false}
- if(b.window_model=='measured'){for(const k in MF){if(/^rib/.test(MF[k])?!+$('m_nr').value:!b.windows)continue;b[MF[k]]=$(k).value===''?null:+$(k).value}  /* (only the parts it has) */const r=ribVals();if(r.some(v=>v==null)){ftab('rib');alert('Fill in every rib height, or reduce the number of ribs.');return false}if([...document.querySelectorAll('#ribbox input')].some(i=>+i.value<2*ribHalf())){ftab('rib');alert('A rib\'s top edge can\'t be lower than the rib band height ('+2*ribHalf()+' cm).');return false}b.ribs_cm=r;
-  if(b.windows&&(b.win_bottom_cm==null||b.win_top_cm==null||b.win_outer_w_cm==null)){ftab('win');alert('Measured windows need the bottom, top and opening width.');return false}}
+ if(b.window_model=='measured'){for(const k in MF){if(/^rib/.test(MF[k])?!+$('m_nr').value:!b.windows)continue;b[MF[k]]=$(k).value===''?null:+$(k).value}  /* (only the parts it has) */if(b.windows)b.win_top_cm=winTop();const r=ribVals();if(r.some(v=>v==null)){ftab('rib');alert('Fill in every rib height, or reduce the number of ribs.');return false}if([...document.querySelectorAll('#ribbox input')].some(i=>+i.value<2*ribHalf())){ftab('rib');alert('A rib\'s top edge can\'t be lower than the rib band height ('+2*ribHalf()+' cm).');return false}b.ribs_cm=r;
+  if(b.windows&&(b.win_bottom_cm==null||b.win_top_cm==null||b.win_outer_w_cm==null)){ftab('win');alert('Measured windows need A, B and C filled in.');return false}}
  if(b.shape=='cuboid'&&(!b.length_cm||!b.width_cm)){ftab('mea');alert('A rectangular tank needs length and width.');return false}
  try{await api('/api/tank',b);dlg.close();load()}catch(x){alert(x.message)}return false}
 async function delTank(){if(!confirm('Remove this tank? The monitor will show under Sensors nearby again.'))return;try{await api('/api/tank/delete',{mac:cur});dlg.close();load()}catch(x){alert(x.message)}}

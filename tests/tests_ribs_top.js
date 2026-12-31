@@ -30,11 +30,30 @@ setTimeout(async()=>{const w=dom.window,d=w.document,ins=()=>[...d.querySelector
   /* the windows' flat middle: shown, drawn straight-sided (a trapezoid, no curve) and saved */
   const P=()=>[...d.querySelectorAll('#viz path')].map(p=>p.getAttribute('d')).find(x=>/Z$/.test(x)&&(x.match(/L/g)||[]).length===7);
   const xs=()=>P().match(/-?[\d.]+/g).map(Number);
-  eq(!!P()&&!/Q/.test(d.querySelector('#viz').innerHTML),true,'end view: straight slopes, no curve');
+  eq(!!P()&&!/Q/.test(d.querySelector('#viz').innerHTML),true,'front view: straight slopes, no curve');
   eq(Math.abs(xs()[2]-xs()[4])<1e-6,true,'no flat middle given: the slopes meet in the middle');
   d.getElementById('m_fl').value='34.5';w.draw();
   {const x=xs();eq(+((x[4]-x[2])/(x[6]-x[0])).toFixed(3),0.5,'34.5 of 69 cm: flat for half the width')}
   posted=null;await w.saveTank({preventDefault(){}});await new Promise(r=>setTimeout(r,50));
   eq(posted&&posted.win_flat_cm,34.5,'flat middle saved');
   w.fill(Object.assign({},state.tanks[0].cfg,{win_flat_cm:20}));eq(d.getElementById('m_fl').value,'20','and shown again');
+  /* the Windows tab: a height is typed, the top edge is saved; its own lettered drawing, the same letters on the boxes */
+  const v=(k,x)=>{const e=d.getElementById(k);if(x!==undefined)e.value=x;return e.value};
+  w.fill(Object.assign({name:'Back tank'},state.tanks[0].cfg));eq([v('m_wb'),v('m_wh')],['45','34'],'45 to 79 shows as a height of 34');
+  w.ftab('det');eq(d.querySelectorAll('#viz [data-m]').length,0,'other tabs: the whole tank');
+  w.ftab('win');const G=l=>d.querySelector('#viz [data-m="'+l+'"]');
+  eq([...d.querySelectorAll('.mrow b')].map(b=>b.textContent),[...d.querySelectorAll('#viz [data-m]')].map(g=>g.dataset.m),'every box has its letter in the drawing');
+  const len=l=>{const n=G(l).querySelector('.ms').getAttribute('d').match(/-?[\d.]+/g).map(Number);return Math.abs(n[2]-n[0])+Math.abs(n[3]-n[1])};
+  v('m_fl','34.5');w.draw();const k=len('B')/34;
+  eq([['A',45],['C',39],['D',17],['E',14],['F',34.5]].filter(([l,x])=>Math.abs(len(l)/k-x)>0.2),[],'all to one scale');
+  v('m_wb','47');w.draw();posted=null;await w.saveTank({preventDefault(){}});await new Promise(r=>setTimeout(r,50));
+  eq(posted&&[posted.win_bottom_cm,posted.win_top_cm,'win_h' in posted],[47,81,false],'bottom moved: the height stays, the top follows');
+  v('m_wb','5');w.draw();eq([...d.querySelectorAll('#viz .mb')].every(c=>+c.getAttribute('cy')<=212&&+c.getAttribute('cy')>=8.5),true,'a window near the ground: every letter stays in the drawing');v('m_wb','47');w.draw();
+  d.getElementById('m_hi').dispatchEvent(new w.FocusEvent('focusin',{bubbles:true}));
+  eq([...d.querySelectorAll('#viz [data-m]')].filter(g=>!g.classList.contains('off')).map(g=>g.dataset.m),['E'],'tapping a box picks out its measurement');
+  d.getElementById('m_hi').dispatchEvent(new w.FocusEvent('focusout',{bubbles:true}));
+  for(const x of ['m_wb','m_wh','m_wo','m_wi','m_hi','m_fl'])v(x,'');w.draw();
+  eq(/NaN|undefined|Infinity/.test(d.getElementById('viz').innerHTML),false,'nothing filled in: still draws');
+  eq(d.querySelectorAll('#viz .ms.g').length,6,'and every measurement is a guess (dashed)');
+  {const f=fail;posted=null;await w.saveTank({preventDefault(){}});eq(fail===f+1&&posted===null,true,'and it is refused');fail=f}
   console.log(fail?fail+' FAILED':'all passed');process.exit(fail?1:0)},300);
